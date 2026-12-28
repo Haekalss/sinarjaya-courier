@@ -1,0 +1,1747 @@
+import {
+  BIKE_COLOR_SWATCHES,
+  BIKE_MODELS,
+  DAY_NAMES,
+  formatRupiah,
+  getAccountTier,
+  JACKET_SWATCHES,
+  PACKAGE_CATALOG,
+  PLOT_TWIST_DECK,
+  REPAINT_BIKE_COST,
+  REPAINT_JACKET_COST,
+  SCOOTER_PHYSICS,
+  UPGRADE_SPECS,
+} from '../game/constants';
+import { sanitizeCourierName } from '../game/save';
+import type {
+  BikeModelId,
+  CameraViewMode,
+  CourierGender,
+  CourierProfile,
+  DaySummaryData,
+  FacilitySpot,
+  HudSnapshot,
+  PlotTwistEvent,
+  SaveData,
+  SpeechBubbleView,
+  UpgradeKey,
+} from '../types';
+import { ICONS } from './icons';
+
+export interface HudCallbacks {
+  onMenuPlay: () => void;
+  onMenuNewProfile: () => void;
+  onSetupConfirm: () => void;
+  onSetupBack: () => void;
+  onIntroNext: () => void;
+  onIntroSkip: () => void;
+  onReplayIntro: () => void;
+  onOpenNotebook: () => void;
+  onResumeGame: () => void;
+  onPauseToggle: () => void;
+  onEndShift: () => void;
+  onNextDay: () => void;
+  onReturnToTitle: () => void;
+  onInteractFacility: () => void;
+  onCloseFacility: () => void;
+  onCloseHome: () => void;
+  onPayRent: (amount: number) => void;
+  onPayDebt: (amount: number) => void;
+  onSleepHome: () => void;
+  onResolveTwist: (twist: PlotTwistEvent, accept: boolean) => void;
+  onStartSpbuRefuel: (mode: 'half' | 'full', useKasbon?: boolean) => void;
+  onBuyEceranFuel: (useKasbon?: boolean) => void;
+  onBuyFoodOrCoffee: (kind: 'coffee' | 'pkl' | 'meal', useKasbon?: boolean) => void;
+  onBuyVendorDish: (facility: FacilitySpot, useKasbon?: boolean) => void;
+  onGetWarkopIntel: () => string;
+  onCloseBengkel: () => void;
+  onServiceMotor: (tier: 'light' | 'full', useKasbon?: boolean) => void;
+  onBuyUpgrade: (key: UpgradeKey) => void;
+  onTestExhaust: (level?: number) => void;
+  onRenderFullMap: (canvas: HTMLCanvasElement) => void;
+  onBuyOrEquipBike: (model: BikeModelId) => void;
+  onRepaint: (kind: 'bike' | 'jacket', hex: string) => void;
+  onAcceptOffer: () => void;
+  onRejectOffer: () => void;
+  onRespondParkir: (pay: boolean) => void;
+  onToggleMute: () => void;
+  onToggleCamera: () => void;
+  onUpdateProfile: (partial: Partial<CourierProfile>) => void;
+  onUpdateSettings: (partial: Partial<SaveData['settings']>) => void;
+  onSetClockHour: (hour: number) => void;
+  onRestHome: () => void;
+  onContinueOvertime: () => void;
+  onResetSave: () => void;
+  onToggleMount: () => void;
+  onHorn: () => void;
+  onTouchInput: (key: 'up' | 'down' | 'left' | 'right' | 'drift', pressed: boolean) => void;
+}
+
+export class BandungHudController {
+  private readonly loadingScreen = document.getElementById('loading-screen')!;
+  private readonly errorScreen = document.getElementById('error-screen')!;
+  private readonly errorMessage = document.getElementById('error-message')!;
+  private readonly titleScreen = document.getElementById('title-screen')!;
+  private readonly setupScreen = document.getElementById('setup-screen')!;
+  private readonly introOverlay = document.getElementById('intro-overlay')!;
+  private readonly introTag = document.getElementById('intro-tag')!;
+  private readonly introTitle = document.getElementById('intro-title')!;
+  private readonly introCaption = document.getElementById('intro-caption')!;
+  private readonly introProgressFill = document.getElementById('intro-progress-fill')!;
+  private readonly btnIntroNext = document.getElementById('btn-intro-next') as HTMLButtonElement;
+  private readonly howtoModal = document.getElementById('howto-modal')!;
+  private readonly mapModal = document.getElementById('map-modal')!;
+  private readonly fullmapCanvas = document.getElementById('fullmap-canvas') as HTMLCanvasElement;
+  private readonly hudLayer = document.getElementById('hud-layer')!;
+  private readonly homeModal = document.getElementById('home-modal')!;
+  private readonly twistModal = document.getElementById('twist-modal')!;
+  private readonly facilityModal = document.getElementById('facility-modal')!;
+  private readonly overtimeModal = document.getElementById('overtime-modal')!;
+  private readonly pauseModal = document.getElementById('pause-modal')!;
+  private readonly bengkelModal = document.getElementById('bengkel-modal')!;
+  private readonly recapModal = document.getElementById('recap-modal')!;
+  private readonly speechLayer = document.getElementById('speech-layer')!;
+
+  private readonly menuProfileBar = document.getElementById('menu-profile-bar')!;
+  private readonly menuProfileName = document.getElementById('menu-profile-name')!;
+  private readonly titleDayVal = document.getElementById('title-day-value')!;
+  private readonly titleCashVal = document.getElementById('title-cash-value')!;
+  private readonly btnMenuPlay = document.getElementById('btn-menu-play') as HTMLButtonElement;
+  private readonly btnMenuNewGame = document.getElementById('btn-menu-newgame') as HTMLButtonElement;
+
+  private readonly dashNameInput = document.getElementById('dash-name') as HTMLInputElement;
+  private readonly dashBikeGrid = document.getElementById('dash-bike-grid')!;
+  private readonly dashJacketSwatches = document.getElementById('dash-jacket-swatches')!;
+  private readonly dashBikeSwatches = document.getElementById('dash-bike-swatches')!;
+  private readonly btnGenderCowo = document.getElementById('btn-gender-cowo') as HTMLButtonElement;
+  private readonly btnGenderCewe = document.getElementById('btn-gender-cewe') as HTMLButtonElement;
+  private readonly btnDashCamIso = document.getElementById('btn-dash-cam-iso') as HTMLButtonElement;
+  private readonly btnDashCamFpv = document.getElementById('btn-dash-cam-fpv') as HTMLButtonElement;
+  private readonly btnSetupConfirm = document.getElementById('btn-setup-confirm') as HTMLButtonElement;
+
+  private readonly hudDayBadge = document.getElementById('hud-day-badge')!;
+  private readonly hudZoneName = document.getElementById('hud-zone-name')!;
+  private readonly hudEnvBadge = document.getElementById('hud-env-badge')!;
+  private readonly hudClock = document.getElementById('hud-clock')!;
+  private readonly hudCash = document.getElementById('hud-cash')!;
+  private readonly hudRating = document.getElementById('hud-rating')!;
+  private readonly meterFuel = document.getElementById('meter-fuel')!;
+  private readonly barFuelVal = document.getElementById('bar-fuel-val')!;
+  private readonly barFuelFill = document.getElementById('bar-fuel-fill')!;
+  private readonly meterStamina = document.getElementById('meter-stamina')!;
+  private readonly barStaminaVal = document.getElementById('bar-stamina-val')!;
+  private readonly barStaminaFill = document.getElementById('bar-stamina-fill')!;
+  private readonly meterDurability = document.getElementById('meter-durability')!;
+  private readonly barDurabilityVal = document.getElementById('bar-durability-val')!;
+  private readonly barDurabilityFill = document.getElementById('bar-durability-fill')!;
+
+  private readonly hudRank = document.getElementById('hud-rank')!;
+  private readonly hudFps = document.getElementById('hud-fps')!;
+  private readonly hudGpsBar = document.getElementById('hud-gps-bar')!;
+  private readonly hudGpsIcon = document.getElementById('hud-gps-icon')!;
+  private readonly hudGpsText = document.getElementById('hud-gps-text')!;
+  private readonly hudGpsDest = document.getElementById('hud-gps-dest')!;
+  private readonly hudEmergencyLine = document.getElementById('hud-emergency-line')!;
+  private readonly hudBanner = document.getElementById('hud-banner')!;
+  private readonly hudConditionTag = document.getElementById('hud-condition-tag')!;
+  private readonly desktopActionBar = document.getElementById('desktop-action-bar')!;
+  private readonly desktopMountBtn = document.getElementById('btn-desktop-mount') as HTMLButtonElement;
+  private readonly desktopMountLabel = document.getElementById('desktop-mount-label')!;
+  private readonly hudCameraBtn = document.getElementById('btn-hud-camera') as HTMLButtonElement;
+  private readonly worldFacilityPrompt = document.getElementById('world-facility-prompt') as HTMLButtonElement;
+  private readonly worldPromptKey = document.getElementById('world-prompt-key')!;
+  private readonly worldPromptAction = document.getElementById('world-prompt-action')!;
+  private readonly worldPromptPrice = document.getElementById('world-prompt-price')!;
+  private readonly hudAudioBtn = document.getElementById('btn-hud-audio') as HTMLButtonElement;
+  private readonly hudAudioIcon = document.getElementById('icon-audio-slot')!;
+
+  private readonly orderPanel = document.getElementById('order-panel')!;
+  private readonly orderType = document.getElementById('order-type-label')!;
+  private readonly orderTimer = document.getElementById('order-timer')!;
+  private readonly orderSpot = document.getElementById('order-spot')!;
+  private readonly orderItem = document.getElementById('order-item')!;
+  private readonly orderDistance = document.getElementById('order-distance')!;
+  private readonly orderProgressFill = document.getElementById('order-progress-fill')!;
+
+  private readonly orderOfferCard = document.getElementById('order-offer-card')!;
+  private readonly offerTypeBadge = document.getElementById('offer-type-badge')!;
+  private readonly offerSurgeBadge = document.getElementById('offer-surge-badge')!;
+  private readonly offerTimer = document.getElementById('offer-timer')!;
+  private readonly offerRoute = document.getElementById('offer-route')!;
+  private readonly offerItem = document.getElementById('offer-item')!;
+  private readonly offerFare = document.getElementById('offer-fare')!;
+  private readonly offerProgressFill = document.getElementById('offer-progress-fill')!;
+
+  private readonly spbuQueueBar = document.getElementById('spbu-queue-bar')!;
+  private readonly spbuQueueText = document.getElementById('spbu-queue-text')!;
+  private readonly spbuQueueFill = document.getElementById('spbu-queue-fill')!;
+
+  private readonly parkirPrompt = document.getElementById('parkir-prompt')!;
+  private readonly parkirPromptText = document.getElementById('parkir-prompt-text')!;
+
+  private readonly touchControls = document.getElementById('touch-controls')!;
+  private readonly touchMountBtn = document.getElementById('touch-mount') as HTMLButtonElement;
+
+  private readonly optCamera = document.getElementById('opt-camera') as HTMLSelectElement;
+  private readonly optCozy = document.getElementById('opt-cozy') as HTMLInputElement;
+  private readonly optMute = document.getElementById('opt-mute') as HTMLInputElement;
+  private readonly optMusicVol = document.getElementById('opt-music-vol') as HTMLInputElement;
+  private readonly optMusicVal = document.getElementById('opt-music-val')!;
+  private readonly optSfxVol = document.getElementById('opt-sfx-vol') as HTMLInputElement;
+  private readonly optSfxVal = document.getElementById('opt-sfx-val')!;
+  private readonly optBloom = document.getElementById('opt-bloom') as HTMLInputElement;
+  private readonly optTouch = document.getElementById('opt-touch') as HTMLInputElement;
+  private readonly optReduced = document.getElementById('opt-reduced-motion') as HTMLInputElement;
+  private readonly optQuality = document.getElementById('opt-quality') as HTMLSelectElement;
+  private readonly optWeather = document.getElementById('opt-weather') as HTMLSelectElement;
+  private readonly clockJumpWrap = document.getElementById('clock-jump-wrap')!;
+
+  private readonly homeChapterCode = document.getElementById('home-chapter-code')!;
+  private readonly homeTierBadge = document.getElementById('home-tier-badge')!;
+  private readonly homeCash = document.getElementById('home-cash')!;
+  private readonly homeRatingDesc = document.getElementById('home-rating-desc')!;
+  private readonly homeRentText = document.getElementById('home-rent-text')!;
+  private readonly homeRentFill = document.getElementById('home-rent-fill')!;
+  private readonly btnRent50k = document.getElementById('btn-rent-50k') as HTMLButtonElement;
+  private readonly btnRentFull = document.getElementById('btn-rent-full') as HTMLButtonElement;
+  private readonly homeDebtBadge = document.getElementById('home-debt-badge')!;
+  private readonly homeDebtText = document.getElementById('home-debt-text')!;
+  private readonly homeDebtFill = document.getElementById('home-debt-fill')!;
+  private readonly homeDebtItems = document.getElementById('home-debt-items')!;
+  private readonly btnDebt50k = document.getElementById('btn-debt-50k') as HTMLButtonElement;
+  private readonly btnDebt150k = document.getElementById('btn-debt-150k') as HTMLButtonElement;
+  private readonly btnHomeSleep = document.getElementById('btn-home-sleep') as HTMLButtonElement;
+  private readonly homeSleepHint = document.getElementById('home-sleep-hint')!;
+  private readonly homePerksList = document.getElementById('home-perks-list')!;
+  private readonly homeLegendsList = document.getElementById('home-legends-list')!;
+
+  private readonly twistCatCode = document.getElementById('twist-cat-code')!;
+  private readonly twistTitle = document.getElementById('twist-title')!;
+  private readonly twistStory = document.getElementById('twist-story')!;
+  private readonly twistDebtAdded = document.getElementById('twist-debt-added')!;
+  private readonly twistBadgeName = document.getElementById('twist-badge-name')!;
+  private readonly twistPerkLabel = document.getElementById('twist-perk-label')!;
+  private readonly btnTwistAccept = document.getElementById('btn-twist-accept') as HTMLButtonElement;
+  private readonly btnTwistDecline = document.getElementById('btn-twist-decline') as HTMLButtonElement;
+
+  private readonly facPlaqueCode = document.getElementById('fac-plaque-code')!;
+  private readonly facPlaqueName = document.getElementById('fac-plaque-name')!;
+  private readonly facTitle = document.getElementById('fac-title')!;
+  private readonly facSubtitle = document.getElementById('fac-subtitle')!;
+  private readonly facStatusPill = document.getElementById('fac-status-pill')!;
+  private readonly facCash = document.getElementById('fac-cash')!;
+  private readonly facInfoBox = document.getElementById('fac-info-box')!;
+  private readonly facActionsList = document.getElementById('fac-actions-list')!;
+
+  private readonly bengkelCash = document.getElementById('bengkel-cash')!;
+  private readonly bengkelDurabilityText = document.getElementById('bengkel-durability-text')!;
+  private readonly bengkelServiceActions = document.getElementById('bengkel-service-actions')!;
+  private readonly bengkelList = document.getElementById('bengkel-list')!;
+  private readonly bengkelBikesList = document.getElementById('bengkel-bikes-list')!;
+  private readonly bengkelBikeColors = document.getElementById('bengkel-bike-colors')!;
+  private readonly bengkelJacketColors = document.getElementById('bengkel-jacket-colors')!;
+  private readonly tabBengkelUpgrades = document.getElementById('tab-bengkel-upgrades') as HTMLButtonElement;
+  private readonly tabBengkelGarage = document.getElementById('tab-bengkel-garage') as HTMLButtonElement;
+  private readonly panelBengkelUpgrades = document.getElementById('panel-bengkel-upgrades')!;
+  private readonly panelBengkelGarage = document.getElementById('panel-bengkel-garage')!;
+
+  private readonly recapDayCode = document.getElementById('recap-day-code')!;
+  private readonly recapEndNote = document.getElementById('recap-end-note')!;
+  private readonly recapRentNotice = document.getElementById('recap-rent-notice')!;
+  private readonly recapEarned = document.getElementById('recap-earned')!;
+  private readonly recapCounts = document.getElementById('recap-counts')!;
+  private readonly recapRating = document.getElementById('recap-rating')!;
+  private readonly recapCash = document.getElementById('recap-cash')!;
+  private readonly recapLeaderboardWrap = document.getElementById('recap-leaderboard-wrap')!;
+  private readonly recapRecordsWrap = document.getElementById('recap-records-wrap')!;
+
+  private readonly callbacks: HudCallbacks;
+  private lastBubbleSignature = '';
+  private lastGpsArrowKey = '';
+  private resetPendingConfirm = false;
+  private newGamePendingConfirm = false;
+  private resetBtn = document.getElementById('btn-pause-reset') as HTMLButtonElement;
+  private activeBengkelTab: 'upgrades' | 'garage' = 'upgrades';
+  private activeTwist: PlotTwistEvent | null = null;
+  private activeFacility: FacilitySpot | null = null;
+  private lastSpbuQueueCount = 0;
+  private lastSpbuRareDrama = false;
+
+  constructor(callbacks: HudCallbacks) {
+    this.callbacks = callbacks;
+
+    document.getElementById('icon-pause-slot')!.innerHTML = ICONS.pause;
+    document.getElementById('icon-camera-slot')!.innerHTML = ICONS.camera;
+    document.getElementById('icon-notebook-slot')!.innerHTML = ICONS.book;
+    this.hudAudioIcon.innerHTML = ICONS.soundOn;
+
+    this.buildSetupPickers();
+    this.bindEvents();
+  }
+
+  private buildSetupPickers(): void {
+    this.dashBikeGrid.innerHTML = '';
+    for (const model of BIKE_MODELS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bike-choice';
+      btn.dataset.bikeModel = model.id;
+      btn.setAttribute('aria-pressed', 'false');
+
+      const title = document.createElement('strong');
+      title.className = 'bike-choice-name';
+      title.textContent = model.name;
+
+      const note = document.createElement('span');
+      note.className = 'bike-choice-desc';
+      note.textContent = model.tagline;
+
+      btn.append(title, note);
+      btn.addEventListener('click', () => {
+        this.callbacks.onUpdateProfile({ bikeModel: model.id as BikeModelId });
+      });
+      this.dashBikeGrid.append(btn);
+    }
+
+    this.dashJacketSwatches.innerHTML = '';
+    for (const sw of JACKET_SWATCHES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch-btn';
+      btn.dataset.jacketHex = sw.hex;
+      btn.style.backgroundColor = sw.hex;
+      btn.setAttribute('aria-label', `Warna baju ${sw.label}`);
+      btn.setAttribute('aria-pressed', 'false');
+      btn.title = sw.label;
+      btn.addEventListener('click', () => {
+        this.callbacks.onUpdateProfile({ jacketColor: sw.hex });
+      });
+      this.dashJacketSwatches.append(btn);
+    }
+
+    this.dashBikeSwatches.innerHTML = '';
+    for (const sw of BIKE_COLOR_SWATCHES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch-btn';
+      btn.dataset.bikeHex = sw.hex;
+      btn.style.backgroundColor = sw.hex;
+      btn.setAttribute('aria-label', `Warna motor ${sw.label}`);
+      btn.setAttribute('aria-pressed', 'false');
+      btn.title = sw.label;
+      btn.addEventListener('click', () => {
+        this.callbacks.onUpdateProfile({ bikeColor: sw.hex });
+      });
+      this.dashBikeSwatches.append(btn);
+    }
+  }
+
+  private setBengkelTab(tab: 'upgrades' | 'garage'): void {
+    this.activeBengkelTab = tab;
+    const isUp = tab === 'upgrades';
+    this.tabBengkelUpgrades.setAttribute('aria-selected', String(isUp));
+    this.tabBengkelGarage.setAttribute('aria-selected', String(!isUp));
+    this.panelBengkelUpgrades.hidden = !isUp;
+    this.panelBengkelGarage.hidden = isUp;
+  }
+
+  public isHowtoOpen(): boolean {
+    return !this.howtoModal.hidden;
+  }
+
+  public closeHowto(): void {
+    this.howtoModal.hidden = true;
+    this.btnMenuPlay.focus({ preventScroll: true });
+  }
+
+  public isFullMapOpen(): boolean {
+    return !this.mapModal.hidden;
+  }
+
+  public openFullMap(): void {
+    this.callbacks.onRenderFullMap(this.fullmapCanvas);
+    this.mapModal.hidden = false;
+    (document.getElementById('btn-map-close') as HTMLButtonElement)?.focus({
+      preventScroll: true,
+    });
+  }
+
+  public closeFullMap(): void {
+    this.mapModal.hidden = true;
+  }
+
+  public toggleFullMap(): void {
+    if (this.isFullMapOpen()) this.closeFullMap();
+    else this.openFullMap();
+  }
+
+  private bindEvents(): void {
+    document.getElementById('btn-retry-load')?.addEventListener('click', () => {
+      window.location.reload();
+    });
+
+    this.btnMenuPlay.addEventListener('click', () => this.callbacks.onMenuPlay());
+    document.getElementById('btn-menu-howto')?.addEventListener('click', () => {
+      this.howtoModal.hidden = false;
+      (document.getElementById('btn-howto-close') as HTMLButtonElement)?.focus({
+        preventScroll: true,
+      });
+    });
+    document.getElementById('btn-howto-close')?.addEventListener('click', () => {
+      this.closeHowto();
+    });
+    document.getElementById('btn-howto-replay-intro')?.addEventListener('click', () => {
+      this.howtoModal.hidden = true;
+      this.callbacks.onReplayIntro();
+    });
+    this.btnIntroNext.addEventListener('click', () => this.callbacks.onIntroNext());
+    document.getElementById('btn-intro-skip')?.addEventListener('click', () =>
+      this.callbacks.onIntroSkip()
+    );
+    document.getElementById('btn-hud-notebook')?.addEventListener('click', () =>
+      this.callbacks.onOpenNotebook()
+    );
+    document.getElementById('btn-title-settings')?.addEventListener('click', () =>
+      this.callbacks.onPauseToggle()
+    );
+
+    this.btnMenuNewGame.addEventListener('click', () => {
+      if (!this.newGamePendingConfirm) {
+        this.newGamePendingConfirm = true;
+        this.btnMenuNewGame.textContent = 'Klik Lagi: Reset & Buat Baru';
+        window.setTimeout(() => {
+          this.newGamePendingConfirm = false;
+          this.btnMenuNewGame.textContent = 'Mulai Profil Baru';
+        }, 4000);
+      } else {
+        this.newGamePendingConfirm = false;
+        this.btnMenuNewGame.textContent = 'Mulai Profil Baru';
+        this.callbacks.onMenuNewProfile();
+      }
+    });
+
+    // Setup controls.
+    this.dashNameInput.addEventListener('input', () => {
+      const clean = sanitizeCourierName(this.dashNameInput.value, 'Bima');
+      this.callbacks.onUpdateProfile({ name: clean });
+    });
+
+    const setGender = (gender: CourierGender) => {
+      this.callbacks.onUpdateProfile({ gender });
+    };
+    this.btnGenderCowo.addEventListener('click', () => setGender('cowo'));
+    this.btnGenderCewe.addEventListener('click', () => setGender('cewe'));
+
+    const setDashCam = (cameraMode: CameraViewMode) => {
+      this.callbacks.onUpdateSettings({ cameraMode });
+    };
+    this.btnDashCamIso.addEventListener('click', () => setDashCam('iso'));
+    this.btnDashCamFpv.addEventListener('click', () => setDashCam('fpv'));
+
+    this.btnSetupConfirm.addEventListener('click', () => this.callbacks.onSetupConfirm());
+    document.getElementById('btn-setup-back')?.addEventListener('click', () =>
+      this.callbacks.onSetupBack()
+    );
+
+    // Gameplay HUD controls.
+    this.hudCameraBtn.addEventListener('click', () => this.callbacks.onToggleCamera());
+    this.hudAudioBtn.addEventListener('click', () => this.callbacks.onToggleMute());
+    this.worldFacilityPrompt.addEventListener('click', () => this.callbacks.onInteractFacility());
+    document.getElementById('btn-open-fullmap')?.addEventListener('click', () => this.openFullMap());
+    document.getElementById('btn-map-close')?.addEventListener('click', () => this.closeFullMap());
+    document.getElementById('btn-hud-pause')?.addEventListener('click', () =>
+      this.callbacks.onPauseToggle()
+    );
+
+    this.desktopMountBtn.addEventListener('click', () => this.callbacks.onToggleMount());
+    document.getElementById('btn-desktop-horn')?.addEventListener('click', () =>
+      this.callbacks.onHorn()
+    );
+
+    // Incoming Order Offer & Tukang Parkir buttons.
+    document.getElementById('btn-offer-accept')?.addEventListener('click', () =>
+      this.callbacks.onAcceptOffer()
+    );
+    document.getElementById('btn-offer-reject')?.addEventListener('click', () =>
+      this.callbacks.onRejectOffer()
+    );
+    document.getElementById('btn-parkir-pay')?.addEventListener('click', () =>
+      this.callbacks.onRespondParkir(true)
+    );
+    document.getElementById('btn-parkir-flee')?.addEventListener('click', () =>
+      this.callbacks.onRespondParkir(false)
+    );
+
+    // Kontrakan Buku Catatan Hidup actions.
+    this.btnRent50k.addEventListener('click', () => this.callbacks.onPayRent(50000));
+    this.btnRentFull.addEventListener('click', () =>
+      this.callbacks.onPayRent(SCOOTER_PHYSICS.weeklyRentCost)
+    );
+    this.btnDebt50k.addEventListener('click', () => this.callbacks.onPayDebt(50000));
+    this.btnDebt150k.addEventListener('click', () => this.callbacks.onPayDebt(150000));
+    document.getElementById('btn-home-sleep')?.addEventListener('click', () =>
+      this.callbacks.onSleepHome()
+    );
+    document.getElementById('btn-home-close')?.addEventListener('click', () =>
+      this.callbacks.onCloseHome()
+    );
+
+    // Plot Twist actions.
+    this.btnTwistAccept.addEventListener('click', () => {
+      if (this.activeTwist) this.callbacks.onResolveTwist(this.activeTwist, true);
+    });
+    this.btnTwistDecline.addEventListener('click', () => {
+      if (this.activeTwist) this.callbacks.onResolveTwist(this.activeTwist, false);
+    });
+
+    // Facility modal close.
+    document.getElementById('btn-fac-close')?.addEventListener('click', () =>
+      this.callbacks.onCloseFacility()
+    );
+
+    // Overtime 22:00 barrier actions.
+    document.getElementById('btn-overtime-rest')?.addEventListener('click', () =>
+      this.callbacks.onRestHome()
+    );
+    document.getElementById('btn-overtime-continue')?.addEventListener('click', () =>
+      this.callbacks.onContinueOvertime()
+    );
+
+    // Pause / Settings actions.
+    document.getElementById('btn-pause-resume')?.addEventListener('click', () =>
+      this.callbacks.onResumeGame()
+    );
+    document.getElementById('btn-pause-menu')?.addEventListener('click', () =>
+      this.callbacks.onReturnToTitle()
+    );
+    document.getElementById('btn-pause-end-shift')?.addEventListener('click', () =>
+      this.callbacks.onEndShift()
+    );
+
+    this.resetBtn.addEventListener('click', () => {
+      if (!this.resetPendingConfirm) {
+        this.resetPendingConfirm = true;
+        this.resetBtn.textContent = 'Klik Lagi untuk Konfirmasi Reset';
+        window.setTimeout(() => {
+          this.resetPendingConfirm = false;
+          this.resetBtn.textContent = 'Reset Progres';
+        }, 4000);
+      } else {
+        this.resetPendingConfirm = false;
+        this.resetBtn.textContent = 'Reset Progres';
+        this.callbacks.onResetSave();
+      }
+    });
+
+    // Bengkel tabs & close.
+    this.tabBengkelUpgrades.addEventListener('click', () => this.setBengkelTab('upgrades'));
+    this.tabBengkelGarage.addEventListener('click', () => this.setBengkelTab('garage'));
+    document.getElementById('btn-bengkel-close')?.addEventListener('click', () =>
+      this.callbacks.onCloseBengkel()
+    );
+
+    // Recap actions.
+    document.getElementById('btn-recap-next-day')?.addEventListener('click', () =>
+      this.callbacks.onNextDay()
+    );
+    document.getElementById('btn-recap-title')?.addEventListener('click', () =>
+      this.callbacks.onReturnToTitle()
+    );
+
+    // Settings inputs.
+    this.optCamera.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({
+        cameraMode: this.optCamera.value as CameraViewMode,
+      });
+    });
+    this.optCozy.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({ cozyMode: this.optCozy.checked });
+    });
+    this.optMute.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({ muted: !this.optMute.checked });
+    });
+    this.optMusicVol.addEventListener('input', () => {
+      const val = Number(this.optMusicVol.value);
+      this.optMusicVal.textContent = `${val}%`;
+      this.callbacks.onUpdateSettings({ musicVolume: val / 100 });
+    });
+    this.optSfxVol.addEventListener('input', () => {
+      const val = Number(this.optSfxVol.value);
+      this.optSfxVal.textContent = `${val}%`;
+      this.callbacks.onUpdateSettings({ sfxVolume: val / 100 });
+    });
+    this.optBloom.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({ bloom: this.optBloom.checked });
+    });
+    this.optTouch.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({ showTouchControls: this.optTouch.checked });
+    });
+    this.optReduced.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({ reducedMotion: this.optReduced.checked });
+    });
+    this.optQuality.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({
+        quality: this.optQuality.value as SaveData['settings']['quality'],
+      });
+    });
+    this.optWeather.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({
+        fixedWeather: this.optWeather.value as SaveData['settings']['fixedWeather'],
+      });
+    });
+
+    this.clockJumpWrap.querySelectorAll<HTMLButtonElement>('button[data-hour]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const h = Number(btn.dataset.hour);
+        if (Number.isFinite(h)) {
+          this.callbacks.onUpdateSettings({ fixedWeather: 'auto' });
+          this.callbacks.onSetClockHour(h);
+        }
+      });
+    });
+
+    const holdBindings: [string, 'up' | 'down' | 'left' | 'right' | 'drift'][] = [
+      ['touch-up', 'up'],
+      ['touch-down', 'down'],
+      ['touch-left', 'left'],
+      ['touch-right', 'right'],
+      ['touch-drift', 'drift'],
+    ];
+
+    for (const [elId, key] of holdBindings) {
+      const btn = document.getElementById(elId);
+      if (!btn) continue;
+      const press = (e: Event) => {
+        e.preventDefault();
+        btn.classList.add('is-pressed');
+        this.callbacks.onTouchInput(key, true);
+      };
+      const release = () => {
+        btn.classList.remove('is-pressed');
+        this.callbacks.onTouchInput(key, false);
+      };
+      btn.addEventListener('pointerdown', press);
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+    }
+
+    this.touchMountBtn.addEventListener('click', () => this.callbacks.onToggleMount());
+    document.getElementById('touch-horn')?.addEventListener('click', () => this.callbacks.onHorn());
+  }
+
+  public hideLoading(): void {
+    this.loadingScreen.hidden = true;
+  }
+
+  public showError(msg: string): void {
+    this.loadingScreen.hidden = true;
+    this.errorMessage.textContent = msg;
+    this.errorScreen.hidden = false;
+  }
+
+  public syncSaveUI(save: SaveData): void {
+    const dayName = DAY_NAMES[save.dayIndex];
+    const hasProfile = save.profile.configured;
+
+    this.menuProfileBar.hidden = !hasProfile;
+    this.btnMenuNewGame.hidden = !hasProfile;
+    this.menuProfileName.textContent = save.profile.name;
+    this.titleDayVal.textContent = `${dayName}, Minggu ${save.week}`;
+    this.titleCashVal.textContent = formatRupiah(save.cash);
+    this.btnMenuPlay.textContent = hasProfile
+      ? `Lanjutkan (${save.profile.name})`
+      : 'Mulai Game';
+
+    if (document.activeElement !== this.dashNameInput) {
+      this.dashNameInput.value = save.profile.name;
+    }
+
+    this.btnGenderCowo.setAttribute('aria-pressed', String(save.profile.gender === 'cowo'));
+    this.btnGenderCewe.setAttribute('aria-pressed', String(save.profile.gender === 'cewe'));
+    this.btnDashCamIso.setAttribute('aria-pressed', String(save.settings.cameraMode === 'iso'));
+    this.btnDashCamFpv.setAttribute('aria-pressed', String(save.settings.cameraMode === 'fpv'));
+
+    this.dashBikeGrid.querySelectorAll<HTMLButtonElement>('.bike-choice').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.bikeModel === save.profile.bikeModel));
+    });
+    this.dashJacketSwatches.querySelectorAll<HTMLButtonElement>('.swatch-btn').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.jacketHex === save.profile.jacketColor));
+    });
+    this.dashBikeSwatches.querySelectorAll<HTMLButtonElement>('.swatch-btn').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.bikeHex === save.profile.bikeColor));
+    });
+
+    const isFpv = save.settings.cameraMode === 'fpv';
+    this.hudCameraBtn.setAttribute('aria-pressed', String(isFpv));
+    this.hudCameraBtn.setAttribute(
+      'aria-label',
+      isFpv ? 'Kamera POV aktif, tekan V untuk ganti ke ISO' : 'Kamera ISO aktif, tekan V untuk ganti ke POV'
+    );
+    this.hudCameraBtn.title = isFpv ? 'Kamera: POV (V)' : 'Kamera: ISO (V)';
+
+    this.optCamera.value = save.settings.cameraMode;
+    this.optCozy.checked = save.settings.cozyMode;
+    this.optMute.checked = !save.settings.muted;
+    const mPct = Math.round(save.settings.musicVolume * 100);
+    const sPct = Math.round(save.settings.sfxVolume * 100);
+    this.optMusicVol.value = String(mPct);
+    this.optMusicVal.textContent = `${mPct}%`;
+    this.optSfxVol.value = String(sPct);
+    this.optSfxVal.textContent = `${sPct}%`;
+    this.optBloom.checked = save.settings.bloom;
+    this.optTouch.checked = save.settings.showTouchControls;
+    this.optReduced.checked = save.settings.reducedMotion;
+    this.optQuality.value = save.settings.quality;
+    this.optWeather.value = save.settings.fixedWeather;
+
+    this.hudAudioBtn.setAttribute('aria-pressed', String(save.settings.muted));
+    this.hudAudioIcon.innerHTML = save.settings.muted ? ICONS.soundOff : ICONS.soundOn;
+
+    const showTouch = save.settings.showTouchControls || window.innerWidth <= 640;
+    this.touchControls.hidden = !showTouch;
+    this.desktopActionBar.hidden = showTouch;
+
+    this.renderBengkel(save);
+    this.renderHomeBook(save);
+    if (this.activeFacility && !this.facilityModal.hidden) {
+      this.renderFacilityModal(this.activeFacility, save);
+    }
+  }
+
+  public renderHomeBook(save: SaveData, atKontrakan = true): void {
+    const tier = getAccountTier(save.rating);
+    const tierText = tier === 'gacor' ? 'Gacor' : tier === 'anyep' ? 'Anyep' : 'Normal';
+    this.homeChapterCode.textContent = `MINGGU ${save.week} - ${DAY_NAMES[save.dayIndex].toUpperCase()}`;
+    this.homeTierBadge.textContent = `Akun ${tierText} (${save.rating.toFixed(1)}/5.0)`;
+    this.homeCash.textContent = formatRupiah(save.cash);
+    this.homeRatingDesc.textContent =
+      tier === 'gacor'
+        ? `Status Akun Gacor (${save.rating.toFixed(1)}/5.0): orderan deras & prioritas tinggi.`
+        : tier === 'anyep'
+          ? `Status Akun Anyep (${save.rating.toFixed(1)}/5.0): hindari telat & tolak order agar kembali ramai.`
+          : `Status Akun Normal (${save.rating.toFixed(1)}/5.0): jaga ketepatan antar untuk naik ke Gacor (>= 4.6).`;
+
+    const rentTarget = SCOOTER_PHYSICS.weeklyRentCost;
+    const rentRemain = Math.max(0, rentTarget - save.rentPaid);
+    const rentPct = Math.min(100, Math.round((save.rentPaid / rentTarget) * 100));
+    this.homeRentText.textContent =
+      rentRemain <= 0
+        ? `LUNAS Minggu ${save.week} (${formatRupiah(rentTarget)})`
+        : `Terbayar ${formatRupiah(save.rentPaid)} / ${formatRupiah(rentTarget)} (kurang ${formatRupiah(rentRemain)})`;
+    this.homeRentFill.style.width = `${rentPct}%`;
+    const rentPaySmall = Math.min(50000, rentRemain, save.cash);
+    this.btnRent50k.disabled = rentRemain <= 0 || rentPaySmall <= 0;
+    this.btnRent50k.textContent =
+      rentRemain <= 0
+        ? 'Lunas'
+        : rentPaySmall > 0
+          ? `Cicil ${formatRupiah(rentPaySmall)}`
+          : 'Cicil Rp50.000';
+    this.btnRentFull.disabled = rentRemain <= 0 || save.cash < rentRemain;
+    this.btnRentFull.textContent =
+      rentRemain <= 0 ? 'Sudah Lunas' : `Lunasi (${formatRupiah(rentRemain)})`;
+
+    const debtTotal = Math.max(1, save.debtCycleTotal);
+    const debtPaid = Math.max(0, debtTotal - save.debtRemaining);
+    const debtPct = Math.min(100, Math.round((debtPaid / debtTotal) * 100));
+    this.homeDebtBadge.textContent =
+      save.debtRemaining <= 0 ? 'Lunas' : `Sisa ${formatRupiah(save.debtRemaining)}`;
+    this.homeDebtText.textContent =
+      save.debtRemaining <= 0
+        ? 'Semua tagihan tercatat sudah lunas.'
+        : `Total sisa tagihan ${formatRupiah(save.debtRemaining)} (terbayar ${debtPct}%). Pembayaran otomatis mengurangi tagihan paling awal.`;
+    this.homeDebtFill.style.width = `${debtPct}%`;
+
+    // Detailed itemized debt ledger (never mentions meta game-over/endless hints).
+    this.homeDebtItems.innerHTML = '';
+    for (const item of save.debtItems) {
+      const paid = item.remainingAmount <= 0;
+      const row = document.createElement('div');
+      row.className = `debt-item-row${paid ? ' is-paid' : ''}`;
+
+      const meta = document.createElement('div');
+      meta.className = 'debt-item-meta';
+      const title = document.createElement('strong');
+      title.textContent = item.title;
+      const cred = document.createElement('small');
+      cred.textContent = `${item.creditor} (Awal ${formatRupiah(item.originalAmount)})`;
+      meta.append(title, cred);
+
+      const amt = document.createElement('span');
+      amt.className = 'debt-item-amt';
+      amt.textContent = paid ? 'LUNAS' : formatRupiah(item.remainingAmount);
+
+      row.append(meta, amt);
+      this.homeDebtItems.append(row);
+    }
+
+    const debtPaySmall = Math.min(50000, save.debtRemaining, save.cash);
+    const debtPayLarge = Math.min(150000, save.debtRemaining, save.cash);
+    this.btnDebt50k.disabled = save.debtRemaining <= 0 || debtPaySmall <= 0;
+    this.btnDebt50k.textContent =
+      debtPaySmall > 0 ? `Cicil ${formatRupiah(debtPaySmall)}` : 'Cicil Rp50.000';
+    this.btnDebt150k.disabled = save.debtRemaining <= 0 || save.cash <= 50000;
+    this.btnDebt150k.textContent =
+      save.cash > 50000 && debtPayLarge > 0
+        ? `Bayar ${formatRupiah(debtPayLarge)}`
+        : 'Bayar Rp150.000';
+
+    this.btnHomeSleep.disabled = !atKontrakan;
+    this.homeSleepHint.hidden = atKontrakan;
+
+    this.homePerksList.innerHTML = '';
+    if (save.unlockedPerks.length === 0) {
+      const empty = document.createElement('p');
+      empty.textContent =
+        'Belum ada lencana perjalanan. Terus selesaikan target dan lunasi tagihan untuk membuka pencapaian & bonus permanen.';
+      this.homePerksList.append(empty);
+    } else {
+      for (const perkId of save.unlockedPerks) {
+        const spec = PLOT_TWIST_DECK.find((t) => t.perkId === perkId);
+        const item = document.createElement('div');
+        item.className = 'collection-item';
+        item.textContent = spec ? `${spec.badge}: ${spec.perkLabel}` : perkId;
+        this.homePerksList.append(item);
+      }
+    }
+
+    this.homeLegendsList.innerHTML = '';
+    if (save.urbanLegendsFound.length === 0) {
+      const empty = document.createElement('p');
+      empty.textContent =
+        'Belum ada kisah urban legend yang dialami. Berani ambil order ojek lembur setelah pukul 22:00?';
+      this.homeLegendsList.append(empty);
+    } else {
+      for (const legend of save.urbanLegendsFound) {
+        const item = document.createElement('div');
+        item.className = 'collection-item';
+        item.textContent = legend;
+        this.homeLegendsList.append(item);
+      }
+    }
+  }
+
+  public showPlotTwist(twist: PlotTwistEvent, save: SaveData): void {
+    this.activeTwist = twist;
+    this.twistCatCode.textContent =
+      twist.category === 'musibah' ? 'MUSIBAH TAK TERDUGA' : 'GODAAN CICILAN';
+    this.twistTitle.textContent = twist.title;
+    this.twistStory.textContent = twist.story;
+    this.twistDebtAdded.textContent = `+${formatRupiah(twist.debtAdded)}`;
+    this.twistBadgeName.textContent = twist.badge;
+    this.twistPerkLabel.textContent = twist.perkLabel;
+    this.btnTwistDecline.hidden = !save.settings.cozyMode;
+  }
+
+  public showFacilityModal(facility: FacilitySpot, save: SaveData): void {
+    this.activeFacility = facility;
+    this.renderFacilityModal(facility, save);
+  }
+
+  public renderFacilityModal(facility: FacilitySpot, save: SaveData): void {
+    this.facCash.textContent = formatRupiah(save.cash);
+    this.facActionsList.innerHTML = '';
+    this.facInfoBox.hidden = true;
+
+    const addAction = (
+      title: string,
+      desc: string,
+      btnLabel: string,
+      btnClass: string,
+      disabled: boolean,
+      onClick: () => void
+    ) => {
+      const card = document.createElement('article');
+      card.className = 'fac-action-card';
+      const info = document.createElement('div');
+      info.className = 'fac-action-info';
+      const strong = document.createElement('strong');
+      strong.textContent = title;
+      const small = document.createElement('small');
+      small.textContent = desc;
+      info.append(strong, small);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `btn ${btnClass} btn-sm`;
+      btn.disabled = disabled;
+      btn.textContent = btnLabel;
+      btn.addEventListener('click', onClick);
+
+      card.append(info, btn);
+      this.facActionsList.append(card);
+    };
+
+    if (facility.type === 'spbu') {
+      this.facPlaqueCode.textContent = 'SPBU';
+      this.facPlaqueName.textContent = facility.name.toUpperCase();
+      this.facTitle.textContent = 'Isi Bensin SPBU Sinarjaya';
+      this.facSubtitle.textContent = '';
+      this.facStatusPill.textContent = `Bensin ${save.fuel}%`;
+
+      this.facInfoBox.hidden = false;
+      const estWait = this.lastSpbuQueueCount <= 1 ? 3 : Math.min(18, Math.ceil(4 + this.lastSpbuQueueCount * 2.1));
+      this.facInfoBox.textContent = this.lastSpbuRareDrama
+        ? `Antre padat (${this.lastSpbuQueueCount} kendaraan, ~${estWait} dtk). Truk tangki bongkar muat.`
+        : `Antrean ${this.lastSpbuQueueCount} kendaraan (~${estWait} dtk).`;
+
+      const isFull = save.fuel >= 98;
+      const canHalf = !isFull && save.cash >= SCOOTER_PHYSICS.spbuHalfCost;
+      const canFull = !isFull && save.cash >= SCOOTER_PHYSICS.spbuFullCost;
+
+      addAction(
+        'Isi Setengah Tangki (+50%)',
+        `Estimasi antre ~${estWait} detik`,
+        isFull ? 'Tangki Penuh' : `Isi (${formatRupiah(SCOOTER_PHYSICS.spbuHalfCost)})`,
+        'btn-secondary',
+        !canHalf,
+        () => this.callbacks.onStartSpbuRefuel('half', false)
+      );
+      addAction(
+        'Isi Penuh (100%)',
+        `Paling hemat untuk shift seharian (~${estWait} detik)`,
+        isFull ? 'Tangki Penuh' : `Isi Full (${formatRupiah(SCOOTER_PHYSICS.spbuFullCost)})`,
+        'btn-primary',
+        !canFull,
+        () => this.callbacks.onStartSpbuRefuel('full', false)
+      );
+      if (!isFull && !canHalf) {
+        const kasbonCost = Math.round(SCOOTER_PHYSICS.spbuHalfCost * 1.1);
+        addAction(
+          'Kasbon Bensin Darurat (+50%)',
+          `Uang tidak cukup? Tetap bisa isi, dicatat ke hutang (+10% jadi ${formatRupiah(kasbonCost)})`,
+          'Pakai Kasbon',
+          'btn-ghost',
+          false,
+          () => this.callbacks.onStartSpbuRefuel('half', true)
+        );
+      }
+    } else if (facility.type === 'eceran') {
+      this.facPlaqueCode.textContent = 'ECERAN';
+      this.facPlaqueName.textContent = facility.name.toUpperCase();
+      this.facTitle.textContent = 'Bensin Eceran Pinggir Jalan';
+      this.facSubtitle.textContent = 'Langsung isi instan tanpa antre! Sedikit lebih mahal dari SPBU.';
+      this.facStatusPill.textContent = `Bensin ${save.fuel}%`;
+
+      const isFull = save.fuel >= 98;
+      const canBuy = !isFull && save.cash >= SCOOTER_PHYSICS.eceranFuelCost;
+      addAction(
+        'Isi Botol Eceran (+35% Instan)',
+        'Langsung jalan dalam 1 detik, tanpa antre',
+        isFull ? 'Tangki Penuh' : `Beli (${formatRupiah(SCOOTER_PHYSICS.eceranFuelCost)})`,
+        'btn-primary',
+        !canBuy,
+        () => this.callbacks.onBuyEceranFuel(false)
+      );
+      if (!isFull && !canBuy) {
+        addAction(
+          'Kasbon Eceran Darurat (+35%)',
+          `Masuk hutang +10% (${formatRupiah(Math.round(SCOOTER_PHYSICS.eceranFuelCost * 1.1))})`,
+          'Pakai Kasbon',
+          'btn-ghost',
+          false,
+          () => this.callbacks.onBuyEceranFuel(true)
+        );
+      }
+    } else if (facility.type === 'warung' || facility.type === 'warkop') {
+      const isWarung = facility.type === 'warung';
+      this.facPlaqueCode.textContent = isWarung ? 'WARUNG' : 'WARKOP';
+      this.facPlaqueName.textContent = facility.name.toUpperCase();
+      this.facTitle.textContent = isWarung ? 'Warung Makan & Istirahat' : 'Warkop Ojol & Info Jalanan';
+      this.facSubtitle.textContent = isWarung
+        ? 'Makan nasi hangat bikin stamina penuh & kenyang tahan 3 jam in-game.'
+        : 'Nongkrong santai, isi stamina kopi, dan dengar kabar lalu lintas dari sesama ojol.';
+      this.facStatusPill.textContent = `Stamina ${save.stamina}%`;
+
+      this.facInfoBox.hidden = false;
+      this.facInfoBox.textContent = `Kabar Jalanan Warkop: "${this.callbacks.onGetWarkopIntel()}"`;
+
+      const canCoffee = save.cash >= SCOOTER_PHYSICS.coffeeCost;
+      const canMeal = save.cash >= SCOOTER_PHYSICS.mealCost;
+      addAction(
+        'Ngopi Santai (+35% Stamina)',
+        'Cepat segar dan mempercepat keluar dari jam sepi',
+        `Pesan (${formatRupiah(SCOOTER_PHYSICS.coffeeCost)})`,
+        isWarung ? 'btn-secondary' : 'btn-primary',
+        !canCoffee,
+        () => this.callbacks.onBuyFoodOrCoffee('coffee', false)
+      );
+      if (isWarung) {
+        addAction(
+          'Makan Kenyang (+85% Stamina + Buff 3 Jam)',
+          'Stamina turun jauh lebih lambat selama 3 jam',
+          `Makan (${formatRupiah(SCOOTER_PHYSICS.mealCost)})`,
+          'btn-primary',
+          !canMeal,
+          () => this.callbacks.onBuyFoodOrCoffee('meal', false)
+        );
+      }
+      if (!canCoffee) {
+        addAction(
+          'Kasbon Ngopi/Makan (+35% Stamina)',
+          `Anti pingsan! Dicatat ke hutang +10% (${formatRupiah(Math.round(SCOOTER_PHYSICS.coffeeCost * 1.1))})`,
+          'Pakai Kasbon',
+          'btn-ghost',
+          false,
+          () => this.callbacks.onBuyFoodOrCoffee('coffee', true)
+        );
+      }
+    } else if (facility.type === 'pkl_hub') {
+      this.facPlaqueCode.textContent = 'PKL';
+      this.facPlaqueName.textContent = facility.name.toUpperCase();
+      this.facTitle.textContent = 'Sentra Jajanan Kaki Lima';
+      this.facSubtitle.textContent = 'Jajan cilok, batagor, atau es teh hangat sambil berteduh di bawah tenda.';
+      this.facStatusPill.textContent = `Stamina ${save.stamina}%`;
+
+      const canSnack = save.cash >= SCOOTER_PHYSICS.pklSnackCost;
+      addAction(
+        'Jajan PKL Hangat (+35% Stamina)',
+        'Cepat kenyang & bisa sambil berteduh dari hujan',
+        `Jajan (${formatRupiah(SCOOTER_PHYSICS.pklSnackCost)})`,
+        'btn-primary',
+        !canSnack,
+        () => this.callbacks.onBuyFoodOrCoffee('pkl', false)
+      );
+      if (!canSnack) {
+        addAction(
+          'Kasbon Jajan PKL (+35% Stamina)',
+          `Dicatat ke hutang +10% (${formatRupiah(Math.round(SCOOTER_PHYSICS.pklSnackCost * 1.1))})`,
+          'Pakai Kasbon',
+          'btn-ghost',
+          false,
+          () => this.callbacks.onBuyFoodOrCoffee('pkl', true)
+        );
+      }
+    } else if (facility.type === 'vendor_stall' && facility.vendorMenu) {
+      const m = facility.vendorMenu;
+      const shiftLabel =
+        facility.vendorShift === 'pagi'
+          ? 'PAGI'
+          : facility.vendorShift === 'siang'
+            ? 'SIANG'
+            : 'MALAM';
+      this.facPlaqueCode.textContent = shiftLabel;
+      this.facPlaqueName.textContent = facility.name.toUpperCase();
+      this.facTitle.textContent = facility.name;
+      this.facSubtitle.textContent = '';
+      this.facStatusPill.textContent = `Stamina ${save.stamina}%`;
+      this.facInfoBox.hidden = true;
+
+      const canBuy = save.cash >= m.cost;
+      addAction(
+        `${m.dishName} (+${m.staminaGain}% Stamina)`,
+        m.desc,
+        `Pesan (${formatRupiah(m.cost)})`,
+        'btn-primary',
+        !canBuy,
+        () => this.callbacks.onBuyVendorDish(facility, false)
+      );
+      if (!canBuy) {
+        addAction(
+          `Kasbon (+${m.staminaGain}% Stamina)`,
+          `Hutang +10% (${formatRupiah(Math.round(m.cost * 1.1))})`,
+          'Kasbon',
+          'btn-ghost',
+          false,
+          () => this.callbacks.onBuyVendorDish(facility, true)
+        );
+      }
+    } else if (facility.type === 'minimarket') {
+      this.facPlaqueCode.textContent = '24 JAM';
+      this.facPlaqueName.textContent = facility.name.toUpperCase();
+      this.facTitle.textContent = facility.name;
+      this.facSubtitle.textContent = '';
+      this.facStatusPill.textContent = `Stamina ${save.stamina}%`;
+
+      const canDrink = save.cash >= SCOOTER_PHYSICS.coffeeCost;
+      const canSnack = save.cash >= SCOOTER_PHYSICS.pklSnackCost;
+      addAction(
+        'Minuman Dingin & Kopi Botol (+35% Stamina)',
+        'Cepat segar untuk lanjut narik',
+        `Beli (${formatRupiah(SCOOTER_PHYSICS.coffeeCost)})`,
+        'btn-primary',
+        !canDrink,
+        () => this.callbacks.onBuyFoodOrCoffee('coffee', false)
+      );
+      addAction(
+        'Roti Isi & Susu Hangat (+35% Stamina)',
+        'Camilan praktis di pinggir jalan',
+        `Beli (${formatRupiah(SCOOTER_PHYSICS.pklSnackCost)})`,
+        'btn-secondary',
+        !canSnack,
+        () => this.callbacks.onBuyFoodOrCoffee('pkl', false)
+      );
+      if (!canDrink) {
+        addAction(
+          'Kasbon Minuman Darurat (+35% Stamina)',
+          `Dicatat ke hutang +10% (${formatRupiah(Math.round(SCOOTER_PHYSICS.coffeeCost * 1.1))})`,
+          'Pakai Kasbon',
+          'btn-ghost',
+          false,
+          () => this.callbacks.onBuyFoodOrCoffee('coffee', true)
+        );
+      }
+    }
+  }
+
+  public renderBengkel(save: SaveData): void {
+    this.bengkelCash.textContent = formatRupiah(save.cash);
+    const dur = Math.round(save.durability);
+    this.bengkelDurabilityText.textContent =
+      dur < 30
+        ? `Kondisi motor: ${dur}% (Brebet & berasap! Segera servis)`
+        : `Kondisi motor: ${dur}% (${dur >= 99 ? 'Prima' : 'Bisa diservis'})`;
+
+    this.bengkelServiceActions.innerHTML = '';
+    const needService = dur < 99;
+    const canLight = needService && save.cash >= SCOOTER_PHYSICS.serviceLightCost;
+    const canFull = needService && save.cash >= SCOOTER_PHYSICS.serviceFullCost;
+
+    const btnLight = document.createElement('button');
+    btnLight.type = 'button';
+    btnLight.className = 'btn btn-secondary btn-sm';
+    btnLight.disabled = !canLight;
+    btnLight.textContent = needService
+      ? `Servis Ringan +45% (${formatRupiah(SCOOTER_PHYSICS.serviceLightCost)})`
+      : 'Motor Prima';
+    btnLight.addEventListener('click', () => this.callbacks.onServiceMotor('light', false));
+
+    const btnFull = document.createElement('button');
+    btnFull.type = 'button';
+    btnFull.className = 'btn btn-primary btn-sm';
+    btnFull.disabled = !canFull;
+    btnFull.textContent = needService
+      ? `Servis Penuh 100% (${formatRupiah(SCOOTER_PHYSICS.serviceFullCost)})`
+      : '100% Prima';
+    btnFull.addEventListener('click', () => this.callbacks.onServiceMotor('full', false));
+
+    this.bengkelServiceActions.append(btnLight, btnFull);
+
+    if (needService && !canLight) {
+      const btnKasbon = document.createElement('button');
+      btnKasbon.type = 'button';
+      btnKasbon.className = 'btn btn-ghost btn-sm';
+      btnKasbon.textContent = 'Kasbon Servis (+10%)';
+      btnKasbon.addEventListener('click', () => this.callbacks.onServiceMotor('light', true));
+      this.bengkelServiceActions.append(btnKasbon);
+    }
+
+    // Tab 1: Motorcycle Sparepart Upgrades (Knalpot with sound preview, Helm, Mesin, Ban, Suspensi, Box).
+    this.bengkelList.innerHTML = '';
+    for (const spec of UPGRADE_SPECS) {
+      const level = save.upgrades[spec.key] ?? 0;
+      const maxed = level >= 3;
+      const cost = maxed ? 0 : spec.costs[level];
+      const canAfford = !maxed && save.cash >= cost;
+      const curTierName = level > 0 ? spec.tierNames[level - 1] : 'Standar';
+      const nextTierName = !maxed ? spec.tierNames[level] : 'Maksimal';
+
+      const card = document.createElement('article');
+      card.className = 'upgrade-item';
+
+      const top = document.createElement('div');
+      top.className = 'upgrade-top';
+
+      const h3 = document.createElement('h3');
+      h3.className = 'upgrade-name';
+      h3.textContent = spec.name;
+
+      const badge = document.createElement('span');
+      badge.className = 'upgrade-level';
+      badge.textContent = maxed ? `Lv.3 ${curTierName}` : `Lv.${level} ${curTierName}`;
+
+      top.append(h3, badge);
+
+      const eff = document.createElement('p');
+      eff.className = 'upgrade-effect';
+      eff.textContent = spec.effectPerLevel;
+
+      const btnRow = document.createElement('div');
+      btnRow.className = 'finance-btn-row';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = maxed ? 'btn btn-ghost btn-sm' : 'btn btn-primary btn-sm';
+      btn.disabled = !canAfford;
+      const shortPrice = `${Math.round(cost / 1000)}rb`;
+      btn.textContent = maxed
+        ? 'Maksimal'
+        : `${nextTierName} (Rp${shortPrice})`;
+      btn.addEventListener('click', () => this.callbacks.onBuyUpgrade(spec.key));
+      btnRow.append(btn);
+
+      if (spec.key === 'knalpot') {
+        const testBtn = document.createElement('button');
+        testBtn.type = 'button';
+        testBtn.className = 'btn btn-secondary btn-sm';
+        testBtn.textContent = 'Tes Suara';
+        testBtn.addEventListener('click', () => this.callbacks.onTestExhaust(level));
+        btnRow.append(testBtn);
+      }
+
+      card.append(top, eff, btnRow);
+      this.bengkelList.append(card);
+    }
+
+    // Tab 2: Buy / Switch Motorcycles & Repaint.
+    this.bengkelBikesList.innerHTML = '';
+    for (const bike of BIKE_MODELS) {
+      const owned = save.ownedBikes.includes(bike.id);
+      const active = save.profile.bikeModel === bike.id;
+      const canBuy = !owned && save.cash >= bike.price;
+
+      const card = document.createElement('article');
+      card.className = 'upgrade-item';
+
+      const top = document.createElement('div');
+      top.className = 'upgrade-top';
+
+      const h3 = document.createElement('h3');
+      h3.className = 'upgrade-name';
+      h3.textContent = bike.name;
+
+      const badge = document.createElement('span');
+      badge.className = 'upgrade-level';
+      badge.textContent = active ? 'Dipakai' : owned ? 'Dimiliki' : formatRupiah(bike.price);
+
+      top.append(h3, badge);
+
+      const desc = document.createElement('p');
+      desc.className = 'upgrade-desc';
+      desc.textContent = bike.tagline;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = active
+        ? 'btn btn-ghost btn-sm'
+        : owned
+          ? 'btn btn-secondary btn-sm'
+          : 'btn btn-primary btn-sm';
+      btn.disabled = active || (!owned && !canBuy);
+      btn.textContent = active
+        ? 'Sedang Dipakai'
+        : owned
+          ? 'Pakai Motor Ini'
+          : canBuy
+            ? `Beli & Pakai (${formatRupiah(bike.price)})`
+            : `Butuh ${formatRupiah(bike.price)}`;
+      btn.addEventListener('click', () => this.callbacks.onBuyOrEquipBike(bike.id));
+
+      card.append(top, desc, btn);
+      this.bengkelBikesList.append(card);
+    }
+
+    this.bengkelBikeColors.innerHTML = '';
+    for (const sw of BIKE_COLOR_SWATCHES) {
+      const isCur = save.profile.bikeColor.toLowerCase() === sw.hex.toLowerCase();
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch-btn';
+      btn.style.backgroundColor = sw.hex;
+      btn.setAttribute('aria-label', `Cat motor ${sw.label}`);
+      btn.setAttribute('aria-pressed', String(isCur));
+      btn.disabled = isCur || save.cash < REPAINT_BIKE_COST;
+      btn.title = isCur ? `${sw.label} (Dipakai)` : `${sw.label} (${formatRupiah(REPAINT_BIKE_COST)})`;
+      btn.addEventListener('click', () => this.callbacks.onRepaint('bike', sw.hex));
+      this.bengkelBikeColors.append(btn);
+    }
+
+    this.bengkelJacketColors.innerHTML = '';
+    for (const sw of JACKET_SWATCHES) {
+      const isCur = save.profile.jacketColor.toLowerCase() === sw.hex.toLowerCase();
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch-btn';
+      btn.style.backgroundColor = sw.hex;
+      btn.setAttribute('aria-label', `Jaket ${sw.label}`);
+      btn.setAttribute('aria-pressed', String(isCur));
+      btn.disabled = isCur || save.cash < REPAINT_JACKET_COST;
+      btn.title = isCur ? `${sw.label} (Dipakai)` : `${sw.label} (${formatRupiah(REPAINT_JACKET_COST)})`;
+      btn.addEventListener('click', () => this.callbacks.onRepaint('jacket', sw.hex));
+      this.bengkelJacketColors.append(btn);
+    }
+  }
+
+  public showRecap(summary: DaySummaryData): void {
+    this.recapDayCode.textContent = `REKAP ${summary.dayName.toUpperCase()} - MINGGU ${summary.week}`;
+    this.recapEndNote.textContent =
+      summary.endReason === 'fainted'
+        ? 'KELELAHAN - DITOLONG SESAMA OJOL KE KONTRAKAN'
+        : summary.endReason === 'home_sleep'
+          ? 'TIDUR NYENYAK DI KONTRAKAN RT 04'
+          : summary.endReason === 'midnight_24'
+            ? 'PUKUL 24:00 TENGAH MALAM - OTOMATIS PULANG'
+            : summary.endReason === 'rest_22'
+              ? 'PULANG ISTIRAHAT AMAN SEBELUM LEMBUR'
+              : 'SHIFT HARIAN SELESAI';
+
+    if (summary.rentNotice) {
+      this.recapRentNotice.hidden = false;
+      this.recapRentNotice.textContent = summary.rentNotice;
+    } else {
+      this.recapRentNotice.hidden = true;
+    }
+
+    this.recapEarned.textContent = formatRupiah(summary.totalEarned);
+    this.recapCounts.textContent = `${summary.onTimeCount} tepat / ${summary.lateCount} telat`;
+    this.recapRating.textContent = `${summary.rating.toFixed(1)} / 5.0`;
+    this.recapCash.textContent = formatRupiah(summary.cashTotal);
+
+    const rankRows = summary.leaderboard
+      .map(
+        (entry, idx) => `<tr class="${entry.isPlayer ? 'recap-row-player' : ''}">
+          <td>#${idx + 1}</td>
+          <td>${entry.name}</td>
+          <td>${entry.brand}</td>
+          <td>${entry.delivered} order</td>
+          <td>${formatRupiah(entry.earnings)}</td>
+        </tr>`
+      )
+      .join('');
+
+    this.recapLeaderboardWrap.innerHTML = `<p class="recap-section-label">Peringkat Ojol Kota Sinarjaya</p>
+      <table class="recap-table">
+        <thead>
+          <tr>
+            <th>Pos</th>
+            <th>Kurir</th>
+            <th>Armada</th>
+            <th>Order</th>
+            <th>Omzet</th>
+          </tr>
+        </thead>
+        <tbody>${rankRows}</tbody>
+      </table>`;
+
+    if (summary.records.length === 0) {
+      this.recapRecordsWrap.innerHTML = `<p class="recap-empty">
+        Belum ada orderan yang selesai diantar hari ini. Terima penawaran dengan tombol Y,
+        jemput di ring kuning, lalu antar ke ring tujuan dan tekan F.
+      </p>`;
+    } else {
+      const rows = summary.records
+        .map((r) => {
+          const statusClass = r.ghostTwist
+            ? 'recap-status-late'
+            : r.onTime
+              ? 'recap-status-ok'
+              : 'recap-status-late';
+          const statusLabel = r.ghostTwist
+            ? 'Mistis (Daun Kering)'
+            : r.onTime
+              ? r.rainSurge
+                ? 'Hujan +30%'
+                : r.nightBonus
+                  ? 'Bonus Malam'
+                  : r.fastBonus
+                    ? 'Cepat (+Tip)'
+                    : 'Tepat Waktu'
+              : 'Telat (Dipangkas)';
+          return `<tr>
+            <td>${r.pickupName} -> ${r.spotName}</td>
+            <td>${r.itemLabel}</td>
+            <td class="${statusClass}">${statusLabel}</td>
+            <td>${formatRupiah(r.reward)}</td>
+          </tr>`;
+        })
+        .join('');
+
+      this.recapRecordsWrap.innerHTML = `<p class="recap-section-label">Riwayat Pengantaran &amp; Ojek</p>
+        <table class="recap-table">
+        <thead>
+          <tr>
+            <th>Rute Jemput -> Antar</th>
+            <th>Orderan</th>
+            <th>Status</th>
+            <th>Pendapatan</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+    }
+  }
+
+  public syncScreens(
+    mode: HudSnapshot['mode'],
+    save: SaveData,
+    openedFromTitle = false,
+    atKontrakan = true
+  ): void {
+    const isFront = mode === 'title' || mode === 'setup' || mode === 'intro';
+    this.titleScreen.hidden = mode !== 'title';
+    this.setupScreen.hidden = mode !== 'setup';
+    this.introOverlay.hidden = mode !== 'intro';
+    this.hudLayer.hidden = isFront;
+    this.homeModal.hidden = mode !== 'home';
+    this.twistModal.hidden = mode !== 'twist';
+    this.facilityModal.hidden = mode !== 'facility';
+    this.overtimeModal.hidden = mode !== 'overtime';
+    this.pauseModal.hidden = mode !== 'paused';
+    this.bengkelModal.hidden = mode !== 'bengkel';
+    this.recapModal.hidden = mode !== 'recap';
+    if (mode !== 'title') this.howtoModal.hidden = true;
+    if (mode !== 'playing') this.mapModal.hidden = true;
+
+    const endShiftBtn = document.getElementById('btn-pause-end-shift') as HTMLButtonElement;
+    const menuBtn = document.getElementById('btn-pause-menu') as HTMLButtonElement;
+    const resumeBtn = document.getElementById('btn-pause-resume') as HTMLButtonElement;
+
+    if (mode === 'setup') {
+      this.setupScreen.scrollTop = 0;
+      this.dashNameInput.focus({ preventScroll: true });
+    } else if (mode === 'intro') {
+      this.btnIntroNext.focus({ preventScroll: true });
+    } else if (mode === 'home') {
+      this.renderHomeBook(save, atKontrakan);
+      this.homeModal.scrollTop = 0;
+      (document.getElementById('btn-home-close') as HTMLButtonElement)?.focus({
+        preventScroll: true,
+      });
+    } else if (mode === 'twist') {
+      this.twistModal.scrollTop = 0;
+      this.btnTwistAccept.focus({ preventScroll: true });
+    } else if (mode === 'facility') {
+      this.facilityModal.scrollTop = 0;
+      (document.getElementById('btn-fac-close') as HTMLButtonElement)?.focus({
+        preventScroll: true,
+      });
+    } else if (mode === 'paused') {
+      endShiftBtn.hidden = openedFromTitle;
+      menuBtn.hidden = openedFromTitle;
+      this.clockJumpWrap.hidden = openedFromTitle;
+      resumeBtn.textContent = openedFromTitle ? 'Tutup Pengaturan' : 'Lanjutkan Narik';
+      this.pauseModal.scrollTop = 0;
+      this.optCamera.focus({ preventScroll: true });
+    } else if (mode === 'overtime') {
+      this.overtimeModal.scrollTop = 0;
+      (document.getElementById('btn-overtime-rest') as HTMLButtonElement)?.focus({
+        preventScroll: true,
+      });
+    } else if (mode === 'bengkel') {
+      this.setBengkelTab(this.activeBengkelTab);
+      this.renderBengkel(save);
+      this.bengkelModal.scrollTop = 0;
+      this.tabBengkelUpgrades.focus({ preventScroll: true });
+    } else if (mode === 'recap') {
+      this.recapModal.scrollTop = 0;
+      (document.getElementById('btn-recap-next-day') as HTMLButtonElement)?.focus({
+        preventScroll: true,
+      });
+    }
+  }
+
+  public updateHud(snap: HudSnapshot): void {
+    if (snap.mode === 'intro' && snap.introBeat) {
+      this.introTag.textContent = snap.introBeat.tag;
+      this.introTitle.textContent = snap.introBeat.title;
+      this.introCaption.textContent = snap.introBeat.caption;
+      this.introProgressFill.style.width = `${Math.round(snap.introBeat.progress * 100)}%`;
+      this.btnIntroNext.textContent =
+        snap.introBeat.step >= snap.introBeat.total ? 'Mulai Narik (Space)' : 'Lanjut (Space)';
+      return;
+    }
+    if (snap.mode === 'title' || snap.mode === 'setup') return;
+
+    this.lastSpbuQueueCount = snap.spbuQueue.queueCount;
+    this.lastSpbuRareDrama = snap.spbuQueue.isRareDrama;
+
+    this.hudDayBadge.textContent = snap.isWeekend
+      ? `${snap.dayName.slice(0, 3).toUpperCase()} x${snap.dayName === 'Minggu' ? '2' : '1.5'}`
+      : snap.dayName.toUpperCase();
+    this.hudZoneName.textContent = snap.zoneLabel;
+    this.hudClock.textContent = snap.clockText;
+    this.hudClock.classList.toggle('is-warn-text', snap.overtimeActive);
+    this.hudCash.textContent = formatRupiah(snap.cash);
+
+    const tierLabel =
+      snap.accountTier === 'gacor' ? 'Gacor' : snap.accountTier === 'anyep' ? 'Anyep' : 'Normal';
+    this.hudRating.textContent = `${snap.rating.toFixed(1)} ${tierLabel}`;
+    this.hudRating.className = `hud-rating-pill tier-${snap.accountTier}`;
+
+    // 3 Survival Micro-Bars.
+    this.barFuelVal.textContent = snap.lowFuel ? `${snap.fuel}%!` : `${snap.fuel}%`;
+    this.barFuelFill.style.width = `${snap.fuel}%`;
+    this.meterFuel.classList.toggle('is-low', snap.lowFuel);
+
+    this.barStaminaVal.textContent = snap.needsCoffee ? `${snap.stamina}%!` : `${snap.stamina}%`;
+    this.barStaminaFill.style.width = `${snap.stamina}%`;
+    this.meterStamina.classList.toggle('is-low', snap.needsCoffee);
+
+    this.barDurabilityVal.textContent = snap.lowDurability
+      ? `${snap.durability}%!`
+      : `${snap.durability}%`;
+    this.barDurabilityFill.style.width = `${snap.durability}%`;
+    this.meterDurability.classList.toggle('is-low', snap.lowDurability);
+
+    // Environment status pill (Berteduh / Surge Hujan / Dorong Motor).
+    this.hudEnvBadge.className = 'hud-env-pill';
+    if (snap.pushingBike) {
+      this.hudEnvBadge.hidden = false;
+      this.hudEnvBadge.classList.add('is-warn');
+      this.hudEnvBadge.textContent =
+        snap.pushReason === 'both'
+          ? 'Dorong Motor (Bensin 0% & Mogok)'
+          : snap.pushReason === 'service'
+            ? 'Dorong Motor (Mogok - Perlu Servis)'
+            : 'Dorong Motor (Bensin Habis)';
+    } else if (snap.sheltered) {
+      this.hudEnvBadge.hidden = false;
+      this.hudEnvBadge.textContent = 'Berteduh';
+    } else if (snap.rainSurgeActive) {
+      this.hudEnvBadge.hidden = false;
+      this.hudEnvBadge.classList.add('is-surge');
+      this.hudEnvBadge.textContent = 'Hujan Surge +30%';
+    } else {
+      this.hudEnvBadge.hidden = true;
+      this.hudEnvBadge.textContent = '';
+    }
+
+    // Floating in-world clickable buy/interact prompt right above nearby stall or facility!
+    const fp = snap.facilityPrompt;
+    if (fp && !snap.parkingPrompt) {
+      this.worldFacilityPrompt.hidden = false;
+      this.worldFacilityPrompt.className = `world-buy-prompt tone-${fp.tone}`;
+      this.worldFacilityPrompt.style.left = `${Math.round(fp.screenX)}px`;
+      this.worldFacilityPrompt.style.top = `${Math.round(fp.screenY)}px`;
+      this.worldPromptKey.textContent = fp.keyHint;
+      this.worldPromptAction.textContent = fp.actionLabel;
+      this.worldPromptPrice.textContent = fp.priceHint;
+      this.worldPromptPrice.hidden = !fp.priceHint;
+      this.worldFacilityPrompt.setAttribute(
+        'aria-label',
+        `${fp.actionLabel} (${fp.priceHint}) tekan ${fp.keyHint}`
+      );
+    } else {
+      this.worldFacilityPrompt.hidden = true;
+    }
+
+    this.hudRank.textContent = `#${snap.playerRank}/${snap.totalCompetitors}`;
+    this.hudFps.textContent = `${snap.fps} FPS`;
+
+    if (snap.gpsGuidance) {
+      this.hudGpsBar.hidden = false;
+      this.hudGpsBar.className = `minimap-gps-bar tone-${snap.gpsGuidance.tone}`;
+      this.hudGpsText.textContent = snap.gpsGuidance.instruction;
+      this.hudGpsDest.textContent = snap.gpsGuidance.destinationLabel ?? '';
+      this.hudGpsDest.hidden = !snap.gpsGuidance.destinationLabel;
+      if (this.lastGpsArrowKey !== snap.gpsGuidance.arrow) {
+        this.lastGpsArrowKey = snap.gpsGuidance.arrow;
+        const svgMap: Record<string, string> = {
+          straight:
+            '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 14V3"/><path d="M4 7l4-4 4 4"/></svg>',
+          left:
+            '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14V7H4"/><path d="M7 4L4 7l3 3"/></svg>',
+          right:
+            '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14V7h8"/><path d="M9 4l3 3-3 3"/></svg>',
+          uturn:
+            '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 14V6a3 3 0 0 0-6 0v5"/><path d="M2.5 8.5L5 11l2.5-2.5"/></svg>',
+          arrived:
+            '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5a4.2 4.2 0 0 0-4.2 4.2c0 3.2 4.2 8.8 4.2 8.8s4.2-5.6 4.2-8.8A4.2 4.2 0 0 0 8 1.5zm0 5.7a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg>',
+        };
+        this.hudGpsIcon.innerHTML = svgMap[snap.gpsGuidance.arrow] ?? svgMap.straight;
+      }
+    } else {
+      this.hudGpsBar.hidden = true;
+    }
+
+    if (snap.emergencyCompass) {
+      this.hudEmergencyLine.hidden = false;
+      this.hudEmergencyLine.textContent = `Darurat: ${snap.emergencyCompass.label}`;
+    } else {
+      this.hudEmergencyLine.hidden = true;
+    }
+
+    const isFpv = snap.cameraMode === 'fpv';
+    this.hudCameraBtn.setAttribute('aria-pressed', String(isFpv));
+
+    this.desktopMountBtn.disabled = !snap.canToggleMount;
+    this.desktopMountLabel.textContent = snap.mountHint;
+
+    this.touchMountBtn.disabled = !snap.canToggleMount;
+    this.touchMountBtn.textContent = snap.onFoot ? 'NAIK' : 'TURUN';
+
+    // SPBU Queue waiting progress strip.
+    if (snap.spbuQueue.isRefueling) {
+      this.spbuQueueBar.hidden = false;
+      const sec = Math.max(0, Math.ceil(snap.spbuQueue.waitRemainingSec));
+      this.spbuQueueText.textContent = `Mengisi bensin di SPBU... (${sec}d)`;
+      const donePct =
+        snap.spbuQueue.waitTotalSec > 0
+          ? Math.max(
+              0,
+              Math.min(
+                100,
+                ((snap.spbuQueue.waitTotalSec - snap.spbuQueue.waitRemainingSec) /
+                  snap.spbuQueue.waitTotalSec) *
+                  100
+              )
+            )
+          : 100;
+      this.spbuQueueFill.style.width = `${donePct}%`;
+    } else {
+      this.spbuQueueBar.hidden = true;
+    }
+
+    // Tukang Parkir Liar mini prompt.
+    if (snap.parkingPrompt) {
+      this.parkirPrompt.hidden = false;
+      this.parkirPromptText.textContent = `Tukang Parkir (${snap.parkingPrompt.locationName}): Keluar Bang!`;
+    } else {
+      this.parkirPrompt.hidden = true;
+    }
+
+    this.hudConditionTag.classList.remove('is-spooky');
+    if (snap.nightThreat === 'begal') {
+      this.hudConditionTag.hidden = false;
+      this.hudConditionTag.textContent = 'AWAS BEGAL!';
+    } else if (snap.nightThreat === 'hantu') {
+      this.hudConditionTag.hidden = false;
+      this.hudConditionTag.classList.add('is-spooky');
+      this.hudConditionTag.textContent = 'Merinding...';
+    } else if (snap.crashed) {
+      this.hudConditionTag.hidden = false;
+      this.hudConditionTag.textContent = 'Motor jatuh';
+    } else if (snap.pushingBike) {
+      this.hudConditionTag.hidden = false;
+      this.hudConditionTag.textContent =
+        snap.pushReason === 'service'
+          ? 'Motor mogok - dorong ke Bengkel (B)'
+          : snap.pushReason === 'both'
+            ? 'Bensin habis & mogok - dorong motor'
+            : 'Bensin habis - dorong ke SPBU (S)';
+    } else if (snap.inFlood) {
+      this.hudConditionTag.hidden = false;
+      this.hudConditionTag.textContent = 'Banjir';
+    } else if (snap.overtimeActive) {
+      this.hudConditionTag.hidden = false;
+      this.hudConditionTag.textContent = 'Lembur (Rawan)';
+    } else {
+      this.hudConditionTag.hidden = true;
+      this.hudConditionTag.textContent = '';
+    }
+
+    if (snap.statusBanner) {
+      this.hudBanner.hidden = false;
+      this.hudBanner.textContent = snap.statusBanner.text;
+      this.hudBanner.className = `hud-toast tone-${snap.statusBanner.tone}`;
+    } else {
+      this.hudBanner.hidden = true;
+    }
+
+    // Incoming Order Offer Card swaps cleanly into the Order Strip slot!
+    if (snap.pendingOffer && !snap.activeOrder) {
+      const offer = snap.pendingOffer;
+      this.orderPanel.hidden = true;
+      this.orderOfferCard.hidden = false;
+      this.offerTypeBadge.textContent =
+        offer.orderType === 'ghost_ojek'
+          ? 'OJEK MALAM'
+          : offer.orderType === 'ojek'
+            ? 'OJEK'
+            : offer.isPklOrigin
+              ? 'KULINER PKL'
+              : 'PAKET';
+      this.offerSurgeBadge.hidden = !offer.rainSurge;
+      this.offerTimer.textContent = `${Math.ceil(offer.expiresIn)}d`;
+      this.offerRoute.textContent = `${offer.pickupName} -> ${offer.spotName}`;
+      this.offerItem.textContent = `${offer.itemLabel} (${offer.distanceMeters} m)`;
+      this.offerFare.textContent = formatRupiah(offer.estimatedFare);
+      const pct = Math.max(0, Math.min(100, (offer.expiresIn / Math.max(1, offer.maxExpires)) * 100));
+      this.offerProgressFill.style.width = `${pct}%`;
+    } else {
+      this.orderOfferCard.hidden = true;
+      this.orderPanel.hidden = false;
+
+      if (snap.activeOrder) {
+        const o = snap.activeOrder;
+        const cat = PACKAGE_CATALOG[o.packageType];
+        const isPickup = o.stage === 'pickup';
+        const isOjek = o.orderType === 'ojek';
+        const isGhost = o.orderType === 'ghost_ojek';
+
+        this.orderPanel.classList.toggle('is-pickup', isPickup);
+        this.orderPanel.classList.toggle('is-late', !isPickup && o.isLate);
+        this.orderPanel.classList.toggle('is-ojek', !isPickup && isOjek);
+        this.orderPanel.classList.toggle('is-ghost', isGhost);
+
+        if (isPickup) {
+          this.orderType.textContent = isGhost
+            ? 'JEMPUT MALAM'
+            : isOjek
+              ? 'JEMPUT OJEK'
+              : o.isContested
+                ? 'REBUTAN'
+                : 'PICKUP';
+          this.orderTimer.textContent = isOjek || isGhost ? 'Tekan F' : 'Ambil';
+          this.orderTimer.classList.toggle('is-urgent', o.isContested);
+          this.orderSpot.textContent = o.pickupName;
+          this.orderItem.textContent = `${o.itemLabel} -> ${o.spotName}`;
+          this.orderDistance.textContent = `${snap.distanceToTarget} m`;
+          this.orderProgressFill.style.width = '100%';
+        } else {
+          this.orderType.textContent = isGhost
+            ? 'OJEK MALAM'
+            : isOjek
+              ? 'ANTAR OJEK'
+              : o.packageType === 'pecah_belah'
+                ? `ANTAR (${o.integrity}/${o.maxIntegrity})`
+                : 'ANTAR';
+          const sec = Math.ceil(o.timeLeft);
+          this.orderTimer.textContent = o.isLate ? 'TELAT' : `${sec}d`;
+          this.orderTimer.classList.toggle('is-urgent', o.isLate || sec <= 8);
+          this.orderSpot.textContent = `${o.spotName} (${o.customerName})`;
+          this.orderItem.textContent =
+            isOjek || isGhost ? o.itemLabel : `${cat.label} · ${o.itemLabel}`;
+          this.orderDistance.textContent = `${snap.distanceToTarget} m`;
+          const pct = Math.max(0, Math.min(100, (o.timeLeft / Math.max(1, o.maxTime)) * 100));
+          this.orderProgressFill.style.width = `${pct}%`;
+        }
+      } else {
+        this.orderPanel.classList.remove('is-late', 'is-pickup', 'is-ojek', 'is-ghost');
+        const isSepi = snap.orderDemand === 'sepi';
+        this.orderType.textContent = isSepi ? 'SEPI' : 'SIAP';
+        this.orderTimer.textContent = isSepi ? 'Anyep' : 'Standby';
+        this.orderTimer.classList.remove('is-urgent');
+        this.orderSpot.textContent = snap.onFoot
+          ? 'Kembali ke motor (F)'
+          : isSepi
+            ? 'Orderan lagi sepi'
+            : 'Menunggu order...';
+        this.orderItem.textContent = isSepi
+          ? 'Mampir ngopi di Warkop (ikon K)'
+          : `Selesai hari ini: ${snap.deliveredToday} order`;
+        this.orderDistance.textContent = '-';
+        this.orderProgressFill.style.width = isSepi ? '25%' : '100%';
+      }
+    }
+
+    this.renderSpeechBubbles(snap.speechBubbles);
+  }
+
+  private renderSpeechBubbles(bubbles: SpeechBubbleView[]): void {
+    const sig = bubbles
+      .map((b) => `${b.id}:${b.text}:${Math.round(b.screenX / 2)}:${Math.round(b.screenY / 2)}`)
+      .join('|');
+    if (sig === this.lastBubbleSignature) return;
+    this.lastBubbleSignature = sig;
+
+    this.speechLayer.innerHTML = '';
+    for (const b of bubbles) {
+      const el = document.createElement('div');
+      el.className = `speech-bubble tone-${b.tone}`;
+      el.style.left = `${b.screenX}px`;
+      el.style.top = `${b.screenY}px`;
+
+      const sp = document.createElement('span');
+      sp.className = 'speech-speaker';
+      sp.textContent = b.speaker;
+
+      const txt = document.createElement('span');
+      txt.textContent = b.text;
+
+      el.append(sp, txt);
+      this.speechLayer.append(el);
+    }
+  }
+}
