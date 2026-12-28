@@ -21,6 +21,7 @@ import type {
   DaySummaryData,
   FacilitySpot,
   HudSnapshot,
+  MobileControlMode,
   PlotTwistEvent,
   SaveData,
   SpeechBubbleView,
@@ -75,7 +76,8 @@ export interface HudCallbacks {
   onToggleMount: () => void;
   onHorn: () => void;
   onTouchInput: (key: 'up' | 'down' | 'left' | 'right' | 'drift', pressed: boolean) => void;
-  onTouchAnalog: (x: number, y: number) => void;
+  onTouchAnalog: (x: number, y: number, directIso: boolean, brake: number) => void;
+  onControlModeSwitched?: (mode: MobileControlMode) => void;
 }
 
 export class BandungHudController {
@@ -181,10 +183,28 @@ export class BandungHudController {
   private readonly parkirPromptText = document.getElementById('parkir-prompt-text')!;
 
   private readonly touchControls = document.getElementById('touch-controls')!;
+  private readonly touchJoyZone = document.getElementById('touch-joy-zone')!;
   private readonly touchJoystick = document.getElementById('touch-joystick')!;
   private readonly touchJoystickKnob = document.getElementById('touch-joystick-knob')!;
+  private readonly touchJoyHint = document.getElementById('touch-joy-hint')!;
+  private readonly touchSteerPad = document.getElementById('touch-steer-pad')!;
+  private readonly touchSteerThumb = document.getElementById('touch-steer-thumb')!;
+  private readonly touchModeToggleBtn = document.getElementById('touch-mode-toggle') as HTMLButtonElement;
   private readonly touchMountBtn = document.getElementById('touch-mount') as HTMLButtonElement;
+  private readonly touchBrakeBtn = document.getElementById('touch-brake') as HTMLButtonElement;
+  private readonly touchGasBtn = document.getElementById('touch-gas') as HTMLButtonElement;
   private activeJoyPointerId: number | null = null;
+  private joyOriginX = 0;
+  private joyOriginY = 0;
+  private activeSteerPointerId: number | null = null;
+  private activeControlMode: MobileControlMode = 'one_hand_smart';
+  private reducedMotionActive = false;
+  private touchAutoDetected = false;
+  private touchManualOverride: boolean | null = null;
+  private touchAnalogX = 0;
+  private touchAnalogY = 0;
+  private touchGasHeld = false;
+  private touchBrakeHeld = false;
 
   private readonly optCamera = document.getElementById('opt-camera') as HTMLSelectElement;
   private readonly optCozy = document.getElementById('opt-cozy') as HTMLInputElement;
@@ -195,6 +215,7 @@ export class BandungHudController {
   private readonly optSfxVal = document.getElementById('opt-sfx-val')!;
   private readonly optBloom = document.getElementById('opt-bloom') as HTMLInputElement;
   private readonly optTouch = document.getElementById('opt-touch') as HTMLInputElement;
+  private readonly optControlMode = document.getElementById('opt-control-mode') as HTMLSelectElement;
   private readonly optJoystickSide = document.getElementById('opt-joystick-side') as HTMLSelectElement;
   private readonly optReduced = document.getElementById('opt-reduced-motion') as HTMLInputElement;
   private readonly optQuality = document.getElementById('opt-quality') as HTMLSelectElement;
@@ -579,7 +600,15 @@ export class BandungHudController {
       this.callbacks.onUpdateSettings({ bloom: this.optBloom.checked });
     });
     this.optTouch.addEventListener('change', () => {
+      this.touchManualOverride = this.optTouch.checked;
       this.callbacks.onUpdateSettings({ showTouchControls: this.optTouch.checked });
+    });
+    this.optControlMode.addEventListener('change', () => {
+      const val = this.optControlMode.value;
+      const mode: MobileControlMode =
+        val === 'two_hand' || val === 'one_hand_classic' ? val : 'one_hand_smart';
+      this.callbacks.onUpdateSettings({ mobileControlMode: mode });
+      this.callbacks.onControlModeSwitched?.(mode);
     });
     this.optJoystickSide.addEventListener('change', () => {
       this.callbacks.onUpdateSettings({
@@ -610,19 +639,77 @@ export class BandungHudController {
       });
     });
 
-    // One-handed 360-degree analog thumb joystick (simultaneous gas/brake + smooth left/right steering!).
+    // Multi-device adaptive touch controls:
+    // 1) Floating dynamic-origin 360-degree thumb zone (1 Tangan Pintar / 1 Tangan Klasik)
+    // 2) Smooth horizontal steering slider + dedicated GAS & REM pedals (2 Tangan Balap)
+    const vibrateTap = (ms = 10) => {
+      if (this.reducedMotionActive) return;
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(ms);
+        }
+      } catch {
+        // Ignore on browsers/platforms without vibration API.
+      }
+    };
+
+    const emitTouchDrive = () => {
+      const isTwoHand = this.activeControlMode === 'two_hand';
+      const isSmartIso = this.activeControlMode === 'one_hand_smart';
+      const yOut = isTwoHand
+        ? (this.touchGasHeld ? 1 : 0) - (this.touchBrakeHeld ? 1 : 0)
+        : this.touchAnalogY;
+      const brakeVal = this.touchBrakeHeld ? 1 : 0;
+      this.callbacks.onTouchAnalog(this.touchAnalogX, yOut, isSmartIso && !this.touchBrakeHeld, brakeVal);
+    };
+
+    // Convert raw browser screen coords into logical #app-shell coords (works identically in native OR auto-rotated 90deg landscape!)
+    const isAutoRotated = () => document.documentElement.classList.contains('is-auto-landscape');
+
+    const toLogicalPoint = (clientX: number, clientY: number): { x: number; y: number } => {
+      if (!isAutoRotated()) return { x: clientX, y: clientY };
+      return {
+        x: clientY,
+        y: window.innerWidth - clientX,
+      };
+    };
+
+    const toLogicalRect = (rect: DOMRect): { left: number; right: number; top: number; bottom: number; width: number; height: number } => {
+      if (!isAutoRotated()) {
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        };
+      }
+      const left = rect.top;
+      const right = rect.bottom;
+      const top = window.innerWidth - rect.right;
+      const bottom = window.innerWidth - rect.left;
+      return {
+        left,
+        right,
+        top,
+        bottom,
+        width: Math.max(1, right - left),
+        height: Math.max(1, bottom - top),
+      };
+    };
+
     const joyUpTick = this.touchJoystick.querySelector('.joy-up');
     const joyDownTick = this.touchJoystick.querySelector('.joy-down');
     const joyLeftTick = this.touchJoystick.querySelector('.joy-left');
     const joyRightTick = this.touchJoystick.querySelector('.joy-right');
 
     const updateJoystickFromPoint = (clientX: number, clientY: number) => {
-      const rect = this.touchJoystick.getBoundingClientRect();
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      const maxR = Math.max(24, rect.width * 0.36);
-      let dx = clientX - cx;
-      let dy = clientY - cy;
+      const pt = toLogicalPoint(clientX, clientY);
+      const joyRect = toLogicalRect(this.touchJoystick.getBoundingClientRect());
+      const maxR = Math.max(26, joyRect.width * 0.42);
+      let dx = pt.x - this.joyOriginX;
+      let dy = pt.y - this.joyOriginY;
       const dist = Math.hypot(dx, dy);
       if (dist > maxR) {
         dx = (dx / dist) * maxR;
@@ -632,8 +719,8 @@ export class BandungHudController {
       this.touchJoystickKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
 
       const rawX = dx / maxR; // -1 left, +1 right
-      const rawY = -dy / maxR; // +1 forward, -1 reverse
-      const dead = 0.12;
+      const rawY = -dy / maxR; // +1 up, -1 down
+      const dead = 0.1;
       const shape = (v: number) => {
         const a = Math.abs(v);
         if (a <= dead) return 0;
@@ -642,40 +729,73 @@ export class BandungHudController {
       };
 
       const shapedX = shape(rawX);
-      // Slight diagonal throttle boost so pushing up-left or up-right still achieves full forward speed!
-      const shapedY = Math.max(-1, Math.min(1, shape(rawY) * 1.28));
+      const shapedY =
+        this.activeControlMode === 'one_hand_smart'
+          ? shape(rawY)
+          : Math.max(-1, Math.min(1, shape(rawY) * 1.28));
 
-      joyUpTick?.classList.toggle('is-lit', shapedY > 0.2);
-      joyDownTick?.classList.toggle('is-lit', shapedY < -0.2);
-      joyLeftTick?.classList.toggle('is-lit', shapedX < -0.2);
-      joyRightTick?.classList.toggle('is-lit', shapedX > 0.2);
+      joyUpTick?.classList.toggle('is-lit', shapedY > 0.18);
+      joyDownTick?.classList.toggle('is-lit', shapedY < -0.18);
+      joyLeftTick?.classList.toggle('is-lit', shapedX < -0.18);
+      joyRightTick?.classList.toggle('is-lit', shapedX > 0.18);
 
-      this.callbacks.onTouchAnalog(shapedX, shapedY);
+      this.touchAnalogX = shapedX;
+      this.touchAnalogY = shapedY;
+      emitTouchDrive();
     };
 
     const resetJoystick = () => {
       this.activeJoyPointerId = null;
       this.touchJoystick.classList.remove('is-active');
+      this.touchJoystick.style.transform = 'translate3d(0px, 0px, 0)';
       this.touchJoystickKnob.style.transform = 'translate3d(0px, 0px, 0)';
       joyUpTick?.classList.remove('is-lit');
       joyDownTick?.classList.remove('is-lit');
       joyLeftTick?.classList.remove('is-lit');
       joyRightTick?.classList.remove('is-lit');
-      this.callbacks.onTouchAnalog(0, 0);
+      this.touchAnalogX = 0;
+      this.touchAnalogY = 0;
+      emitTouchDrive();
     };
 
-    this.touchJoystick.addEventListener('pointerdown', (e: PointerEvent) => {
+    // Floating dynamic origin: touch ANYWHERE inside the generous lower thumb zone to anchor stick right under thumb!
+    this.touchJoyZone.addEventListener('pointerdown', (e: PointerEvent) => {
       e.preventDefault();
       this.activeJoyPointerId = e.pointerId;
+      vibrateTap(8);
+
+      // Compute natural home center of joystick before dynamic offset
+      this.touchJoystick.style.transform = 'translate3d(0px, 0px, 0)';
+      const pt = toLogicalPoint(e.clientX, e.clientY);
+      const homeRect = toLogicalRect(this.touchJoystick.getBoundingClientRect());
+      const zoneRect = toLogicalRect(this.touchJoyZone.getBoundingClientRect());
+      const homeCx = homeRect.left + homeRect.width * 0.5;
+      const homeCy = homeRect.top + homeRect.height * 0.5;
+      const padMargin = homeRect.width * 0.45;
+      const clampedX = Math.max(
+        zoneRect.left + padMargin,
+        Math.min(zoneRect.right - padMargin, pt.x)
+      );
+      const clampedY = Math.max(
+        zoneRect.top + padMargin,
+        Math.min(zoneRect.bottom - padMargin, pt.y)
+      );
+      const shiftX = clampedX - homeCx;
+      const shiftY = clampedY - homeCy;
+
+      this.joyOriginX = clampedX;
+      this.joyOriginY = clampedY;
+      this.touchJoystick.style.transform = `translate3d(${shiftX.toFixed(1)}px, ${shiftY.toFixed(1)}px, 0)`;
       this.touchJoystick.classList.add('is-active');
+
       try {
-        this.touchJoystick.setPointerCapture(e.pointerId);
+        this.touchJoyZone.setPointerCapture(e.pointerId);
       } catch {
         // Ignore capture errors on synthetic events.
       }
       updateJoystickFromPoint(e.clientX, e.clientY);
     });
-    this.touchJoystick.addEventListener('pointermove', (e: PointerEvent) => {
+    this.touchJoyZone.addEventListener('pointermove', (e: PointerEvent) => {
       if (this.activeJoyPointerId !== e.pointerId) return;
       e.preventDefault();
       updateJoystickFromPoint(e.clientX, e.clientY);
@@ -684,30 +804,152 @@ export class BandungHudController {
       if (this.activeJoyPointerId !== e.pointerId) return;
       resetJoystick();
     };
-    this.touchJoystick.addEventListener('pointerup', endJoystick);
-    this.touchJoystick.addEventListener('pointercancel', endJoystick);
-    this.touchJoystick.addEventListener('lostpointercapture', resetJoystick);
-    window.addEventListener('blur', resetJoystick);
+    this.touchJoyZone.addEventListener('pointerup', endJoystick);
+    this.touchJoyZone.addEventListener('pointercancel', endJoystick);
+    this.touchJoyZone.addEventListener('lostpointercapture', resetJoystick);
 
-    const driftBtn = document.getElementById('touch-drift');
-    if (driftBtn) {
-      const press = (e: Event) => {
+    // 2-Hand Arcade Horizontal Steering Slider (tap left/right or slide thumb smoothly!)
+    const steerLeftArrow = this.touchSteerPad.querySelector('.steer-left');
+    const steerRightArrow = this.touchSteerPad.querySelector('.steer-right');
+
+    const updateSteerFromPoint = (clientX: number, clientY: number) => {
+      const pt = toLogicalPoint(clientX, clientY);
+      const rect = toLogicalRect(this.touchSteerPad.getBoundingClientRect());
+      const cx = rect.left + rect.width * 0.5;
+      const halfSpan = Math.max(36, rect.width * 0.38);
+      const clamped = Math.max(-halfSpan, Math.min(halfSpan, pt.x - cx));
+      this.touchSteerThumb.style.transform = `translate3d(${clamped.toFixed(1)}px, 0px, 0)`;
+      const raw = clamped / halfSpan;
+      const dead = 0.08;
+      const shaped = Math.abs(raw) <= dead ? 0 : Math.sign(raw) * ((Math.abs(raw) - dead) / (1 - dead));
+      steerLeftArrow?.classList.toggle('is-lit', shaped < -0.15);
+      steerRightArrow?.classList.toggle('is-lit', shaped > 0.15);
+      this.touchAnalogX = shaped;
+      emitTouchDrive();
+    };
+
+    const resetSteerPad = () => {
+      this.activeSteerPointerId = null;
+      this.touchSteerPad.classList.remove('is-active');
+      this.touchSteerThumb.style.transform = 'translate3d(0px, 0px, 0)';
+      steerLeftArrow?.classList.remove('is-lit');
+      steerRightArrow?.classList.remove('is-lit');
+      this.touchAnalogX = 0;
+      emitTouchDrive();
+    };
+
+    this.touchSteerPad.addEventListener('pointerdown', (e: PointerEvent) => {
+      e.preventDefault();
+      this.activeSteerPointerId = e.pointerId;
+      this.touchSteerPad.classList.add('is-active');
+      vibrateTap(8);
+      try {
+        this.touchSteerPad.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic event errors.
+      }
+      updateSteerFromPoint(e.clientX, e.clientY);
+    });
+    this.touchSteerPad.addEventListener('pointermove', (e: PointerEvent) => {
+      if (this.activeSteerPointerId !== e.pointerId) return;
+      e.preventDefault();
+      updateSteerFromPoint(e.clientX, e.clientY);
+    });
+    const endSteerPad = (e: PointerEvent) => {
+      if (this.activeSteerPointerId !== e.pointerId) return;
+      resetSteerPad();
+    };
+    this.touchSteerPad.addEventListener('pointerup', endSteerPad);
+    this.touchSteerPad.addEventListener('pointercancel', endSteerPad);
+    this.touchSteerPad.addEventListener('lostpointercapture', resetSteerPad);
+
+    // Multi-touch safe Hold Pedal binder (never sticks even during simultaneous thumb presses!)
+    const bindHoldButton = (
+      btn: HTMLElement | null,
+      onChange: (pressed: boolean) => void
+    ) => {
+      if (!btn) return;
+      let heldPointerId: number | null = null;
+      const press = (e: PointerEvent) => {
         e.preventDefault();
-        driftBtn.classList.add('is-pressed');
-        this.callbacks.onTouchInput('drift', true);
+        heldPointerId = e.pointerId;
+        btn.classList.add('is-pressed');
+        vibrateTap(8);
+        try {
+          btn.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic event errors.
+        }
+        onChange(true);
       };
-      const release = () => {
-        driftBtn.classList.remove('is-pressed');
-        this.callbacks.onTouchInput('drift', false);
+      const release = (e?: PointerEvent) => {
+        if (e && heldPointerId !== null && e.pointerId !== heldPointerId) return;
+        if (heldPointerId === null && !btn.classList.contains('is-pressed')) return;
+        heldPointerId = null;
+        btn.classList.remove('is-pressed');
+        onChange(false);
       };
-      driftBtn.addEventListener('pointerdown', press);
-      driftBtn.addEventListener('pointerup', release);
-      driftBtn.addEventListener('pointercancel', release);
-      driftBtn.addEventListener('pointerleave', release);
-    }
+      btn.addEventListener('pointerdown', press);
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('lostpointercapture', () => release());
+      window.addEventListener('blur', () => release());
+    };
 
-    this.touchMountBtn.addEventListener('click', () => this.callbacks.onToggleMount());
-    document.getElementById('touch-horn')?.addEventListener('click', () => this.callbacks.onHorn());
+    bindHoldButton(document.getElementById('touch-drift'), (pressed) => {
+      this.callbacks.onTouchInput('drift', pressed);
+    });
+    bindHoldButton(this.touchGasBtn, (pressed) => {
+      this.touchGasHeld = pressed;
+      emitTouchDrive();
+    });
+    bindHoldButton(this.touchBrakeBtn, (pressed) => {
+      this.touchBrakeHeld = pressed;
+      emitTouchDrive();
+    });
+
+    window.addEventListener('blur', () => {
+      resetJoystick();
+      resetSteerPad();
+      this.touchGasHeld = false;
+      this.touchBrakeHeld = false;
+      emitTouchDrive();
+    });
+
+    // Quick 1-tap Touch Control Mode Switch right on the HUD!
+    this.touchModeToggleBtn.addEventListener('click', () => {
+      vibrateTap(12);
+      const next: MobileControlMode =
+        this.activeControlMode === 'one_hand_smart'
+          ? 'two_hand'
+          : this.activeControlMode === 'two_hand'
+            ? 'one_hand_classic'
+            : 'one_hand_smart';
+      resetJoystick();
+      resetSteerPad();
+      this.touchGasHeld = false;
+      this.touchBrakeHeld = false;
+      this.callbacks.onUpdateSettings({ mobileControlMode: next });
+      this.callbacks.onControlModeSwitched?.(next);
+    });
+
+    this.touchMountBtn.addEventListener('click', () => {
+      vibrateTap(10);
+      this.callbacks.onToggleMount();
+    });
+    document.getElementById('touch-horn')?.addEventListener('click', () => {
+      vibrateTap(12);
+      this.callbacks.onHorn();
+    });
+  }
+
+  public notifyLiveTouchInput(save: SaveData): void {
+    if (this.touchAutoDetected) return;
+    this.touchAutoDetected = true;
+    if (this.touchManualOverride === false) return;
+    if (!save.settings.showTouchControls) {
+      this.callbacks.onUpdateSettings({ showTouchControls: true });
+    }
   }
 
   public hideLoading(): void {
@@ -771,8 +1013,29 @@ export class BandungHudController {
     this.optSfxVal.textContent = `${sPct}%`;
     this.optBloom.checked = save.settings.bloom;
     this.optTouch.checked = save.settings.showTouchControls;
+    const ctrlMode: MobileControlMode =
+      save.settings.mobileControlMode === 'two_hand' ||
+      save.settings.mobileControlMode === 'one_hand_classic'
+        ? save.settings.mobileControlMode
+        : 'one_hand_smart';
+    this.activeControlMode = ctrlMode;
+    this.reducedMotionActive = save.settings.reducedMotion;
+    this.optControlMode.value = ctrlMode;
     this.optJoystickSide.value = save.settings.joystickSide === 'right' ? 'right' : 'left';
     this.touchControls.classList.toggle('is-joystick-right', save.settings.joystickSide === 'right');
+    this.touchControls.classList.toggle('mode-one-hand-smart', ctrlMode === 'one_hand_smart');
+    this.touchControls.classList.toggle('mode-two-hand', ctrlMode === 'two_hand');
+    this.touchControls.classList.toggle('mode-one-hand-classic', ctrlMode === 'one_hand_classic');
+
+    const isTwoHand = ctrlMode === 'two_hand';
+    this.touchJoyZone.hidden = isTwoHand;
+    this.touchSteerPad.hidden = !isTwoHand;
+    this.touchGasBtn.hidden = !isTwoHand;
+    this.touchJoyHint.textContent =
+      ctrlMode === 'one_hand_smart' ? (isFpv ? 'POV' : 'ARAHKAN') : 'KLASIK';
+    this.touchModeToggleBtn.textContent =
+      ctrlMode === 'one_hand_smart' ? 'Mode: 1T' : ctrlMode === 'two_hand' ? 'Mode: 2T' : 'Mode: 1K';
+
     this.optReduced.checked = save.settings.reducedMotion;
     this.optQuality.value = save.settings.quality;
     this.optWeather.value = save.settings.fixedWeather;
@@ -780,7 +1043,18 @@ export class BandungHudController {
     this.hudAudioBtn.setAttribute('aria-pressed', String(save.settings.muted));
     this.hudAudioIcon.innerHTML = save.settings.muted ? ICONS.soundOff : ICONS.soundOn;
 
-    const showTouch = save.settings.showTouchControls || window.innerWidth <= 640;
+    // Auto-show touch controls whenever in auto-landscape / touch-device mobile & tablet layout!
+    const isCoarseOrCompactTouch =
+      document.documentElement.classList.contains('is-touch-device') ||
+      document.documentElement.classList.contains('is-auto-landscape') ||
+      window.innerWidth <= 920 ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && window.innerWidth <= 1180) ||
+      this.touchAutoDetected;
+    const showTouch =
+      this.touchManualOverride !== null
+        ? this.touchManualOverride
+        : save.settings.showTouchControls || isCoarseOrCompactTouch;
     this.touchControls.hidden = !showTouch;
     this.desktopActionBar.hidden = showTouch;
 

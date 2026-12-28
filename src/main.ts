@@ -1,4 +1,5 @@
 import { BandungCourierEngine } from './game/engine';
+import { SinarjayaGamepadController } from './game/gamepad';
 import { hydrateSaveFromIndexedDb, loadSaveData, persistSaveData, resetSaveData } from './game/save';
 import type { HudSnapshot } from './types';
 import { BandungHudController } from './ui/hud';
@@ -13,10 +14,59 @@ function bootstrap(): void {
   let returnModeAfterModal: HudSnapshot['mode'] = 'title';
   let lastSnapshot: HudSnapshot | null = null;
 
+  // Auto-Landscape shell for Mobile & Tablet devices:
+  // Keeps desktop & touchscreen laptops clean, while phones & tablets ALWAYS present a wide panoramic landscape stage!
+  const applyAutoLandscapeLayout = (): void => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const minSide = Math.min(w, h);
+    const maxSide = Math.max(w, h);
+    const coarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const fine = Boolean(window.matchMedia && window.matchMedia('(pointer: fine)').matches);
+    const hasTouch = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0;
+    const isMobileOrTablet =
+      coarse ||
+      (hasTouch && !fine && maxSide <= 1366) ||
+      (minSide <= 920 && h > w) ||
+      maxSide <= 960;
+
+    const root = document.documentElement;
+    root.classList.toggle('is-touch-device', isMobileOrTablet);
+    root.classList.toggle('is-phone-compact', isMobileOrTablet && minSide <= 540);
+    root.classList.toggle('is-tablet-landscape', isMobileOrTablet && minSide > 540);
+    root.classList.toggle('is-auto-landscape', isMobileOrTablet && h > w);
+  };
+
+  // Attempt native fullscreen + landscape lock on supported Android/tablet browsers when user starts playing!
+  const tryNativeLandscapeLock = (): void => {
+    if (!document.documentElement.classList.contains('is-touch-device')) return;
+    try {
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (!document.fullscreenElement) {
+        const req = el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.();
+        if (req && typeof (req as Promise<void>).catch === 'function') {
+          (req as Promise<void>).catch(() => undefined);
+        }
+      }
+      const orient = screen.orientation as ScreenOrientation & {
+        lock?: (o: string) => Promise<void>;
+      };
+      orient?.lock?.('landscape')?.catch?.(() => undefined);
+    } catch {
+      // Gracefully fall back to CSS auto-landscape rotation (e.g. iOS Safari).
+    }
+  };
+
+  // Run BEFORE creating WebGLRenderer so initial canvas size is immediately wide landscape on mobile/tablet!
+  applyAutoLandscapeLayout();
+
   const hud = new BandungHudController({
     onMenuPlay() {
       if (!engine) return;
       engine.audio.unlock();
+      tryNativeLandscapeLock();
       if (!engine.save.profile.configured) {
         engine.setMode('setup');
         hud.syncSaveUI(engine.save);
@@ -283,11 +333,23 @@ function bootstrap(): void {
       engine.audio.unlock();
       engine.input[key] = pressed;
     },
-    onTouchAnalog(x, y) {
+    onTouchAnalog(x, y, directIso, brake) {
       if (!engine) return;
-      if (Math.abs(x) > 0.05 || Math.abs(y) > 0.05) engine.audio.unlock();
+      if (Math.abs(x) > 0.05 || Math.abs(y) > 0.05 || brake > 0.05) engine.audio.unlock();
       engine.input.analogX = x;
       engine.input.analogY = y;
+      engine.input.analogDirectIso = directIso;
+      engine.input.analogBrake = brake;
+    },
+    onControlModeSwitched(mode) {
+      if (!engine) return;
+      const msg =
+        mode === 'one_hand_smart'
+          ? 'Kontrol 1 Tangan Pintar aktif: arahkan jempol ke arah jalan.'
+          : mode === 'two_hand'
+            ? 'Kontrol 2 Tangan Balap aktif: geser setir kiri + pedal GAS/REM kanan.'
+            : 'Kontrol 1 Tangan Klasik aktif: atas gas, bawah rem, kiri/kanan belok.';
+      engine.showBanner(msg, 'neutral', 3.0);
     },
   });
 
@@ -545,6 +607,84 @@ function bootstrap(): void {
     setKeyState(e.code, false);
   });
 
+  // Plug-and-play Xbox / PlayStation / Bluetooth Gamepad controller support across desktop, tablet & mobile!
+  new SinarjayaGamepadController({
+    onAnalogDrive(x, y, directIso, brake) {
+      if (!engine || engine.mode !== 'playing') return;
+      if (Math.abs(x) > 0.05 || Math.abs(y) > 0.05 || brake > 0.05) engine.audio.unlock();
+      engine.input.analogX = x;
+      engine.input.analogY = y;
+      engine.input.analogDirectIso = directIso;
+      engine.input.analogBrake = brake;
+    },
+    onDrift(pressed) {
+      if (!engine || engine.mode !== 'playing') return;
+      engine.input.drift = pressed;
+    },
+    onAcceptOrInteract() {
+      if (!engine) return;
+      if (engine.mode === 'intro') {
+        engine.advanceIntroBeat();
+        return;
+      }
+      if (engine.mode !== 'playing') return;
+      if (lastSnapshot?.parkingPrompt) {
+        engine.respondParkingPrompt(true);
+      } else if (lastSnapshot?.pendingOffer) {
+        engine.acceptOrderOffer();
+      } else {
+        engine.interactNearbyFacility();
+      }
+    },
+    onMount() {
+      if (engine?.mode === 'playing') engine.toggleMount();
+    },
+    onHorn() {
+      if (engine?.mode === 'playing') engine.triggerHorn();
+    },
+    onCamera() {
+      if (!engine || engine.mode !== 'playing') return;
+      engine.toggleCameraMode();
+      hud.syncSaveUI(engine.save);
+    },
+    onMap() {
+      if (engine?.mode === 'playing') hud.toggleFullMap();
+    },
+    onPause() {
+      if (!engine) return;
+      if (engine.mode === 'playing') {
+        returnModeAfterModal = 'playing';
+        engine.setMode('paused');
+        hud.syncScreens('paused', engine.save);
+      } else if (engine.mode === 'paused') {
+        const target = returnModeAfterModal === 'title' ? 'title' : 'playing';
+        engine.setMode(target);
+        hud.syncScreens(target, engine.save);
+      }
+    },
+    onConnectionChange(connected, label) {
+      if (!engine) return;
+      engine.showBanner(
+        connected
+          ? `Gamepad terhubung (${label}): Stick kemudi, RT gas, LT rem, A aksi.`
+          : 'Gamepad terputus. Kontrol keyboard/sentuh siap digunakan.',
+        connected ? 'success' : 'neutral',
+        3.6
+      );
+    },
+  });
+
+  // Automatically enable adaptive touch controls if a real touch tap occurs on hybrid/tablet devices!
+  window.addEventListener(
+    'pointerdown',
+    (e: PointerEvent) => {
+      if (e.pointerType === 'touch' && engine) {
+        hud.notifyLiveTouchInput(engine.save);
+      }
+    },
+    { passive: true }
+  );
+
   window.addEventListener('blur', () => {
     if (!engine) return;
     engine.input.up = false;
@@ -554,11 +694,19 @@ function bootstrap(): void {
     engine.input.drift = false;
     engine.input.analogX = 0;
     engine.input.analogY = 0;
+    engine.input.analogDirectIso = false;
+    engine.input.analogBrake = 0;
   });
 
-  window.addEventListener('resize', () => {
+  const syncViewportLayout = () => {
+    applyAutoLandscapeLayout();
     if (!engine) return;
+    engine.refreshViewportSize();
     hud.syncSaveUI(engine.save);
+  };
+  window.addEventListener('resize', syncViewportLayout);
+  window.addEventListener('orientationchange', () => {
+    window.setTimeout(syncViewportLayout, 140);
   });
 }
 

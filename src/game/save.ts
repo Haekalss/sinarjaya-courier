@@ -4,6 +4,7 @@ import type {
   CourierGender,
   CourierProfile,
   DebtItem,
+  MobileControlMode,
   SaveData,
   SettingsState,
   TwistPerkId,
@@ -49,10 +50,10 @@ export function createDefaultProfile(): CourierProfile {
 }
 
 export function createDefaultSave(): SaveData {
-  const isCoarsePointer =
+  const isTouchCapable =
     typeof window !== 'undefined' &&
-    window.matchMedia &&
-    window.matchMedia('(pointer: coarse)').matches;
+    ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && window.innerWidth <= 1180));
 
   const prefersReduced =
     typeof window !== 'undefined' &&
@@ -104,8 +105,9 @@ export function createDefaultSave(): SaveData {
       quality: 'standar',
       cameraMode: 'iso',
       cozyMode: false,
-      showTouchControls: isCoarsePointer,
+      showTouchControls: isTouchCapable,
       joystickSide: 'left',
+      mobileControlMode: 'one_hand_smart',
       reducedMotion: prefersReduced,
       fixedWeather: 'auto',
     },
@@ -200,6 +202,12 @@ export function migrateSaveV3toV4(parsed: Partial<SaveData> | null | undefined):
       parsed.settings?.showTouchControls ?? fallback.settings.showTouchControls
     ),
     joystickSide: parsed.settings?.joystickSide === 'right' ? 'right' : 'left',
+    mobileControlMode:
+      parsed.settings?.mobileControlMode === 'two_hand' ||
+      parsed.settings?.mobileControlMode === 'one_hand_classic' ||
+      parsed.settings?.mobileControlMode === 'one_hand_smart'
+        ? (parsed.settings.mobileControlMode as MobileControlMode)
+        : 'one_hand_smart',
     reducedMotion: Boolean(parsed.settings?.reducedMotion ?? fallback.settings.reducedMotion),
     fixedWeather:
       parsed.settings?.fixedWeather === 'pagi' ||

@@ -13,6 +13,8 @@ export type GraphicsQuality = 'ringan' | 'standar' | 'tinggi';
 
 export type CameraViewMode = 'iso' | 'fpv';
 
+export type MobileControlMode = 'one_hand_smart' | 'two_hand' | 'one_hand_classic';
+
 export type CourierGender = 'cowo' | 'cewe';
 
 export type BikeModelId = 'vespa' | 'matic' | 'bebek';
@@ -183,6 +185,7 @@ export interface SettingsState {
   cozyMode: boolean;
   showTouchControls: boolean;
   joystickSide?: 'left' | 'right';
+  mobileControlMode?: MobileControlMode;
   reducedMotion: boolean;
   fixedWeather: WeatherPhaseId | 'auto';
 }

@@ -1,6 +1,6 @@
 # Sinarjaya Courier HD-2D
 
-Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi Indonesia **Kota Sinarjaya** dengan gaya visual **HD-2D voxel diorama** berbasis Three.js dan TypeScript. Dibangun agar ringan berjalan langsung di browser desktop maupun HP dengan audio prosedural Web Audio, navigasi GPS Heading-Up ala Google Maps, kamera Isometrik dan First-Person (FPP), serta siklus cuaca dan waktu dinamis.
+Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi **Kota Sinarjaya** dengan gaya visual **HD-2D voxel diorama** berbasis Three.js dan TypeScript. Dibangun agar ringan berjalan langsung di browser desktop, HP, tablet, hingga controller Gamepad dengan audio prosedural Web Audio, navigasi GPS Heading-Up ala Google Maps, kamera Isometrik dan First-Person (FPP), serta siklus cuaca dan waktu dinamis.
 
 ## Fitur Utama
 
@@ -33,7 +33,7 @@ Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi Indonesia **K
 - **Peta Penuh & Legenda 10 Ikon (`M`)**: Klik minimap atau tekan `M` untuk membuka peta kota penuh dengan label distrik, jalur macet, rute aktif, dan legenda 10 ikon fasilitas.
 - **Mode Kamera ISO dan FPP (`V`)**: Mode First-Person menampilkan stang dan spion motor, tangan pengendara, kabut cakrawala halus, serta 28 lapisan awan halus yang bergerak mengikuti angin bersama matahari, bulan, dan bintang.
 - **Animasi Karakter Halus**: Turunkan kaki kiri otomatis saat motor berhenti, kemiringan badan saat menikung, suspensi pegas, ayunan tangan-kaki terintegrasi jarak tempuh, serta gestur ngobrol dan lambaian NPC.
-- **Antarmuka Mobile Lega**: Pada layar HP (`< 640px`), HUD atas dipadatkan menjadi bar semi-transparan, kartu tawaran order melayang dekat ibu jari di atas tombol sentuh, dan D-Pad serta tombol aksi berukuran nyaman (`>= 46px`).
+- **Auto-Landscape Mobile & Tablet + 3 Mode Kontrol Sentuh + Gamepad**: HP dan tablet otomatis tampil dalam mode panorama **Landscape** (native orientation lock + auto-rotated shell dengan pemetaan koordinat sentuh & safe-area notch), mendukung **1 Tangan Pintar** (floating thumb-zone 360° mengikuti arah jalan), **2 Tangan Balap** (slider setir kiri + pedal GAS/REM kanan), **1 Tangan Klasik**, serta dukungan plug-and-play **Gamepad / Bluetooth Controller** (Xbox, PlayStation, Backbone, Razer Kishi).
 
 ### 5. Audio Prosedural & Integrasi AI Opsional
 - **Web Audio Engine**: Soundtrack 5-layer adaptif (tema cutscene pagi, groove siang, lo-fi hujan, dan cruise malam) melalui limiter dinamis, ditambah efek suara knalpot, klakson macet, hujan, langkah kaki, dan notifikasi order tanpa ketergantungan file audio eksternal.
@@ -41,20 +41,21 @@ Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi Indonesia **K
 
 ## Kontrol Permainan
 
-| Aksi | Keyboard (Desktop) | Mobile (Sentuh) |
-| --- | --- | --- |
-| Gas / Mundur & Rem | `W` / `S` atau `↑` / `↓` | Joystick analog satu tangan (geser atas / bawah) |
-| Belok Kiri / Kanan | `A` / `D` atau `←` / `→` | Joystick analog satu tangan (geser kiri / kanan / diagonal, bisa dipindah kiri/kanan di Pengaturan) |
-| Drift | `Space` | Tombol `DRIFT` |
-| Turun / Naik Motor / Naikkan Penumpang | `F` | Tombol `TURUN` / `NAIK` |
-| Klakson | `E` atau `Shift` | Tombol `TIN!` |
-| Interaksi Lapak / SPBU / Warung / Warkop | `G` | Tap tombol prompt 3D di atas lapak |
-| Masuk Bengkel Kang Ujang (dekat bengkel) | `B` | Tap tombol prompt di depan bengkel |
-| Buka / Tutup Peta Penuh & Legenda | `M` atau klik minimap | Tap minimap pojok kanan atas |
-| Buka Buku Catatan Hidup & Hutang | `C` atau `H` | Ikon Buku di kanan atas |
-| Ganti Kamera ISO / FPP | `V` | Ikon Kamera di kanan atas |
-| Terima / Lewati Order atau Parkir | `Y` / `N` | Tombol `Terima` / `Lewati` |
-| Jeda & Pengaturan | `P` atau `Esc` | Ikon Jeda di kanan atas |
+| Aksi | Keyboard (Desktop) | Mobile / Tablet (Auto-Landscape) | Gamepad / Controller |
+| --- | --- | --- | --- |
+| Gas / Mundur & Rem | `W` / `S` atau `↑` / `↓` | `1T Pintar`: geser joystick ke arah jalan + `REM`; `2T Balap`: pedal `GAS` & `REM` | Stick Kiri atau `RT` / `LT` |
+| Belok Kiri / Kanan | `A` / `D` atau `←` / `→` | `1T Pintar/Klasik`: area joystick mengambang; `2T Balap`: slider `◄ BELOK ►` | Stick Kiri / D-Pad |
+| Ganti Gaya Kontrol Sentuh | Pengaturan | Tombol cepat `Mode: 1T / 2T / 1K` di HUD | Otomatis adaptif |
+| Drift | `Space` | Tombol `DRIFT` | `B` / Lingkaran |
+| Turun / Naik Motor / Penumpang | `F` | Tombol `TURUN` / `NAIK` | `X` / Kotak |
+| Klakson | `E` atau `Shift` | Tombol `TIN!` | `Y` / Segitiga |
+| Interaksi Lapak / SPBU / Warung | `G` | Tap tombol prompt 3D di atas lapak | `A` / Silang |
+| Masuk Bengkel Kang Ujang | `B` | Tap tombol prompt di depan bengkel | `A` / Silang |
+| Buka / Tutup Peta Penuh | `M` atau klik minimap | Tap minimap pojok kanan atas | `RB` / `Back` |
+| Buka Buku Catatan Hidup | `C` atau `H` | Ikon Buku di kanan atas | Menu / HUD |
+| Ganti Kamera ISO / FPP | `V` | Ikon Kamera di kanan atas | `LB` / `L1` |
+| Terima / Lewati Order | `Y` / `N` | Tombol `Terima` / `Lewati` | `A` / Silang |
+| Jeda & Pengaturan | `P` atau `Esc` | Ikon Jeda di kanan atas | `Start` / `Options` |
 
 ## Tech Stack
 
@@ -88,6 +89,7 @@ Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi Indonesia **K
     │   ├── shaders.ts         # Uniform pencahayaan rim & subsurface scattering
     │   ├── constants.ts       # Katalog motor, 6 sparepart, tarif, intro cutscene, & plot twist
     │   ├── save.ts            # Persistensi progres (localStorage + IndexedDB) & migrasi versi
+    │   ├── gamepad.ts         # Dukungan plug-and-play HTML5 Gamepad / Bluetooth Controller
     │   └── aiNpcDirector.ts   # Integrasi opsional Gemini API untuk dialog warga
     └── ui/
         ├── hud.ts             # Controller HUD, Bengkel, Buku Catatan, Fasilitas, & Peta Penuh

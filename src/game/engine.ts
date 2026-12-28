@@ -90,6 +90,8 @@ export interface InputState {
   drift: boolean;
   analogX: number;
   analogY: number;
+  analogDirectIso: boolean;
+  analogBrake: number;
 }
 
 interface BurstParticle {
@@ -167,6 +169,8 @@ export class BandungCourierEngine {
     drift: false,
     analogX: 0,
     analogY: 0,
+    analogDirectIso: false,
+    analogBrake: 0,
   };
 
   // Player kinematics, flyover elevation, mutual knockdown protection, & parked collider (M3/M6).
@@ -510,6 +514,10 @@ export class BandungCourierEngine {
     composer.addPass(bloom);
     this.composer = composer;
     this.bloomPass = bloom;
+  }
+
+  public refreshViewportSize(): void {
+    this.handleResize();
   }
 
   private handleResize = (): void => {
@@ -1682,7 +1690,7 @@ export class BandungCourierEngine {
     return null;
   }
 
-  private showBanner(
+  public showBanner(
     text: string,
     tone: NonNullable<HudSnapshot['statusBanner']>['tone'],
     duration = 2.8
@@ -2700,19 +2708,66 @@ export class BandungCourierEngine {
       : (SCOOTER_PHYSICS.baseAccel + mesinLvl * 1.0) * bikeSpec.accelMult * fatigueFactor * brebetFactor;
     const keyThrottle = (this.input.up ? 1 : 0) - (this.input.down ? 1 : 0);
     const keySteer = (this.input.left ? 1 : 0) - (this.input.right ? 1 : 0);
-    const analogActive = Math.hypot(this.input.analogX, this.input.analogY) > 0.05;
-    // One-handed joystick assist: pure sideways tilt gently creeps forward so player can steer out of tight spots with 1 thumb!
-    const sidewaysCreep =
-      analogActive && Math.abs(this.input.analogX) > 0.34 && Math.abs(this.input.analogY) < 0.22
-        ? 0.42
-        : 0;
-    const throttle =
-      Math.abs(keyThrottle) > 0.01
-        ? keyThrottle
-        : Math.abs(this.input.analogY) > 0.05
-          ? this.input.analogY
-          : sidewaysCreep;
-    const steerInput = Math.abs(keySteer) > 0.01 ? keySteer : -this.input.analogX;
+    const analogMag = Math.hypot(this.input.analogX, this.input.analogY);
+    const analogActive = analogMag > 0.05;
+    const useSmartDirectIso =
+      this.activeCameraMode === 'iso' &&
+      this.input.analogDirectIso &&
+      analogActive &&
+      Math.abs(keyThrottle) < 0.01 &&
+      Math.abs(keySteer) < 0.01;
+
+    let throttle = 0;
+    let steerInput = 0;
+
+    if (useSmartDirectIso) {
+      // Smart 1-Hand Camera-Relative 360-degree Steering: point thumb along the road on screen and scooter steers naturally!
+      const camForwardX = this.camera.position.x - px;
+      const camForwardZ = this.camera.position.z - pz;
+      const cfLen = Math.max(0.001, Math.hypot(camForwardX, camForwardZ));
+      const fwdX = -camForwardX / cfLen;
+      const fwdZ = -camForwardZ / cfLen;
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
+
+      const wx = rightX * this.input.analogX + fwdX * this.input.analogY;
+      const wz = rightZ * this.input.analogX + fwdZ * this.input.analogY;
+      const targetYaw = Math.atan2(wx, wz);
+
+      let diff = targetYaw - this.scooterYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      const clampedMag = Math.min(1, analogMag);
+      steerInput = THREE.MathUtils.clamp(diff / 0.72, -1, 1);
+
+      if (this.input.analogBrake > 0.1) {
+        throttle = -this.input.analogBrake;
+      } else if (Math.abs(diff) > 2.35 && this.scooterSpeed < 1.1) {
+        // Gentle tight-corner pivot when pulling straight opposite from standstill.
+        throttle = 0.42 * clampedMag;
+      } else {
+        // Smooth cornering speed modulation so sharp 90-degree turns feel nimble without wall-slamming!
+        const alignFactor = 0.48 + 0.52 * Math.max(0, Math.cos(diff * 0.75));
+        throttle = clampedMag * alignFactor;
+      }
+    } else {
+      // Classic vehicle-relative steering (FPP mode, Keyboard WASD, 2-Hand Racing pedals, or 1-Hand Classic).
+      const sidewaysCreep =
+        analogActive && Math.abs(this.input.analogX) > 0.34 && Math.abs(this.input.analogY) < 0.22
+          ? 0.42
+          : 0;
+      if (Math.abs(keyThrottle) > 0.01) {
+        throttle = keyThrottle;
+      } else if (this.input.analogBrake > 0.08 && this.input.analogY <= 0.05) {
+        throttle = -this.input.analogBrake;
+      } else if (Math.abs(this.input.analogY) > 0.05) {
+        throttle = this.input.analogY;
+      } else {
+        throttle = sidewaysCreep;
+      }
+      steerInput = Math.abs(keySteer) > 0.01 ? keySteer : -this.input.analogX;
+    }
 
     const brakePower = SCOOTER_PHYSICS.brakeDecel * (1 + suspensiLvl * 0.12);
     if (throttle > 0.04) {
@@ -3133,7 +3188,7 @@ export class BandungCourierEngine {
       this.camera.position.z += (targetCamZ - this.camera.position.z) * rate;
       const camRightX = Math.cos(orbit + 0.55);
       const camRightZ = -Math.sin(orbit + 0.55);
-      const shift = window.innerWidth > 900 ? -1.1 : 0;
+      const shift = (this.container.clientWidth || window.innerWidth) > 900 ? -1.1 : 0;
       this.camera.lookAt(px + camRightX * shift, 0.92, pz + camRightZ * shift);
       return;
     }

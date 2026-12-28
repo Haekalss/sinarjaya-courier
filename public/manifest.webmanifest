@@ -1,0 +1,10 @@
+{
+  "name": "Sinarjaya Courier HD-2D",
+  "short_name": "Sinarjaya Courier",
+  "description": "Simulasi kurir & ojol 3D di kota fiksi Kota Sinarjaya",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#161e2e",
+  "theme_color": "#161e2e"
+}

@@ -19,6 +19,73 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --font-ui: 'Segoe UI', 'Trebuchet MS', system-ui, -apple-system, sans-serif;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* Auto-Landscape Shell for Mobile & Tablet devices held in Portrait (rotates 90deg clockwise + remaps notch safe areas!) */
+html.is-auto-landscape {
+  --safe-top: env(safe-area-inset-right, 0px);
+  --safe-right: env(safe-area-inset-bottom, 0px);
+  --safe-bottom: env(safe-area-inset-left, 0px);
+  --safe-left: env(safe-area-inset-top, 0px);
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+}
+
+html.is-auto-landscape body {
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overscroll-behavior: none;
+}
+
+html.is-auto-landscape .app-shell {
+  position: fixed;
+  top: 0;
+  left: 100vw;
+  left: 100dvw;
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  height: 100dvw;
+  min-height: 0;
+  transform: rotate(90deg);
+  transform-origin: top left;
+  overflow: hidden;
+}
+
+html.is-auto-landscape .viewport-stage {
+  width: 100%;
+  height: 100%;
+}
+
+html.is-touch-device,
+html.is-touch-device body {
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html.is-touch-device .canvas-mount {
+  touch-action: none;
+}
+
+html.is-touch-device .modal-scroll-body {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.is-touch-device input,
+html.is-touch-device select,
+html.is-touch-device textarea {
+  -webkit-user-select: auto;
+  user-select: auto;
 }
 
 *,
@@ -1768,16 +1835,20 @@ kbd {
   font-weight: 700;
 }
 
-/* Mobile Touch Controls: One-Handed 360-degree Analog Thumb Joystick + Action Cluster */
+/* Adaptive Multi-Device Touch Controls:
+   1) Floating 360-degree Thumb Zone (1 Tangan Pintar / 1 Tangan Klasik)
+   2) Horizontal Steering Slider + Dedicated GAS / REM Pedals (2 Tangan Balap) */
 .touch-controls {
   position: absolute;
-  left: max(14px, env(safe-area-inset-left));
-  right: max(14px, env(safe-area-inset-right));
-  bottom: max(14px, env(safe-area-inset-bottom));
+  left: max(12px, var(--safe-left));
+  right: max(12px, var(--safe-right));
+  bottom: max(10px, var(--safe-bottom));
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
+  gap: 12px;
   pointer-events: none;
+  z-index: 16;
 }
 
 .touch-controls.is-joystick-right {
@@ -1788,14 +1859,16 @@ kbd {
   display: none;
 }
 
-.touch-joystick {
+.touch-left-dock {
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.touch-joy-zone {
   position: relative;
-  width: 124px;
-  height: 124px;
-  border-radius: 50%;
-  border: 2px solid rgba(244, 237, 224, 0.36);
-  background: radial-gradient(circle at center, rgba(22, 30, 46, 0.42) 0%, rgba(15, 21, 34, 0.62) 100%);
-  box-shadow: inset 0 0 0 10px rgba(244, 237, 224, 0.05), 0 4px 14px rgba(7, 10, 18, 0.38);
+  width: 176px;
+  height: 152px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1803,24 +1876,60 @@ kbd {
   touch-action: none;
   user-select: none;
   cursor: pointer;
+}
+
+.touch-joy-zone[hidden] {
+  display: none;
+}
+
+.touch-joy-hint {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 22, 36, 0.56);
+  border: 1px solid rgba(244, 237, 224, 0.22);
+  color: rgba(244, 237, 224, 0.78);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.touch-joystick {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  border: 2px solid rgba(244, 237, 224, 0.36);
+  background: radial-gradient(circle at center, rgba(22, 30, 46, 0.36) 0%, rgba(15, 21, 34, 0.62) 100%);
+  box-shadow: inset 0 0 0 10px rgba(244, 237, 224, 0.05), 0 4px 14px rgba(7, 10, 18, 0.38);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  will-change: transform;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .touch-joystick.is-active {
   border-color: var(--accent-amber);
-  background: radial-gradient(circle at center, rgba(232, 155, 60, 0.14) 0%, rgba(15, 21, 34, 0.72) 100%);
+  background: radial-gradient(circle at center, rgba(232, 155, 60, 0.16) 0%, rgba(15, 21, 34, 0.72) 100%);
 }
 
 .touch-joystick-knob {
-  width: 50px;
-  height: 50px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  border: 2px solid rgba(244, 237, 224, 0.88);
+  border: 2px solid rgba(244, 237, 224, 0.9);
   background: rgba(244, 237, 224, 0.78);
   box-shadow: 0 3px 10px rgba(7, 10, 18, 0.55);
   pointer-events: none;
   will-change: transform;
-  transition: background-color 100ms ease, border-color 100ms ease;
+  transition: background-color 90ms ease, border-color 90ms ease;
 }
 
 .touch-joystick.is-active .touch-joystick-knob {
@@ -1833,7 +1942,7 @@ kbd {
   width: 0;
   height: 0;
   border-style: solid;
-  opacity: 0.55;
+  opacity: 0.52;
   pointer-events: none;
   transition: opacity 90ms ease;
 }
@@ -1890,42 +1999,172 @@ kbd {
   border-left-color: var(--accent-amber);
 }
 
-.touch-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(74px, auto));
-  gap: 10px;
+/* 2-Hand Arcade Horizontal Steering Slider */
+.touch-steer-pad {
+  position: relative;
+  width: 196px;
+  height: 78px;
+  border-radius: 999px;
+  border: 2px solid rgba(244, 237, 224, 0.38);
+  background: linear-gradient(180deg, rgba(22, 30, 46, 0.54) 0%, rgba(14, 20, 34, 0.72) 100%);
+  box-shadow: 0 6px 18px rgba(7, 10, 18, 0.44);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.touch-steer-pad[hidden] {
+  display: none;
+}
+
+.touch-steer-pad.is-active {
+  border-color: var(--accent-amber);
+  background: linear-gradient(180deg, rgba(35, 48, 74, 0.68) 0%, rgba(16, 22, 36, 0.8) 100%);
+}
+
+.steer-arrow {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: rgba(244, 237, 224, 0.55);
+  pointer-events: none;
+}
+
+.steer-arrow.is-lit {
+  color: var(--accent-amber);
+}
+
+.steer-label {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(244, 237, 224, 0.5);
+  pointer-events: none;
+}
+
+.touch-steer-thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  margin-left: -27px;
+  margin-top: -27px;
+  border-radius: 50%;
+  border: 2px solid rgba(244, 237, 224, 0.9);
+  background: rgba(244, 237, 224, 0.72);
+  box-shadow: 0 4px 12px rgba(7, 10, 18, 0.55);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.touch-steer-pad.is-active .touch-steer-thumb {
+  background: var(--accent-amber);
+  border-color: #fff8eb;
+}
+
+/* Ergonomic Right Action Dock (Utility Chips + Thumb Pedals) */
+.touch-right-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.touch-controls.is-joystick-right .touch-right-dock {
+  align-items: flex-start;
+}
+
+.touch-utility-row,
+.touch-pedal-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.touch-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  min-height: 44px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(244, 237, 224, 0.36);
+  background: rgba(16, 22, 36, 0.62);
+  color: var(--ink-cream);
+  font-family: var(--font-ui);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  touch-action: none;
+  user-select: none;
+  box-shadow: 0 3px 10px rgba(7, 10, 18, 0.38);
+}
+
+.touch-chip-btn:active {
+  background: var(--accent-amber);
+  color: var(--ink-dark);
+  border-color: var(--ink-dark);
+}
+
+.touch-chip-primary {
+  background: rgba(35, 105, 75, 0.82);
+  border-color: rgba(244, 237, 224, 0.52);
+  color: #ffffff;
 }
 
 .touch-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 54px;
+  min-width: 60px;
   min-height: 54px;
-  padding: 8px 12px;
-  border-radius: var(--radius-md);
-  border: 2px solid var(--ink-cream);
-  background: rgba(22, 30, 46, 0.9);
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 2px solid rgba(244, 237, 224, 0.44);
+  background: rgba(16, 22, 36, 0.64);
   color: var(--ink-cream);
   font-family: var(--font-ui);
-  font-size: 0.84rem;
-  font-weight: 800;
+  font-size: 0.8rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
   touch-action: none;
   user-select: none;
+  box-shadow: 0 4px 14px rgba(7, 10, 18, 0.42);
+}
+
+.touch-btn[hidden] {
+  display: none;
+}
+
+.touch-brake-btn {
+  background: rgba(181, 61, 52, 0.72);
+  border-color: rgba(255, 220, 214, 0.55);
+  color: #ffffff;
+}
+
+.touch-gas-btn {
+  min-width: 78px;
+  min-height: 66px;
+  background: rgba(35, 105, 75, 0.88);
+  border-color: rgba(244, 237, 224, 0.72);
+  color: #ffffff;
+  font-size: 0.9rem;
 }
 
 .touch-btn.is-pressed,
 .touch-btn:active {
   background: var(--accent-amber);
   color: var(--ink-dark);
-  border-color: var(--ink-dark);
-}
-
-.touch-action-primary {
-  grid-column: span 2;
-  background: var(--plaque-green);
-  color: #ffffff;
+  border-color: #fff8eb;
+  transform: scale(0.96);
 }
 
 .touch-arrow {
@@ -2430,268 +2669,382 @@ kbd {
   color: var(--ink-muted);
 }
 
-/* Tablet breakpoint (640px - 960px) */
-@media (max-width: 960px) {
-  .upgrade-list,
-  .bengkel-repaint-grid {
-    grid-template-columns: 1fr;
-  }
+/* ============================================================================
+   AUTO-LANDSCAPE MOBILE & TABLET RESPONSIVE LAYOUTS
+   Phones & tablets always run in panoramic landscape (native or auto-rotated!)
+   ============================================================================ */
 
-  .recap-summary-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+/* Tablet Landscape (e.g. iPad 1024x768, Android Tablet 1180x820) */
+html.is-tablet-landscape .hud-top-stack {
+  padding: max(8px, var(--safe-top)) max(14px, var(--safe-right)) 0 max(14px, var(--safe-left));
+  gap: 6px;
 }
 
-/* Mobile breakpoint (< 640px): true reflow with compact HUD and clear touch lane */
-@media (max-width: 640px) {
-  .main-menu-screen,
-  .title-screen {
-    align-items: flex-start;
-    padding-top: max(16px, env(safe-area-inset-top));
-    background: rgba(16, 22, 36, 0.84);
-  }
+html.is-tablet-landscape .minimap-box canvas {
+  width: 112px;
+  height: 112px;
+}
 
-  .dash-row-split,
-  .bike-grid {
-    grid-template-columns: 1fr;
-  }
+html.is-tablet-landscape .touch-joy-zone {
+  width: 192px;
+  height: 168px;
+}
 
-  .swatch-btn {
-    width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
-  }
+html.is-tablet-landscape .touch-joystick {
+  width: 128px;
+  height: 128px;
+}
 
-  .hud-top-stack {
-    gap: 4px;
-    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 0
-      max(8px, env(safe-area-inset-left));
-  }
+html.is-tablet-landscape .touch-steer-pad {
+  width: 218px;
+  height: 84px;
+}
 
-  .hud-top {
-    flex-direction: row;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 6px;
-  }
+html.is-tablet-landscape .touch-gas-btn {
+  min-width: 88px;
+  min-height: 74px;
+}
 
-  .hud-top-left {
-    flex: 0 1 196px;
-    min-width: 0;
-    gap: 3px;
-  }
+html.is-tablet-landscape .hud-bottom-stack {
+  bottom: 122px;
+}
 
-  .hud-top-right {
-    width: auto;
-    gap: 5px;
-    flex-shrink: 0;
-  }
+html.is-tablet-landscape .quiet-action-bar {
+  display: none;
+}
 
-  .hud-icon-btn {
-    background: rgba(16, 22, 36, 0.58);
-    border: 1px solid rgba(244, 237, 224, 0.26);
-  }
+/* Phone Compact Landscape (e.g. 844x390, 915x412, 667x375 — native OR auto-rotated!) */
+html.is-phone-compact .overlay-screen {
+  padding: max(8px, var(--safe-top)) max(12px, var(--safe-right)) max(8px, var(--safe-bottom))
+    max(12px, var(--safe-left));
+}
 
-  /* Move audio toggle into Pause on narrow phones to keep top bar airy & prevent crowding */
-  #btn-hud-audio {
-    display: none;
-  }
+html.is-phone-compact .main-menu-screen,
+html.is-phone-compact .title-screen {
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 22, 36, 0.78);
+}
 
-  /* Slim single-glance clock + cash pill (day & rating stay cleanly accessible inside Buku Catatan) */
-  .hud-compact-bar {
-    width: 100%;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 3px 8px;
-    font-size: 0.72rem;
-    background: rgba(16, 22, 36, 0.66);
-    border-color: rgba(244, 237, 224, 0.2);
-  }
+html.is-phone-compact .dialog-card,
+html.is-phone-compact .modal-card,
+html.is-phone-compact .title-card {
+  max-height: calc(100% - 10px);
+  padding: 12px 16px;
+  gap: 8px;
+}
 
-  #hud-day-badge,
-  #hud-rating,
-  .hud-dot {
-    display: none;
-  }
+html.is-phone-compact .modal-card {
+  max-width: min(720px, 94%);
+}
 
-  .hud-micro-meters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    width: 100%;
-    gap: 3px;
-  }
+html.is-phone-compact .title-card {
+  max-width: min(560px, 90%);
+}
 
-  .micro-meter {
-    padding: 2px 4px 3px;
-    background: rgba(16, 22, 36, 0.56);
-    border-color: rgba(244, 237, 224, 0.16);
-  }
+html.is-phone-compact .title-heading,
+html.is-phone-compact .modal-heading {
+  font-size: 1.18rem;
+  margin: 2px 0;
+}
 
-  .micro-meter-head {
-    font-size: 0.56rem;
-    gap: 2px;
-  }
+html.is-phone-compact .title-subtitle,
+html.is-phone-compact .modal-copy {
+  font-size: 0.78rem;
+  margin: 0;
+}
 
-  .micro-track {
-    height: 3px;
-  }
+html.is-phone-compact .title-actions,
+html.is-phone-compact .modal-footer-actions {
+  gap: 8px;
+  padding-top: 4px;
+}
 
-  .hud-zone-sub {
-    display: none;
-  }
+html.is-phone-compact .btn,
+html.is-phone-compact .btn-lg {
+  min-height: 40px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+}
 
-  .hud-second-row {
-    gap: 6px;
-    align-items: flex-start;
-  }
+html.is-phone-compact .bike-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
 
-  .order-strip {
-    flex: 1 1 auto;
-    width: auto;
-    max-width: calc(100% - 88px);
-    padding: 5px 7px;
-    background: rgba(16, 22, 36, 0.68);
-  }
+html.is-phone-compact .dash-row-split {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
 
-  /* Float incoming Order Offer cleanly above bottom thumb controls -> wide-open top & center road! */
-  .order-offer-card {
-    position: fixed;
-    left: max(10px, env(safe-area-inset-left));
-    right: max(10px, env(safe-area-inset-right));
-    bottom: calc(138px + env(safe-area-inset-bottom));
-    z-index: 18;
-    width: auto;
-    max-width: none;
-    padding: 7px 9px;
-    gap: 4px;
-    background: rgba(16, 23, 38, 0.9);
-    border-width: 1.5px;
-    box-shadow: 0 6px 18px rgba(7, 10, 18, 0.55);
-  }
+html.is-phone-compact .swatch-btn {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+}
 
-  .order-offer-card .offer-route {
-    font-size: 0.78rem;
-  }
+html.is-phone-compact .intro-letterbox-top {
+  padding: max(6px, var(--safe-top)) max(14px, var(--safe-right)) 0 max(14px, var(--safe-left));
+}
 
-  .order-offer-card .offer-meta {
-    font-size: 0.7rem;
-  }
+html.is-phone-compact .intro-letterbox-bottom {
+  padding: 0 max(14px, var(--safe-right)) max(8px, var(--safe-bottom)) max(14px, var(--safe-left));
+}
 
-  .order-offer-card .offer-btn {
-    min-height: 44px;
-    padding: 5px 8px;
-    font-size: 0.76rem;
-  }
+html.is-phone-compact .intro-caption-card {
+  padding: 10px 14px;
+  gap: 10px;
+}
 
-  .home-finance-grid,
-  .home-collections-grid,
-  .setting-sliders-grid {
-    grid-template-columns: 1fr;
-  }
+html.is-phone-compact .intro-title {
+  font-size: 0.96rem;
+}
 
-  .order-strip-spot {
-    font-size: 0.72rem;
-  }
+html.is-phone-compact .intro-caption {
+  font-size: 0.78rem;
+}
 
-  .order-strip-sub {
-    font-size: 0.64rem;
-    margin-bottom: 3px;
-  }
+/* Ultra-clean panoramic Phone Landscape Gameplay HUD */
+html.is-phone-compact .hud-top-stack {
+  gap: 4px;
+  padding: max(5px, var(--safe-top)) max(10px, var(--safe-right)) 0 max(10px, var(--safe-left));
+}
 
-  .minimap-box {
-    padding: 3px;
-    margin-left: auto;
-    background: rgba(16, 22, 36, 0.68);
-    border-color: rgba(244, 237, 224, 0.22);
-  }
+html.is-phone-compact .hud-top {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 
-  .minimap-gps-bar {
-    padding: 2px 5px;
-    font-size: 0.6rem;
-    max-width: 76px;
-  }
+html.is-phone-compact .hud-top-left {
+  flex: 1 1 auto;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+}
 
-  .minimap-gps-dest {
-    display: none;
-  }
+html.is-phone-compact .hud-compact-bar {
+  width: auto;
+  flex-shrink: 0;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  background: rgba(16, 22, 36, 0.72);
+  border-color: rgba(244, 237, 224, 0.24);
+}
 
-  .minimap-box canvas {
-    width: 76px;
-    height: 76px;
-  }
+html.is-phone-compact #hud-rating {
+  display: none;
+}
 
-  .fullmap-layout {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
+html.is-phone-compact .hud-micro-meters {
+  grid-template-columns: repeat(3, minmax(56px, 84px));
+  width: auto;
+  gap: 4px;
+}
 
-  .fullmap-canvas {
-    max-width: 260px;
-  }
+html.is-phone-compact .micro-meter {
+  padding: 2px 5px 3px;
+  background: rgba(16, 22, 36, 0.64);
+  border-color: rgba(244, 237, 224, 0.18);
+}
 
-  .map-legend-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
+html.is-phone-compact .micro-meter-head {
+  font-size: 0.58rem;
+}
 
-  .legend-item {
-    padding: 6px 7px;
-    font-size: 0.72rem;
-  }
+html.is-phone-compact .micro-track {
+  height: 3px;
+}
 
-  .minimap-footer {
-    display: none;
-  }
+html.is-phone-compact .hud-zone-sub {
+  display: none;
+}
 
-  .hud-bottom-stack {
-    bottom: 140px;
-  }
+html.is-phone-compact .hud-top-right {
+  gap: 5px;
+  flex-shrink: 0;
+}
 
-  .quiet-action-bar {
-    display: none;
-  }
+html.is-phone-compact .hud-icon-btn {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 6px;
+  background: rgba(16, 22, 36, 0.66);
+  border: 1px solid rgba(244, 237, 224, 0.28);
+}
 
-  .setting-select-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
+html.is-phone-compact .hud-second-row {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
 
-  /* Airy semi-transparent one-handed thumb joystick + action buttons (keeps >= 46px tap targets!) */
-  .touch-controls {
-    left: max(12px, env(safe-area-inset-left));
-    right: max(12px, env(safe-area-inset-right));
-    bottom: max(12px, env(safe-area-inset-bottom));
-  }
+html.is-phone-compact .order-strip {
+  width: auto;
+  max-width: 270px;
+  padding: 5px 9px;
+  background: rgba(16, 22, 36, 0.72);
+}
 
-  .touch-joystick {
-    width: 118px;
-    height: 118px;
-  }
+html.is-phone-compact .order-strip-spot {
+  font-size: 0.74rem;
+}
 
-  .touch-joystick-knob {
-    width: 48px;
-    height: 48px;
-  }
+html.is-phone-compact .order-strip-sub {
+  font-size: 0.64rem;
+  margin-bottom: 3px;
+}
 
-  .touch-actions {
-    grid-template-columns: repeat(2, 64px);
-    gap: 6px;
-  }
+/* Order offer sits cleanly at top-left under HUD strip -> zero collision with left/right thumb controls! */
+html.is-phone-compact .order-offer-card {
+  position: static;
+  width: 282px;
+  max-width: 44%;
+  padding: 7px 10px;
+  gap: 4px;
+  background: rgba(16, 23, 38, 0.9);
+  border-width: 1.5px;
+  box-shadow: 0 6px 18px rgba(7, 10, 18, 0.55);
+}
 
-  .touch-btn {
-    min-width: 46px;
-    min-height: 46px;
-    padding: 5px 7px;
-    font-size: 0.74rem;
-    border-width: 1.5px;
-    border-color: rgba(244, 237, 224, 0.36);
-    background: rgba(16, 22, 36, 0.54);
-  }
+html.is-phone-compact .order-offer-card .offer-route {
+  font-size: 0.76rem;
+}
 
-  .touch-action-primary {
-    background: rgba(35, 105, 75, 0.78);
-    border-color: rgba(244, 237, 224, 0.44);
-  }
+html.is-phone-compact .order-offer-card .offer-meta {
+  font-size: 0.68rem;
+}
+
+html.is-phone-compact .order-offer-card .offer-btn {
+  min-height: 40px;
+  padding: 4px 8px;
+  font-size: 0.74rem;
+}
+
+html.is-phone-compact .minimap-box {
+  padding: 3px;
+  margin-left: auto;
+  background: rgba(16, 22, 36, 0.72);
+  border-color: rgba(244, 237, 224, 0.24);
+}
+
+html.is-phone-compact .minimap-box canvas {
+  width: 82px;
+  height: 82px;
+}
+
+html.is-phone-compact .minimap-gps-bar {
+  padding: 2px 5px;
+  font-size: 0.6rem;
+  max-width: 82px;
+}
+
+html.is-phone-compact .minimap-gps-dest,
+html.is-phone-compact .minimap-footer {
+  display: none;
+}
+
+html.is-phone-compact .hud-bottom-stack {
+  bottom: max(10px, var(--safe-bottom));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: min(320px, 42%);
+}
+
+html.is-phone-compact .quiet-action-bar {
+  display: none;
+}
+
+/* Compact panoramic Phone Landscape Touch Controls (comfortable >= 44px thumb spacing) */
+html.is-phone-compact .touch-controls {
+  left: max(12px, var(--safe-left));
+  right: max(12px, var(--safe-right));
+  bottom: max(8px, var(--safe-bottom));
+}
+
+html.is-phone-compact .touch-joy-zone {
+  width: 158px;
+  height: 136px;
+}
+
+html.is-phone-compact .touch-joystick {
+  width: 106px;
+  height: 106px;
+}
+
+html.is-phone-compact .touch-joystick-knob {
+  width: 44px;
+  height: 44px;
+}
+
+html.is-phone-compact .touch-steer-pad {
+  width: 174px;
+  height: 68px;
+  padding: 0 16px;
+}
+
+html.is-phone-compact .touch-steer-thumb {
+  width: 46px;
+  height: 46px;
+  margin-left: -23px;
+  margin-top: -23px;
+}
+
+html.is-phone-compact .touch-chip-btn {
+  min-width: 46px;
+  min-height: 40px;
+  padding: 4px 9px;
+  font-size: 0.68rem;
+}
+
+html.is-phone-compact .touch-btn {
+  min-width: 54px;
+  min-height: 48px;
+  padding: 6px 10px;
+  font-size: 0.74rem;
+}
+
+html.is-phone-compact .touch-gas-btn {
+  min-width: 72px;
+  min-height: 58px;
+  font-size: 0.84rem;
+}
+
+html.is-phone-compact .fullmap-layout {
+  grid-template-columns: 200px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+html.is-phone-compact .fullmap-canvas {
+  max-width: 200px;
+}
+
+html.is-phone-compact .map-legend-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+html.is-phone-compact .legend-item {
+  padding: 4px 6px;
+  font-size: 0.7rem;
+}
+
+html.is-phone-compact .settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html.is-phone-compact .setting-sliders-grid,
+html.is-phone-compact .setting-clock-row {
+  grid-column: span 2;
 }
 
 @media (prefers-reduced-motion: reduce) {
