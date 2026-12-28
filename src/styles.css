@@ -1261,47 +1261,48 @@ kbd {
   border-left-color: #a178e8;
 }
 
-/* Non-Blocking Incoming Order Offer Card */
+/* Compact Non-Blocking Incoming Order Offer Card */
 .order-offer-card {
-  width: min(296px, 100%);
+  width: min(236px, 100%);
   min-width: 0;
-  flex: 0 1 296px;
-  padding: 8px 10px;
+  flex: 0 1 236px;
+  padding: 6px 8px;
   border-radius: var(--radius-sm);
-  background: rgba(20, 27, 42, 0.94);
-  border: 2px solid var(--accent-amber);
+  background: rgba(20, 27, 42, 0.92);
+  border: 1.5px solid var(--accent-amber);
   color: var(--ink-cream);
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  box-shadow: 0 6px 16px rgba(7, 10, 18, 0.45);
+  gap: 3px;
+  box-shadow: 0 4px 12px rgba(7, 10, 18, 0.42);
 }
 
 .offer-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .offer-badges {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .offer-surge-pill {
-  font-size: 0.66rem;
+  font-size: 0.6rem;
   font-weight: 800;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 3px;
   background: var(--accent-amber);
   color: var(--ink-dark);
 }
 
 .offer-route {
-  font-size: 0.82rem;
+  font-size: 0.75rem;
+  line-height: 1.2;
   color: var(--ink-cream);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1312,22 +1313,22 @@ kbd {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  font-size: 0.74rem;
+  gap: 6px;
+  font-size: 0.68rem;
   color: var(--ink-muted);
 }
 
 .offer-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
   margin-top: 2px;
 }
 
 .offer-btn {
-  min-height: 44px;
-  padding: 6px 8px;
-  font-size: 0.78rem;
+  min-height: 32px;
+  padding: 4px 6px;
+  font-size: 0.72rem;
 }
 
 .minimap-emergency {
@@ -2900,30 +2901,35 @@ html.is-phone-compact .order-strip-sub {
   margin-bottom: 3px;
 }
 
-/* Order offer sits cleanly at top-left under HUD strip -> zero collision with left/right thumb controls! */
+/* Compact mini Order Offer card at top-left -> keeps road wide open & never touches thumb controls! */
 html.is-phone-compact .order-offer-card {
   position: static;
-  width: 282px;
-  max-width: 44%;
-  padding: 7px 10px;
-  gap: 4px;
-  background: rgba(16, 23, 38, 0.9);
+  width: 204px;
+  max-width: 34%;
+  flex: 0 1 204px;
+  padding: 5px 7px;
+  gap: 2px;
+  background: rgba(16, 23, 38, 0.88);
   border-width: 1.5px;
-  box-shadow: 0 6px 18px rgba(7, 10, 18, 0.55);
+  box-shadow: 0 4px 12px rgba(7, 10, 18, 0.5);
 }
 
 html.is-phone-compact .order-offer-card .offer-route {
-  font-size: 0.76rem;
-}
-
-html.is-phone-compact .order-offer-card .offer-meta {
   font-size: 0.68rem;
 }
 
+html.is-phone-compact .order-offer-card .offer-meta {
+  font-size: 0.64rem;
+}
+
+html.is-phone-compact .order-offer-card .order-strip-item {
+  display: none;
+}
+
 html.is-phone-compact .order-offer-card .offer-btn {
-  min-height: 40px;
-  padding: 4px 8px;
-  font-size: 0.74rem;
+  min-height: 32px;
+  padding: 3px 6px;
+  font-size: 0.68rem;
 }
 
 html.is-phone-compact .minimap-box {

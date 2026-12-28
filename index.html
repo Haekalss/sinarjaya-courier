@@ -438,9 +438,9 @@
             </div>
           </div>
 
-          <div id="touch-controls" class="touch-controls mode-one-hand-smart" hidden aria-label="Kontrol sentuh adaptif">
+          <div id="touch-controls" class="touch-controls mode-joystick" hidden aria-label="Kontrol sentuh adaptif">
             <div class="touch-left-dock">
-              <!-- Mode 1 & 3: Floating Dynamic-Origin 360° Thumb Zone -->
+              <!-- Mode 1: Floating Dynamic-Origin 360° Thumb Zone -->
               <div
                 id="touch-joy-zone"
                 class="touch-joy-zone"
@@ -454,10 +454,10 @@
                   <span class="joy-tick joy-right" aria-hidden="true"></span>
                   <div id="touch-joystick-knob" class="touch-joystick-knob" aria-hidden="true"></div>
                 </div>
-                <span id="touch-joy-hint" class="touch-joy-hint" aria-hidden="true">1T PINTAR</span>
+                <span id="touch-joy-hint" class="touch-joy-hint" aria-hidden="true">ARAHKAN</span>
               </div>
 
-              <!-- Mode 2: 2-Hand Racing Horizontal Steering Slider -->
+              <!-- Mode 2: Pedal Balap Horizontal Steering Slider -->
               <div
                 id="touch-steer-pad"
                 class="touch-steer-pad"
@@ -478,10 +478,10 @@
                   type="button"
                   id="touch-mode-toggle"
                   class="touch-chip-btn"
-                  title="Ganti gaya kontrol sentuh (1 Tangan / 2 Tangan)"
-                  aria-label="Ganti gaya kontrol sentuh"
+                  title="Ganti mode kontrol sentuh (Joystick / Pedal Balap)"
+                  aria-label="Ganti mode kontrol sentuh"
                 >
-                  Mode: 1T
+                  Mode: Joystick
                 </button>
                 <button type="button" id="touch-horn" class="touch-chip-btn">
                   TIN!
@@ -570,7 +570,7 @@
                 <li><strong>Jajan &amp; Bensin:</strong> Dekati cincin bercahaya di lapak/SPBU, lalu klik tombol <kbd>G</kbd> di atas lapak untuk beli makanan atau bensin.</li>
                 <li><strong>Bengkel &amp; Sparepart:</strong> Ke Bengkel (<kbd>B</kbd>) untuk servis atau pasang Knalpot (suara beda!), Helm, Mesin, Ban, dan Suspensi.</li>
                 <li><strong>Kontrol Desktop:</strong> <kbd>WASD</kbd> jalan, <kbd>Space</kbd> drift, <kbd>E</kbd> klakson, <kbd>F</kbd> turun/naik, <kbd>M</kbd> peta, <kbd>C</kbd> catatan, <kbd>V</kbd> kamera, <kbd>Esc</kbd> jeda.</li>
-                <li><strong>HP / Tablet &amp; Gamepad:</strong> Sentuh area joystick untuk <em>1 Tangan Pintar</em> (arahkan jempol ke arah jalan), atau klik tombol <strong>Mode</strong> untuk <em>2 Tangan Balap</em> (setir + pedal GAS/REM). Controller Xbox/PS/Bluetooth juga otomatis didukung!</li>
+                <li><strong>HP / Tablet &amp; Gamepad:</strong> Otomatis masuk mode Landscape. Pilih <strong>Joystick 360°</strong> (arahkan jempol ke arah jalan) atau klik tombol <strong>Mode</strong> untuk <strong>Pedal Balap</strong> (setir + pedal GAS/REM). Gamepad Xbox/PS/Bluetooth juga otomatis aktif.</li>
               </ul>
             </div>
             <div class="modal-footer-actions">
@@ -900,9 +900,8 @@
                   <strong>Gaya Kontrol HP</strong>
                 </label>
                 <select id="opt-control-mode" class="field-select">
-                  <option value="one_hand_smart">1 Tangan Pintar (Ikut Arah)</option>
-                  <option value="two_hand">2 Tangan Balap (Setir + Pedal)</option>
-                  <option value="one_hand_classic">1 Tangan Klasik (Gas/Belok)</option>
+                  <option value="joystick">Joystick 360° (Ikut Arah)</option>
+                  <option value="pedal">Pedal Balap (Setir + GAS/REM)</option>
                 </select>
               </div>
 

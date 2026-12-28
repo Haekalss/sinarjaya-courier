@@ -197,7 +197,7 @@ export class BandungHudController {
   private joyOriginX = 0;
   private joyOriginY = 0;
   private activeSteerPointerId: number | null = null;
-  private activeControlMode: MobileControlMode = 'one_hand_smart';
+  private activeControlMode: MobileControlMode = 'joystick';
   private reducedMotionActive = false;
   private touchAutoDetected = false;
   private touchManualOverride: boolean | null = null;
@@ -604,9 +604,7 @@ export class BandungHudController {
       this.callbacks.onUpdateSettings({ showTouchControls: this.optTouch.checked });
     });
     this.optControlMode.addEventListener('change', () => {
-      const val = this.optControlMode.value;
-      const mode: MobileControlMode =
-        val === 'two_hand' || val === 'one_hand_classic' ? val : 'one_hand_smart';
+      const mode: MobileControlMode = this.optControlMode.value === 'pedal' ? 'pedal' : 'joystick';
       this.callbacks.onUpdateSettings({ mobileControlMode: mode });
       this.callbacks.onControlModeSwitched?.(mode);
     });
@@ -654,13 +652,12 @@ export class BandungHudController {
     };
 
     const emitTouchDrive = () => {
-      const isTwoHand = this.activeControlMode === 'two_hand';
-      const isSmartIso = this.activeControlMode === 'one_hand_smart';
-      const yOut = isTwoHand
+      const isPedal = this.activeControlMode === 'pedal';
+      const yOut = isPedal
         ? (this.touchGasHeld ? 1 : 0) - (this.touchBrakeHeld ? 1 : 0)
         : this.touchAnalogY;
       const brakeVal = this.touchBrakeHeld ? 1 : 0;
-      this.callbacks.onTouchAnalog(this.touchAnalogX, yOut, isSmartIso && !this.touchBrakeHeld, brakeVal);
+      this.callbacks.onTouchAnalog(this.touchAnalogX, yOut, !isPedal && !this.touchBrakeHeld, brakeVal);
     };
 
     // Convert raw browser screen coords into logical #app-shell coords (works identically in native OR auto-rotated 90deg landscape!)
@@ -729,10 +726,7 @@ export class BandungHudController {
       };
 
       const shapedX = shape(rawX);
-      const shapedY =
-        this.activeControlMode === 'one_hand_smart'
-          ? shape(rawY)
-          : Math.max(-1, Math.min(1, shape(rawY) * 1.28));
+      const shapedY = shape(rawY);
 
       joyUpTick?.classList.toggle('is-lit', shapedY > 0.18);
       joyDownTick?.classList.toggle('is-lit', shapedY < -0.18);
@@ -916,15 +910,10 @@ export class BandungHudController {
       emitTouchDrive();
     });
 
-    // Quick 1-tap Touch Control Mode Switch right on the HUD!
+    // Quick 1-tap Touch Control Mode Switch right on the HUD (Joystick <-> Pedal)!
     this.touchModeToggleBtn.addEventListener('click', () => {
       vibrateTap(12);
-      const next: MobileControlMode =
-        this.activeControlMode === 'one_hand_smart'
-          ? 'two_hand'
-          : this.activeControlMode === 'two_hand'
-            ? 'one_hand_classic'
-            : 'one_hand_smart';
+      const next: MobileControlMode = this.activeControlMode === 'joystick' ? 'pedal' : 'joystick';
       resetJoystick();
       resetSteerPad();
       this.touchGasHeld = false;
@@ -1014,27 +1003,21 @@ export class BandungHudController {
     this.optBloom.checked = save.settings.bloom;
     this.optTouch.checked = save.settings.showTouchControls;
     const ctrlMode: MobileControlMode =
-      save.settings.mobileControlMode === 'two_hand' ||
-      save.settings.mobileControlMode === 'one_hand_classic'
-        ? save.settings.mobileControlMode
-        : 'one_hand_smart';
+      save.settings.mobileControlMode === 'pedal' ? 'pedal' : 'joystick';
     this.activeControlMode = ctrlMode;
     this.reducedMotionActive = save.settings.reducedMotion;
     this.optControlMode.value = ctrlMode;
     this.optJoystickSide.value = save.settings.joystickSide === 'right' ? 'right' : 'left';
     this.touchControls.classList.toggle('is-joystick-right', save.settings.joystickSide === 'right');
-    this.touchControls.classList.toggle('mode-one-hand-smart', ctrlMode === 'one_hand_smart');
-    this.touchControls.classList.toggle('mode-two-hand', ctrlMode === 'two_hand');
-    this.touchControls.classList.toggle('mode-one-hand-classic', ctrlMode === 'one_hand_classic');
+    this.touchControls.classList.toggle('mode-joystick', ctrlMode === 'joystick');
+    this.touchControls.classList.toggle('mode-pedal', ctrlMode === 'pedal');
 
-    const isTwoHand = ctrlMode === 'two_hand';
-    this.touchJoyZone.hidden = isTwoHand;
-    this.touchSteerPad.hidden = !isTwoHand;
-    this.touchGasBtn.hidden = !isTwoHand;
-    this.touchJoyHint.textContent =
-      ctrlMode === 'one_hand_smart' ? (isFpv ? 'POV' : 'ARAHKAN') : 'KLASIK';
-    this.touchModeToggleBtn.textContent =
-      ctrlMode === 'one_hand_smart' ? 'Mode: 1T' : ctrlMode === 'two_hand' ? 'Mode: 2T' : 'Mode: 1K';
+    const isPedal = ctrlMode === 'pedal';
+    this.touchJoyZone.hidden = isPedal;
+    this.touchSteerPad.hidden = !isPedal;
+    this.touchGasBtn.hidden = !isPedal;
+    this.touchJoyHint.textContent = isFpv ? 'POV' : 'ARAHKAN';
+    this.touchModeToggleBtn.textContent = isPedal ? 'Mode: Pedal' : 'Mode: Joystick';
 
     this.optReduced.checked = save.settings.reducedMotion;
     this.optQuality.value = save.settings.quality;

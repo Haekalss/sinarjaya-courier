@@ -13,7 +13,7 @@ export type GraphicsQuality = 'ringan' | 'standar' | 'tinggi';
 
 export type CameraViewMode = 'iso' | 'fpv';
 
-export type MobileControlMode = 'one_hand_smart' | 'two_hand' | 'one_hand_classic';
+export type MobileControlMode = 'joystick' | 'pedal';
 
 export type CourierGender = 'cowo' | 'cewe';
 

@@ -344,12 +344,10 @@ function bootstrap(): void {
     onControlModeSwitched(mode) {
       if (!engine) return;
       const msg =
-        mode === 'one_hand_smart'
-          ? 'Kontrol 1 Tangan Pintar aktif: arahkan jempol ke arah jalan.'
-          : mode === 'two_hand'
-            ? 'Kontrol 2 Tangan Balap aktif: geser setir kiri + pedal GAS/REM kanan.'
-            : 'Kontrol 1 Tangan Klasik aktif: atas gas, bawah rem, kiri/kanan belok.';
-      engine.showBanner(msg, 'neutral', 3.0);
+        mode === 'pedal'
+          ? 'Mode Pedal Balap aktif: geser setir kiri + pedal GAS & REM kanan.'
+          : 'Mode Joystick 360° aktif: arahkan jempol kiri ke arah jalan.';
+      engine.showBanner(msg, 'neutral', 2.8);
     },
   });
 

@@ -33,7 +33,7 @@ Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi **Kota Sinarj
 - **Peta Penuh & Legenda 10 Ikon (`M`)**: Klik minimap atau tekan `M` untuk membuka peta kota penuh dengan label distrik, jalur macet, rute aktif, dan legenda 10 ikon fasilitas.
 - **Mode Kamera ISO dan FPP (`V`)**: Mode First-Person menampilkan stang dan spion motor, tangan pengendara, kabut cakrawala halus, serta 28 lapisan awan halus yang bergerak mengikuti angin bersama matahari, bulan, dan bintang.
 - **Animasi Karakter Halus**: Turunkan kaki kiri otomatis saat motor berhenti, kemiringan badan saat menikung, suspensi pegas, ayunan tangan-kaki terintegrasi jarak tempuh, serta gestur ngobrol dan lambaian NPC.
-- **Auto-Landscape Mobile & Tablet + 3 Mode Kontrol Sentuh + Gamepad**: HP dan tablet otomatis tampil dalam mode panorama **Landscape** (native orientation lock + auto-rotated shell dengan pemetaan koordinat sentuh & safe-area notch), mendukung **1 Tangan Pintar** (floating thumb-zone 360° mengikuti arah jalan), **2 Tangan Balap** (slider setir kiri + pedal GAS/REM kanan), **1 Tangan Klasik**, serta dukungan plug-and-play **Gamepad / Bluetooth Controller** (Xbox, PlayStation, Backbone, Razer Kishi).
+- **Auto-Landscape Mobile & Tablet + 2 Mode Kontrol Sentuh + Gamepad**: HP dan tablet otomatis tampil dalam mode panorama **Landscape** (native orientation lock + auto-rotated shell dengan pemetaan koordinat sentuh & safe-area notch), menyediakan 2 mode kontrol bersih: **Joystick 360°** (floating thumb-zone mengikuti arah jalan) dan **Pedal Balap** (slider setir kiri + pedal GAS/REM kanan), serta dukungan plug-and-play **Gamepad / Bluetooth Controller** (Xbox, PlayStation, Backbone, Razer Kishi).
 
 ### 5. Audio Prosedural & Integrasi AI Opsional
 - **Web Audio Engine**: Soundtrack 5-layer adaptif (tema cutscene pagi, groove siang, lo-fi hujan, dan cruise malam) melalui limiter dinamis, ditambah efek suara knalpot, klakson macet, hujan, langkah kaki, dan notifikasi order tanpa ketergantungan file audio eksternal.
@@ -43,9 +43,9 @@ Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi **Kota Sinarj
 
 | Aksi | Keyboard (Desktop) | Mobile / Tablet (Auto-Landscape) | Gamepad / Controller |
 | --- | --- | --- | --- |
-| Gas / Mundur & Rem | `W` / `S` atau `↑` / `↓` | `1T Pintar`: geser joystick ke arah jalan + `REM`; `2T Balap`: pedal `GAS` & `REM` | Stick Kiri atau `RT` / `LT` |
-| Belok Kiri / Kanan | `A` / `D` atau `←` / `→` | `1T Pintar/Klasik`: area joystick mengambang; `2T Balap`: slider `◄ BELOK ►` | Stick Kiri / D-Pad |
-| Ganti Gaya Kontrol Sentuh | Pengaturan | Tombol cepat `Mode: 1T / 2T / 1K` di HUD | Otomatis adaptif |
+| Gas / Mundur & Rem | `W` / `S` atau `↑` / `↓` | `Joystick`: geser joystick ke arah jalan + `REM`; `Pedal`: tombol `GAS` & `REM` | Stick Kiri atau `RT` / `LT` |
+| Belok Kiri / Kanan | `A` / `D` atau `←` / `→` | `Joystick`: area joystick mengambang 360°; `Pedal`: slider `◄ BELOK ►` | Stick Kiri / D-Pad |
+| Ganti Gaya Kontrol Sentuh | Pengaturan | Tombol cepat `Mode: Joystick / Pedal` di HUD | Otomatis adaptif |
 | Drift | `Space` | Tombol `DRIFT` | `B` / Lingkaran |
 | Turun / Naik Motor / Penumpang | `F` | Tombol `TURUN` / `NAIK` | `X` / Kotak |
 | Klakson | `E` atau `Shift` | Tombol `TIN!` | `Y` / Segitiga |

@@ -4,7 +4,6 @@ import type {
   CourierGender,
   CourierProfile,
   DebtItem,
-  MobileControlMode,
   SaveData,
   SettingsState,
   TwistPerkId,
@@ -107,7 +106,7 @@ export function createDefaultSave(): SaveData {
       cozyMode: false,
       showTouchControls: isTouchCapable,
       joystickSide: 'left',
-      mobileControlMode: 'one_hand_smart',
+      mobileControlMode: 'joystick',
       reducedMotion: prefersReduced,
       fixedWeather: 'auto',
     },
@@ -203,11 +202,10 @@ export function migrateSaveV3toV4(parsed: Partial<SaveData> | null | undefined):
     ),
     joystickSide: parsed.settings?.joystickSide === 'right' ? 'right' : 'left',
     mobileControlMode:
-      parsed.settings?.mobileControlMode === 'two_hand' ||
-      parsed.settings?.mobileControlMode === 'one_hand_classic' ||
-      parsed.settings?.mobileControlMode === 'one_hand_smart'
-        ? (parsed.settings.mobileControlMode as MobileControlMode)
-        : 'one_hand_smart',
+      parsed.settings?.mobileControlMode === 'pedal' ||
+      (parsed.settings?.mobileControlMode as string) === 'two_hand'
+        ? 'pedal'
+        : 'joystick',
     reducedMotion: Boolean(parsed.settings?.reducedMotion ?? fallback.settings.reducedMotion),
     fixedWeather:
       parsed.settings?.fixedWeather === 'pagi' ||
