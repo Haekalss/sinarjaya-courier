@@ -75,6 +75,7 @@ export interface HudCallbacks {
   onToggleMount: () => void;
   onHorn: () => void;
   onTouchInput: (key: 'up' | 'down' | 'left' | 'right' | 'drift', pressed: boolean) => void;
+  onTouchAnalog: (x: number, y: number) => void;
 }
 
 export class BandungHudController {
@@ -180,7 +181,10 @@ export class BandungHudController {
   private readonly parkirPromptText = document.getElementById('parkir-prompt-text')!;
 
   private readonly touchControls = document.getElementById('touch-controls')!;
+  private readonly touchJoystick = document.getElementById('touch-joystick')!;
+  private readonly touchJoystickKnob = document.getElementById('touch-joystick-knob')!;
   private readonly touchMountBtn = document.getElementById('touch-mount') as HTMLButtonElement;
+  private activeJoyPointerId: number | null = null;
 
   private readonly optCamera = document.getElementById('opt-camera') as HTMLSelectElement;
   private readonly optCozy = document.getElementById('opt-cozy') as HTMLInputElement;
@@ -191,6 +195,7 @@ export class BandungHudController {
   private readonly optSfxVal = document.getElementById('opt-sfx-val')!;
   private readonly optBloom = document.getElementById('opt-bloom') as HTMLInputElement;
   private readonly optTouch = document.getElementById('opt-touch') as HTMLInputElement;
+  private readonly optJoystickSide = document.getElementById('opt-joystick-side') as HTMLSelectElement;
   private readonly optReduced = document.getElementById('opt-reduced-motion') as HTMLInputElement;
   private readonly optQuality = document.getElementById('opt-quality') as HTMLSelectElement;
   private readonly optWeather = document.getElementById('opt-weather') as HTMLSelectElement;
@@ -576,6 +581,11 @@ export class BandungHudController {
     this.optTouch.addEventListener('change', () => {
       this.callbacks.onUpdateSettings({ showTouchControls: this.optTouch.checked });
     });
+    this.optJoystickSide.addEventListener('change', () => {
+      this.callbacks.onUpdateSettings({
+        joystickSide: this.optJoystickSide.value === 'right' ? 'right' : 'left',
+      });
+    });
     this.optReduced.addEventListener('change', () => {
       this.callbacks.onUpdateSettings({ reducedMotion: this.optReduced.checked });
     });
@@ -600,30 +610,100 @@ export class BandungHudController {
       });
     });
 
-    const holdBindings: [string, 'up' | 'down' | 'left' | 'right' | 'drift'][] = [
-      ['touch-up', 'up'],
-      ['touch-down', 'down'],
-      ['touch-left', 'left'],
-      ['touch-right', 'right'],
-      ['touch-drift', 'drift'],
-    ];
+    // One-handed 360-degree analog thumb joystick (simultaneous gas/brake + smooth left/right steering!).
+    const joyUpTick = this.touchJoystick.querySelector('.joy-up');
+    const joyDownTick = this.touchJoystick.querySelector('.joy-down');
+    const joyLeftTick = this.touchJoystick.querySelector('.joy-left');
+    const joyRightTick = this.touchJoystick.querySelector('.joy-right');
 
-    for (const [elId, key] of holdBindings) {
-      const btn = document.getElementById(elId);
-      if (!btn) continue;
+    const updateJoystickFromPoint = (clientX: number, clientY: number) => {
+      const rect = this.touchJoystick.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      const maxR = Math.max(24, rect.width * 0.36);
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+
+      this.touchJoystickKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+
+      const rawX = dx / maxR; // -1 left, +1 right
+      const rawY = -dy / maxR; // +1 forward, -1 reverse
+      const dead = 0.12;
+      const shape = (v: number) => {
+        const a = Math.abs(v);
+        if (a <= dead) return 0;
+        const norm = (a - dead) / (1 - dead);
+        return Math.sign(v) * norm;
+      };
+
+      const shapedX = shape(rawX);
+      // Slight diagonal throttle boost so pushing up-left or up-right still achieves full forward speed!
+      const shapedY = Math.max(-1, Math.min(1, shape(rawY) * 1.28));
+
+      joyUpTick?.classList.toggle('is-lit', shapedY > 0.2);
+      joyDownTick?.classList.toggle('is-lit', shapedY < -0.2);
+      joyLeftTick?.classList.toggle('is-lit', shapedX < -0.2);
+      joyRightTick?.classList.toggle('is-lit', shapedX > 0.2);
+
+      this.callbacks.onTouchAnalog(shapedX, shapedY);
+    };
+
+    const resetJoystick = () => {
+      this.activeJoyPointerId = null;
+      this.touchJoystick.classList.remove('is-active');
+      this.touchJoystickKnob.style.transform = 'translate3d(0px, 0px, 0)';
+      joyUpTick?.classList.remove('is-lit');
+      joyDownTick?.classList.remove('is-lit');
+      joyLeftTick?.classList.remove('is-lit');
+      joyRightTick?.classList.remove('is-lit');
+      this.callbacks.onTouchAnalog(0, 0);
+    };
+
+    this.touchJoystick.addEventListener('pointerdown', (e: PointerEvent) => {
+      e.preventDefault();
+      this.activeJoyPointerId = e.pointerId;
+      this.touchJoystick.classList.add('is-active');
+      try {
+        this.touchJoystick.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic events.
+      }
+      updateJoystickFromPoint(e.clientX, e.clientY);
+    });
+    this.touchJoystick.addEventListener('pointermove', (e: PointerEvent) => {
+      if (this.activeJoyPointerId !== e.pointerId) return;
+      e.preventDefault();
+      updateJoystickFromPoint(e.clientX, e.clientY);
+    });
+    const endJoystick = (e: PointerEvent) => {
+      if (this.activeJoyPointerId !== e.pointerId) return;
+      resetJoystick();
+    };
+    this.touchJoystick.addEventListener('pointerup', endJoystick);
+    this.touchJoystick.addEventListener('pointercancel', endJoystick);
+    this.touchJoystick.addEventListener('lostpointercapture', resetJoystick);
+    window.addEventListener('blur', resetJoystick);
+
+    const driftBtn = document.getElementById('touch-drift');
+    if (driftBtn) {
       const press = (e: Event) => {
         e.preventDefault();
-        btn.classList.add('is-pressed');
-        this.callbacks.onTouchInput(key, true);
+        driftBtn.classList.add('is-pressed');
+        this.callbacks.onTouchInput('drift', true);
       };
       const release = () => {
-        btn.classList.remove('is-pressed');
-        this.callbacks.onTouchInput(key, false);
+        driftBtn.classList.remove('is-pressed');
+        this.callbacks.onTouchInput('drift', false);
       };
-      btn.addEventListener('pointerdown', press);
-      btn.addEventListener('pointerup', release);
-      btn.addEventListener('pointercancel', release);
-      btn.addEventListener('pointerleave', release);
+      driftBtn.addEventListener('pointerdown', press);
+      driftBtn.addEventListener('pointerup', release);
+      driftBtn.addEventListener('pointercancel', release);
+      driftBtn.addEventListener('pointerleave', release);
     }
 
     this.touchMountBtn.addEventListener('click', () => this.callbacks.onToggleMount());
@@ -691,6 +771,8 @@ export class BandungHudController {
     this.optSfxVal.textContent = `${sPct}%`;
     this.optBloom.checked = save.settings.bloom;
     this.optTouch.checked = save.settings.showTouchControls;
+    this.optJoystickSide.value = save.settings.joystickSide === 'right' ? 'right' : 'left';
+    this.touchControls.classList.toggle('is-joystick-right', save.settings.joystickSide === 'right');
     this.optReduced.checked = save.settings.reducedMotion;
     this.optQuality.value = save.settings.quality;
     this.optWeather.value = save.settings.fixedWeather;

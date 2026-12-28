@@ -43,8 +43,8 @@ Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi Indonesia **K
 
 | Aksi | Keyboard (Desktop) | Mobile (Sentuh) |
 | --- | --- | --- |
-| Gas / Mundur & Rem | `W` / `S` atau `↑` / `↓` | D-Pad Atas / Bawah |
-| Belok Kiri / Kanan | `A` / `D` atau `←` / `→` | D-Pad Kiri / Kanan |
+| Gas / Mundur & Rem | `W` / `S` atau `↑` / `↓` | Joystick analog satu tangan (geser atas / bawah) |
+| Belok Kiri / Kanan | `A` / `D` atau `←` / `→` | Joystick analog satu tangan (geser kiri / kanan / diagonal, bisa dipindah kiri/kanan di Pengaturan) |
 | Drift | `Space` | Tombol `DRIFT` |
 | Turun / Naik Motor / Naikkan Penumpang | `F` | Tombol `TURUN` / `NAIK` |
 | Klakson | `E` atau `Shift` | Tombol `TIN!` |

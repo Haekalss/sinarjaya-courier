@@ -434,24 +434,18 @@
             </div>
           </div>
 
-          <div id="touch-controls" class="touch-controls" hidden aria-label="Kontrol sentuh">
-            <div class="dpad-grid" role="group" aria-label="Arah kemudi">
-              <button type="button" id="touch-up" class="touch-btn dpad-up" aria-label="Maju atau Gas">
-                <span class="touch-arrow" aria-hidden="true"></span>
-                <span class="sr-only">Maju</span>
-              </button>
-              <button type="button" id="touch-left" class="touch-btn dpad-left" aria-label="Belok Kiri">
-                <span class="touch-arrow" aria-hidden="true"></span>
-                <span class="sr-only">Kiri</span>
-              </button>
-              <button type="button" id="touch-down" class="touch-btn dpad-down" aria-label="Rem atau Mundur">
-                <span class="touch-arrow" aria-hidden="true"></span>
-                <span class="sr-only">Mundur</span>
-              </button>
-              <button type="button" id="touch-right" class="touch-btn dpad-right" aria-label="Belok Kanan">
-                <span class="touch-arrow" aria-hidden="true"></span>
-                <span class="sr-only">Kanan</span>
-              </button>
+          <div id="touch-controls" class="touch-controls" hidden aria-label="Kontrol sentuh satu tangan">
+            <div
+              id="touch-joystick"
+              class="touch-joystick"
+              role="application"
+              aria-label="Joystick kemudi satu tangan: geser atas maju, bawah mundur, kiri kanan belok"
+            >
+              <span class="joy-tick joy-up" aria-hidden="true"></span>
+              <span class="joy-tick joy-down" aria-hidden="true"></span>
+              <span class="joy-tick joy-left" aria-hidden="true"></span>
+              <span class="joy-tick joy-right" aria-hidden="true"></span>
+              <div id="touch-joystick-knob" class="touch-joystick-knob" aria-hidden="true"></div>
             </div>
 
             <div class="touch-actions" role="group" aria-label="Tombol aksi kurir">
@@ -852,9 +846,19 @@
               </label>
 
               <label class="setting-row" for="opt-touch">
-                <span><strong>Tombol Sentuh</strong></span>
+                <span><strong>Kontrol Sentuh</strong></span>
                 <input type="checkbox" id="opt-touch" />
               </label>
+
+              <div class="setting-select-row">
+                <label for="opt-joystick-side">
+                  <strong>Posisi Joystick</strong>
+                </label>
+                <select id="opt-joystick-side" class="field-select">
+                  <option value="left">Sebelah Kiri</option>
+                  <option value="right">Sebelah Kanan</option>
+                </select>
+              </div>
 
               <label class="setting-row" for="opt-reduced-motion">
                 <span><strong>Kurangi Guncangan</strong></span>

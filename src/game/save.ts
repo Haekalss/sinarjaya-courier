@@ -105,6 +105,7 @@ export function createDefaultSave(): SaveData {
       cameraMode: 'iso',
       cozyMode: false,
       showTouchControls: isCoarsePointer,
+      joystickSide: 'left',
       reducedMotion: prefersReduced,
       fixedWeather: 'auto',
     },
@@ -198,6 +199,7 @@ export function migrateSaveV3toV4(parsed: Partial<SaveData> | null | undefined):
     showTouchControls: Boolean(
       parsed.settings?.showTouchControls ?? fallback.settings.showTouchControls
     ),
+    joystickSide: parsed.settings?.joystickSide === 'right' ? 'right' : 'left',
     reducedMotion: Boolean(parsed.settings?.reducedMotion ?? fallback.settings.reducedMotion),
     fixedWeather:
       parsed.settings?.fixedWeather === 'pagi' ||

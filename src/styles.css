@@ -1768,7 +1768,7 @@ kbd {
   font-weight: 700;
 }
 
-/* Mobile Touch Controls (minimum 54x54px touch targets with 10px gaps) */
+/* Mobile Touch Controls: One-Handed 360-degree Analog Thumb Joystick + Action Cluster */
 .touch-controls {
   position: absolute;
   left: max(14px, env(safe-area-inset-left));
@@ -1780,36 +1780,114 @@ kbd {
   pointer-events: none;
 }
 
+.touch-controls.is-joystick-right {
+  flex-direction: row-reverse;
+}
+
 .touch-controls[hidden] {
   display: none;
 }
 
-.dpad-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 54px);
-  grid-template-rows: repeat(2, 54px);
-  gap: 8px;
+.touch-joystick {
+  position: relative;
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  border: 2px solid rgba(244, 237, 224, 0.36);
+  background: radial-gradient(circle at center, rgba(22, 30, 46, 0.42) 0%, rgba(15, 21, 34, 0.62) 100%);
+  box-shadow: inset 0 0 0 10px rgba(244, 237, 224, 0.05), 0 4px 14px rgba(7, 10, 18, 0.38);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
-.dpad-up {
-  grid-column: 2;
-  grid-row: 1;
+.touch-joystick.is-active {
+  border-color: var(--accent-amber);
+  background: radial-gradient(circle at center, rgba(232, 155, 60, 0.14) 0%, rgba(15, 21, 34, 0.72) 100%);
 }
 
-.dpad-left {
-  grid-column: 1;
-  grid-row: 2;
+.touch-joystick-knob {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 2px solid rgba(244, 237, 224, 0.88);
+  background: rgba(244, 237, 224, 0.78);
+  box-shadow: 0 3px 10px rgba(7, 10, 18, 0.55);
+  pointer-events: none;
+  will-change: transform;
+  transition: background-color 100ms ease, border-color 100ms ease;
 }
 
-.dpad-down {
-  grid-column: 2;
-  grid-row: 2;
+.touch-joystick.is-active .touch-joystick-knob {
+  background: var(--accent-amber);
+  border-color: #fff8eb;
 }
 
-.dpad-right {
-  grid-column: 3;
-  grid-row: 2;
+.joy-tick {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 90ms ease;
+}
+
+.joy-tick.is-lit {
+  opacity: 1;
+}
+
+.joy-up {
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 0 6px 8px 6px;
+  border-color: transparent transparent var(--ink-cream) transparent;
+}
+
+.joy-up.is-lit {
+  border-bottom-color: var(--accent-amber);
+}
+
+.joy-down {
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 8px 6px 0 6px;
+  border-color: var(--ink-cream) transparent transparent transparent;
+}
+
+.joy-down.is-lit {
+  border-top-color: var(--accent-amber);
+}
+
+.joy-left {
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-width: 6px 8px 6px 0;
+  border-color: transparent var(--ink-cream) transparent transparent;
+}
+
+.joy-left.is-lit {
+  border-right-color: var(--accent-amber);
+}
+
+.joy-right {
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-width: 6px 0 6px 8px;
+  border-color: transparent transparent transparent var(--ink-cream);
+}
+
+.joy-right.is-lit {
+  border-left-color: var(--accent-amber);
 }
 
 .touch-actions {
@@ -2480,7 +2558,7 @@ kbd {
     position: fixed;
     left: max(10px, env(safe-area-inset-left));
     right: max(10px, env(safe-area-inset-right));
-    bottom: calc(120px + env(safe-area-inset-bottom));
+    bottom: calc(138px + env(safe-area-inset-bottom));
     z-index: 18;
     width: auto;
     max-width: none;
@@ -2566,7 +2644,7 @@ kbd {
   }
 
   .hud-bottom-stack {
-    bottom: 120px;
+    bottom: 140px;
   }
 
   .quiet-action-bar {
@@ -2578,17 +2656,21 @@ kbd {
     align-items: stretch;
   }
 
-  /* Airy semi-transparent floating touch gamepad (keeps >= 46px comfortable tap targets!) */
+  /* Airy semi-transparent one-handed thumb joystick + action buttons (keeps >= 46px tap targets!) */
   .touch-controls {
-    left: max(10px, env(safe-area-inset-left));
-    right: max(10px, env(safe-area-inset-right));
-    bottom: max(10px, env(safe-area-inset-bottom));
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
   }
 
-  .dpad-grid {
-    grid-template-columns: repeat(3, 46px);
-    grid-template-rows: repeat(2, 46px);
-    gap: 5px;
+  .touch-joystick {
+    width: 118px;
+    height: 118px;
+  }
+
+  .touch-joystick-knob {
+    width: 48px;
+    height: 48px;
   }
 
   .touch-actions {

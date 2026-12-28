@@ -283,6 +283,12 @@ function bootstrap(): void {
       engine.audio.unlock();
       engine.input[key] = pressed;
     },
+    onTouchAnalog(x, y) {
+      if (!engine) return;
+      if (Math.abs(x) > 0.05 || Math.abs(y) > 0.05) engine.audio.unlock();
+      engine.input.analogX = x;
+      engine.input.analogY = y;
+    },
   });
 
   try {
@@ -546,6 +552,8 @@ function bootstrap(): void {
     engine.input.left = false;
     engine.input.right = false;
     engine.input.drift = false;
+    engine.input.analogX = 0;
+    engine.input.analogY = 0;
   });
 
   window.addEventListener('resize', () => {

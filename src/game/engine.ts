@@ -88,6 +88,8 @@ export interface InputState {
   left: boolean;
   right: boolean;
   drift: boolean;
+  analogX: number;
+  analogY: number;
 }
 
 interface BurstParticle {
@@ -163,6 +165,8 @@ export class BandungCourierEngine {
     left: false,
     right: false,
     drift: false,
+    analogX: 0,
+    analogY: 0,
   };
 
   // Player kinematics, flyover elevation, mutual knockdown protection, & parked collider (M3/M6).
@@ -2549,19 +2553,24 @@ export class BandungCourierEngine {
       let wantVz = 0;
 
       if (this.activeCameraMode === 'fpv') {
-        const turn = (this.input.left ? 1 : 0) - (this.input.right ? 1 : 0);
-        const fwd = (this.input.up ? 1 : 0) - (this.input.down ? 1 : 0);
+        const keyTurn = (this.input.left ? 1 : 0) - (this.input.right ? 1 : 0);
+        const keyFwd = (this.input.up ? 1 : 0) - (this.input.down ? 1 : 0);
+        const turn = Math.abs(keyTurn) > 0.01 ? keyTurn : -this.input.analogX;
+        const fwd = Math.abs(keyFwd) > 0.01 ? keyFwd : this.input.analogY;
         this.footYaw += turn * 2.4 * dt;
-        if (Math.abs(fwd) > 0.01) {
+        if (Math.abs(fwd) > 0.05) {
           wantVx = Math.sin(this.footYaw) * fwd * spd;
           wantVz = Math.cos(this.footYaw) * fwd * spd;
         }
       } else {
-        const moveX = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
-        const moveZ = (this.input.down ? 1 : 0) - (this.input.up ? 1 : 0);
-        const len = Math.hypot(moveX, moveZ);
+        const keyX = (this.input.right ? 1 : 0) - (this.input.left ? 1 : 0);
+        const keyZ = (this.input.down ? 1 : 0) - (this.input.up ? 1 : 0);
+        const moveX = Math.abs(keyX) > 0.01 ? keyX : this.input.analogX;
+        const moveZ = Math.abs(keyZ) > 0.01 ? keyZ : -this.input.analogY;
+        const rawLen = Math.hypot(moveX, moveZ);
+        const mag = Math.min(1, rawLen);
 
-        if (len > 0.01) {
+        if (rawLen > 0.06) {
           const camForwardX = this.camera.position.x - px;
           const camForwardZ = this.camera.position.z - pz;
           const cfLen = Math.max(0.001, Math.hypot(camForwardX, camForwardZ));
@@ -2570,10 +2579,10 @@ export class BandungCourierEngine {
           const rightX = -fwdZ;
           const rightZ = fwdX;
 
-          const wx = (rightX * moveX - fwdX * moveZ) / len;
-          const wz = (rightZ * moveX - fwdZ * moveZ) / len;
-          wantVx = wx * spd;
-          wantVz = wz * spd;
+          const wx = (rightX * moveX - fwdX * moveZ) / rawLen;
+          const wz = (rightZ * moveX - fwdZ * moveZ) / rawLen;
+          wantVx = wx * spd * mag;
+          wantVz = wz * spd * mag;
 
           const targetYaw = Math.atan2(wx, wz);
           let diff = targetYaw - this.footYaw;
@@ -2689,14 +2698,34 @@ export class BandungCourierEngine {
     const accel = pushingBike
       ? 4.8
       : (SCOOTER_PHYSICS.baseAccel + mesinLvl * 1.0) * bikeSpec.accelMult * fatigueFactor * brebetFactor;
-    const throttle = (this.input.up ? 1 : 0) - (this.input.down ? 1 : 0);
-    const steerInput = (this.input.left ? 1 : 0) - (this.input.right ? 1 : 0);
+    const keyThrottle = (this.input.up ? 1 : 0) - (this.input.down ? 1 : 0);
+    const keySteer = (this.input.left ? 1 : 0) - (this.input.right ? 1 : 0);
+    const analogActive = Math.hypot(this.input.analogX, this.input.analogY) > 0.05;
+    // One-handed joystick assist: pure sideways tilt gently creeps forward so player can steer out of tight spots with 1 thumb!
+    const sidewaysCreep =
+      analogActive && Math.abs(this.input.analogX) > 0.34 && Math.abs(this.input.analogY) < 0.22
+        ? 0.42
+        : 0;
+    const throttle =
+      Math.abs(keyThrottle) > 0.01
+        ? keyThrottle
+        : Math.abs(this.input.analogY) > 0.05
+          ? this.input.analogY
+          : sidewaysCreep;
+    const steerInput = Math.abs(keySteer) > 0.01 ? keySteer : -this.input.analogX;
 
     const brakePower = SCOOTER_PHYSICS.brakeDecel * (1 + suspensiLvl * 0.12);
-    if (throttle > 0) this.scooterSpeed += accel * dt;
-    else if (throttle < 0) {
-      if (this.scooterSpeed > 0.2) this.scooterSpeed -= brakePower * dt;
-      else this.scooterSpeed -= accel * 0.55 * dt;
+    if (throttle > 0.04) {
+      const targetSpd = maxSpeed * (0.35 + 0.65 * Math.min(1, throttle));
+      if (this.scooterSpeed < targetSpd) {
+        this.scooterSpeed = Math.min(targetSpd, this.scooterSpeed + accel * Math.max(0.45, throttle) * dt);
+      } else {
+        this.scooterSpeed = Math.max(targetSpd, this.scooterSpeed - SCOOTER_PHYSICS.coastDrag * 0.65 * dt);
+      }
+    } else if (throttle < -0.04) {
+      const mag = Math.min(1, Math.abs(throttle));
+      if (this.scooterSpeed > 0.2) this.scooterSpeed -= brakePower * Math.max(0.45, mag) * dt;
+      else this.scooterSpeed -= accel * 0.55 * mag * dt;
     } else {
       const drag = SCOOTER_PHYSICS.coastDrag * dt;
       if (Math.abs(this.scooterSpeed) <= drag) this.scooterSpeed = 0;
@@ -2725,7 +2754,7 @@ export class BandungCourierEngine {
     const speedFactor = pushingBike
       ? Math.max(0.45, Math.min(1, Math.abs(this.scooterSpeed) / 0.9))
       : Math.min(1, Math.abs(this.scooterSpeed) / 1.35);
-    const drifting = !pushingBike && this.input.drift && this.scooterSpeed > 2.4 && Math.abs(steerInput) > 0;
+    const drifting = !pushingBike && this.input.drift && this.scooterSpeed > 2.4 && Math.abs(steerInput) > 0.18;
     const modifTurn = this.save.unlockedPerks.includes('modif_motor') ? 1.08 : 1.0;
     const turnRate =
       (pushingBike ? 2.15 : SCOOTER_PHYSICS.baseTurnRate + (drifting ? SCOOTER_PHYSICS.driftTurnBonus : 0)) *
@@ -3118,7 +3147,10 @@ export class BandungCourierEngine {
       const eyeBack = this.onFoot ? 0.0 : isPushingFpv ? 0.06 : 0.24;
       const sideOffset = isPushingFpv ? 0.44 : 0;
       const walkingNow =
-        (this.onFoot && (this.input.up || this.input.down)) ||
+        (this.onFoot &&
+          (this.input.up ||
+            this.input.down ||
+            Math.hypot(this.input.analogX, this.input.analogY) > 0.12)) ||
         (isPushingFpv && Math.abs(this.scooterSpeed) > 0.08);
       const walkBob =
         walkingNow && !this.save.settings.reducedMotion

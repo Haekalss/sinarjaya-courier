@@ -182,6 +182,7 @@ export interface SettingsState {
   cameraMode: CameraViewMode;
   cozyMode: boolean;
   showTouchControls: boolean;
+  joystickSide?: 'left' | 'right';
   reducedMotion: boolean;
   fixedWeather: WeatherPhaseId | 'auto';
 }
