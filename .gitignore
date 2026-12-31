@@ -1,7 +1,10 @@
 node_modules/
 dist/
+coverage/
 .vercel
 .env
 .env.local
 .env.*.local
 .DS_Store
+*.mp4
+*.webm

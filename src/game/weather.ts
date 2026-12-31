@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { WeatherPhaseId } from '../types';
 import { sharedRimUniforms, sharedSssUniforms } from './shaders';
 import type { SharedMaterialLibrary } from './models';
+import { createSkyDome, type BakedLightingUniforms, type SkyDomeRig } from './worldLighting';
 import type { RoadMaterials, WorldBuildResult } from './worldMap';
 
 interface WeatherPreset {
@@ -288,7 +289,9 @@ export class BandungWeatherSystem {
   private readonly celestialMat: THREE.SpriteMaterial;
   private readonly starPoints: THREE.Points;
   private readonly starMat: THREE.PointsMaterial;
+  private readonly skyDome: SkyDomeRig;
   private skyElapsed = 0;
+  private floodElapsed = 0;
 
   private readonly tmpSky = new THREE.Color();
   private readonly tmpSun = new THREE.Color();
@@ -296,7 +299,9 @@ export class BandungWeatherSystem {
   private readonly tmpHemiGround = new THREE.Color();
   private readonly tmpRim = new THREE.Color();
   private readonly tmpCloudCol = new THREE.Color();
+  private readonly tmpSunCol = new THREE.Color();
   private readonly tmpSunPos = new THREE.Vector3();
+  private readonly tmpSunDir = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     this.rainPositions = new Float32Array(this.rainCount * 2 * 3);
@@ -419,6 +424,9 @@ export class BandungWeatherSystem {
     this.starPoints.frustumCulled = false;
     this.fpvSkyGroup.add(this.starPoints);
 
+    this.skyDome = createSkyDome();
+    scene.add(this.skyDome.mesh);
+
     this.fpvSkyGroup.visible = false;
     scene.add(this.fpvSkyGroup);
   }
@@ -445,7 +453,8 @@ export class BandungWeatherSystem {
     hemiLight: THREE.HemisphereLight,
     world: WorldBuildResult,
     mats: SharedMaterialLibrary,
-    isFpv = false
+    isFpv = false,
+    bakedUniforms?: BakedLightingUniforms
   ): void {
     const targetPhase = this.getPhaseForHour(hour, fixedWeather);
     this.state.phase = targetPhase;
@@ -534,7 +543,7 @@ export class BandungWeatherSystem {
       (targetSss - sharedSssUniforms.uSssStrength.value) * lerpRate;
     sharedSssUniforms.uSssLightDir.value.copy(this.tmpSunPos).normalize();
 
-    this.applyRoadAndLampEffects(world.roadMaterials, world, mats);
+    this.applyRoadAndLampEffects(dt, world.roadMaterials, world, mats, bakedUniforms);
     this.updateRainAndRipples(dt, focusX, focusZ);
     this.updateFpvSkyClouds(dt, focusX, focusZ, isFpv, targetPhase);
   }
@@ -614,9 +623,15 @@ export class BandungWeatherSystem {
       c.mat.opacity += (targetOp - c.mat.opacity) * rate;
     }
 
-    const sunDir = this.tmpSunPos.clone().normalize();
-    this.celestialSprite.position.set(sunDir.x * 54, Math.max(12, sunDir.y * 44), sunDir.z * 54);
-    this.celestialMat.color.lerp(new THREE.Color(sunHex), rate);
+    this.tmpSunDir.copy(this.tmpSunPos).normalize();
+    this.skyDome.update(dt, phase, this.tmpSunDir, focusX, focusZ, isFpv);
+    this.celestialSprite.position.set(
+      this.tmpSunDir.x * 54,
+      Math.max(12, this.tmpSunDir.y * 44),
+      this.tmpSunDir.z * 54
+    );
+    this.tmpSunCol.set(sunHex);
+    this.celestialMat.color.lerp(this.tmpSunCol, rate);
     this.celestialMat.opacity += (sunOpacity - this.celestialMat.opacity) * rate;
 
     const twinkle = 0.85 + Math.sin(this.skyElapsed * 2.1) * 0.15;
@@ -625,12 +640,20 @@ export class BandungWeatherSystem {
   }
 
   private applyRoadAndLampEffects(
+    dt: number,
     roads: RoadMaterials,
     world: WorldBuildResult,
-    mats: SharedMaterialLibrary
+    mats: SharedMaterialLibrary,
+    bakedUniforms?: BakedLightingUniforms
   ): void {
     const wet = this.state.wetness;
     const dusk = this.state.duskGlow;
+    this.floodElapsed += dt;
+
+    if (bakedUniforms) {
+      bakedUniforms.uBakedNightStrength.value = dusk * 0.92;
+      bakedUniforms.uBakedWetBoost.value = wet;
+    }
 
     roads.asphalt.roughness = THREE.MathUtils.lerp(0.88, 0.24, wet);
     roads.asphalt.metalness = THREE.MathUtils.lerp(0.05, 0.24, wet);
@@ -646,11 +669,14 @@ export class BandungWeatherSystem {
     mats.lampReflectMat.opacity = wet * (0.28 + dusk * 0.55);
     mats.carHaloMat.opacity = 0.1 + dusk * 0.68;
 
-    const floodMat = world.floodWaterMesh.material as THREE.MeshStandardMaterial;
-    if (this.state.floodDepth > 0.04) {
+    const fu = world.floodUniforms;
+    fu.uTime.value = this.floodElapsed;
+    fu.uFloodDepth.value = this.state.floodDepth;
+    fu.uRainIntensity.value = this.state.rainIntensity;
+    fu.uDuskGlow.value = dusk;
+    if (this.state.floodDepth > 0.03) {
       world.floodWaterMesh.visible = true;
-      floodMat.opacity = Math.min(0.68, this.state.floodDepth * 0.68);
-      world.floodWaterMesh.position.y = 0.032 + this.state.floodDepth * 0.06;
+      world.floodWaterMesh.position.y = 0.028 + this.state.floodDepth * 0.045;
     } else {
       world.floodWaterMesh.visible = false;
     }

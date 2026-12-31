@@ -5,6 +5,7 @@ import type {
   CourierProfile,
   DebtItem,
   SaveData,
+  SavedLiveSession,
   SettingsState,
   TwistPerkId,
   UpgradeLevels,
@@ -17,13 +18,19 @@ import {
 } from './constants';
 
 // Hybrid 3-tier storage: IndexedDB (durable primary) + localStorage (instant sync boot) + tiny Session Cookie.
-const STORAGE_KEY_V4 = 'tirtawangi_courier_hd2d_save_v4';
-const LEGACY_KEYS = ['tirtawangi_courier_hd2d_save_v3', 'tirtawangi_courier_hd2d_save_v2'];
-const COOKIE_NAME = 'tirtawangi_sid';
+const STORAGE_KEY_V4 = 'sinarjaya_courier_hd2d_save_v4';
+const LEGACY_KEYS = [
+  'tirtawangi_courier_hd2d_save_v4',
+  'tirtawangi_courier_hd2d_save_v3',
+  'tirtawangi_courier_hd2d_save_v2',
+];
+const COOKIE_NAME = 'sinarjaya_sid';
+const LEGACY_COOKIE_NAME = 'tirtawangi_sid';
 const IDB_NAME = 'tirtawangi_courier_db';
 const IDB_STORE = 'saves';
 const IDB_KEY = 'active_profile_v4';
 const LEGACY_IDB_KEY = 'active_profile';
+const SAVE_EXPORT_PREFIX = 'SNJ4:';
 
 let idbReady = false;
 
@@ -100,7 +107,7 @@ export function createDefaultSave(): SaveData {
       sfxVolume: 0.78,
       audioBoostedV2: true,
       audioBalancedV3: true,
-      bloom: false,
+      bloom: true,
       quality: 'standar',
       cameraMode: 'iso',
       cozyMode: false,
@@ -110,6 +117,7 @@ export function createDefaultSave(): SaveData {
       reducedMotion: prefersReduced,
       fixedWeather: 'auto',
     },
+    liveSession: null,
   };
 }
 
@@ -266,6 +274,61 @@ export function migrateSaveV3toV4(parsed: Partial<SaveData> | null | undefined):
     }
   }
 
+  let liveSession: SavedLiveSession | null = null;
+  const ls = parsed.liveSession;
+  if (
+    ls &&
+    typeof ls === 'object' &&
+    ls.active === true &&
+    typeof ls.scooterX === 'number' &&
+    Number.isFinite(ls.scooterX) &&
+    typeof ls.scooterZ === 'number' &&
+    Number.isFinite(ls.scooterZ) &&
+    typeof ls.hour === 'number' &&
+    Number.isFinite(ls.hour)
+  ) {
+    const rawPin = ls.manualPin;
+    const validPin =
+      rawPin &&
+      typeof rawPin === 'object' &&
+      typeof rawPin.label === 'string' &&
+      typeof rawPin.x === 'number' &&
+      Number.isFinite(rawPin.x) &&
+      typeof rawPin.z === 'number' &&
+      Number.isFinite(rawPin.z)
+        ? { label: rawPin.label.slice(0, 48), x: rawPin.x, z: rawPin.z }
+        : null;
+    liveSession = {
+      active: true,
+      hour: Math.max(8, Math.min(23.85, ls.hour)),
+      scooterX: Math.max(-74, Math.min(74, ls.scooterX)),
+      scooterZ: Math.max(-74, Math.min(74, ls.scooterZ)),
+      scooterYaw: typeof ls.scooterYaw === 'number' && Number.isFinite(ls.scooterYaw) ? ls.scooterYaw : 0,
+      onFoot: Boolean(ls.onFoot),
+      footX:
+        typeof ls.footX === 'number' && Number.isFinite(ls.footX)
+          ? Math.max(-74, Math.min(74, ls.footX))
+          : Math.max(-74, Math.min(74, ls.scooterX)),
+      footZ:
+        typeof ls.footZ === 'number' && Number.isFinite(ls.footZ)
+          ? Math.max(-74, Math.min(74, ls.footZ))
+          : Math.max(-74, Math.min(74, ls.scooterZ)),
+      footYaw: typeof ls.footYaw === 'number' && Number.isFinite(ls.footYaw) ? ls.footYaw : 0,
+      onFlyover: Boolean(ls.onFlyover),
+      deliveredToday:
+        typeof ls.deliveredToday === 'number' && Number.isFinite(ls.deliveredToday)
+          ? Math.max(0, Math.floor(ls.deliveredToday))
+          : 0,
+      earnedToday:
+        typeof ls.earnedToday === 'number' && Number.isFinite(ls.earnedToday)
+          ? Math.max(0, Math.round(ls.earnedToday))
+          : 0,
+      overtimeActive: Boolean(ls.overtimeActive),
+      restAdvisoryShown: Boolean(ls.restAdvisoryShown),
+      manualPin: validPin,
+    };
+  }
+
   return {
     version: 4,
     cash:
@@ -337,6 +400,7 @@ export function migrateSaveV3toV4(parsed: Partial<SaveData> | null | undefined):
     ownedBikes,
     upgrades,
     settings,
+    liveSession,
   };
 }
 
@@ -356,12 +420,13 @@ function writeSessionCookie(data: SaveData): void {
 
 function readSessionCookieHint(): { n?: string; d?: number; w?: number } | null {
   try {
-    const match = document.cookie
-      .split(';')
-      .map((s) => s.trim())
-      .find((s) => s.startsWith(`${COOKIE_NAME}=`));
+    const parts = document.cookie.split(';').map((s) => s.trim());
+    const match =
+      parts.find((s) => s.startsWith(`${COOKIE_NAME}=`)) ??
+      parts.find((s) => s.startsWith(`${LEGACY_COOKIE_NAME}=`));
     if (!match) return null;
-    const raw = decodeURIComponent(match.slice(COOKIE_NAME.length + 1));
+    const eqIdx = match.indexOf('=');
+    const raw = decodeURIComponent(match.slice(eqIdx + 1));
     return JSON.parse(raw) as { n?: string; d?: number; w?: number };
   } catch {
     return null;
@@ -481,4 +546,66 @@ export function resetSaveData(): SaveData {
   const fresh = createDefaultSave();
   persistSaveData(fresh);
   return fresh;
+}
+
+// Encodes SaveData into a portable UTF-8 Base64 transfer code with FNV-1a checksum.
+function fnv1aHex(str: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+function utf8ToBase64(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin);
+}
+
+function base64ToUtf8(b64: string): string {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+export function exportSaveCode(data: SaveData): string {
+  const normalized = migrateSaveV3toV4(data);
+  const json = JSON.stringify(normalized);
+  const sum = fnv1aHex(json);
+  return `${SAVE_EXPORT_PREFIX}${sum}:${utf8ToBase64(json)}`;
+}
+
+export function importSaveCode(rawCode: string): { ok: true; data: SaveData } | { ok: false; error: string } {
+  const trimmed = rawCode.trim();
+  if (!trimmed.startsWith(SAVE_EXPORT_PREFIX)) {
+    return { ok: false, error: 'Format kode save tidak dikenali (harus diawali SNJ4:).' };
+  }
+  const rest = trimmed.slice(SAVE_EXPORT_PREFIX.length);
+  const colonIdx = rest.indexOf(':');
+  if (colonIdx !== 8) {
+    return { ok: false, error: 'Kode save rusak atau terpotong.' };
+  }
+  const expectedSum = rest.slice(0, 8).toLowerCase();
+  const payload = rest.slice(9);
+  try {
+    const json = base64ToUtf8(payload);
+    if (fnv1aHex(json) !== expectedSum) {
+      return { ok: false, error: 'Checksum kode save tidak cocok (ada huruf yang hilang/berubah).' };
+    }
+    const parsed = JSON.parse(json) as Partial<SaveData>;
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, error: 'Isi data save tidak valid.' };
+    }
+    return { ok: true, data: migrateSaveV3toV4(parsed) };
+  } catch {
+    return { ok: false, error: 'Gagal membaca kode save. Pastikan seluruh teks tersalin utuh.' };
+  }
 }

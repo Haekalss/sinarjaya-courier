@@ -518,6 +518,47 @@ export class BandungAudioEngine {
     return this.muted;
   }
 
+  public suspend(): void {
+    if (this.ctx && this.ctx.state === 'running') {
+      void this.ctx.suspend();
+    }
+  }
+
+  public resume(): void {
+    if (this.ctx && this.ctx.state === 'suspended' && !this.muted) {
+      void this.ctx.resume();
+    }
+  }
+
+  public dispose(): void {
+    if (!this.ctx) return;
+    try {
+      this.engineOsc?.stop();
+    } catch {
+      // Oscillator already stopped.
+    }
+    try {
+      this.engineSubOsc?.stop();
+    } catch {
+      // Oscillator already stopped.
+    }
+    const ctx = this.ctx;
+    this.ctx = null;
+    this.initialized = false;
+    this.musicEngine = null;
+    this.masterGain = null;
+    this.sfxBus = null;
+    this.rainGain = null;
+    this.trafficGain = null;
+    this.pklGain = null;
+    this.engineGain = null;
+    this.engineOsc = null;
+    this.engineSubOsc = null;
+    this.engineSubGain = null;
+    this.engineFilter = null;
+    void ctx.close();
+  }
+
   public unlock(): void {
     if (this.initialized) {
       if (this.ctx && this.ctx.state === 'suspended') {

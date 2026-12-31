@@ -1,7 +1,14 @@
 import { BandungCourierEngine } from './game/engine';
 import { SinarjayaGamepadController } from './game/gamepad';
-import { hydrateSaveFromIndexedDb, loadSaveData, persistSaveData, resetSaveData } from './game/save';
-import type { HudSnapshot } from './types';
+import {
+  exportSaveCode,
+  hydrateSaveFromIndexedDb,
+  importSaveCode,
+  loadSaveData,
+  persistSaveData,
+  resetSaveData,
+} from './game/save';
+import type { HudSnapshot, SaveData } from './types';
 import { BandungHudController } from './ui/hud';
 
 function bootstrap(): void {
@@ -73,7 +80,7 @@ function bootstrap(): void {
         hud.syncScreens('setup', engine.save);
       } else {
         returnModeAfterModal = 'playing';
-        engine.startNewShift();
+        engine.resumeOrStartShift();
         hud.syncScreens('playing', engine.save);
         hud.syncSaveUI(engine.save);
       }
@@ -136,6 +143,7 @@ function bootstrap(): void {
         hud.syncScreens(nextMode, engine.save);
       } else if (engine.mode === 'playing' || engine.mode === 'title') {
         returnModeAfterModal = engine.mode;
+        if (engine.mode === 'playing') engine.persistLiveSessionNow(true);
         engine.setMode('paused');
         hud.syncScreens('paused', engine.save, returnModeAfterModal === 'title');
       }
@@ -151,6 +159,7 @@ function bootstrap(): void {
     },
     onReturnToTitle() {
       if (!engine) return;
+      engine.persistLiveSessionNow(true);
       engine.setMode('title');
       hud.syncSaveUI(engine.save);
       hud.syncScreens('title', engine.save);
@@ -322,6 +331,40 @@ function bootstrap(): void {
       hud.syncSaveUI(fresh);
       hud.syncScreens('title', fresh);
     },
+    onExportSave() {
+      if (!engine) return '';
+      return exportSaveCode(engine.save);
+    },
+    onImportSave(rawCode) {
+      if (!engine) return { ok: false, message: 'Engine belum siap.' };
+      const res = importSaveCode(rawCode);
+      if (!res.ok) {
+        return { ok: false, message: res.error };
+      }
+      save = res.data;
+      persistSaveData(save);
+      engine.replaceSave(save);
+      returnModeAfterModal = 'title';
+      hud.syncSaveUI(save);
+      hud.syncScreens('title', save);
+      engine.showBanner(`Save profil "${save.profile.name}" berhasil dimuat!`, 'success', 3.6);
+      return { ok: true, message: `Profil "${save.profile.name}" berhasil dimuat!` };
+    },
+    onPinFacilityType(type) {
+      if (!engine) return null;
+      const pin = engine.setManualGpsPinByFacilityType(type);
+      return pin?.label ?? null;
+    },
+    onPinMapUv(u, v) {
+      if (!engine) return '';
+      return engine.setManualGpsPinFromMapUv(u, v).label;
+    },
+    onClearMapPin() {
+      engine?.clearManualGpsPin();
+    },
+    onGetManualPinLabel() {
+      return engine?.getManualGpsPin()?.label ?? null;
+    },
     onToggleMount() {
       engine?.toggleMount();
     },
@@ -393,6 +436,16 @@ function bootstrap(): void {
         hud.syncScreens(active ? 'intro' : 'playing', engine.save);
         hud.syncSaveUI(engine.save);
       },
+      onContextLost(lost) {
+        if (!engine) return;
+        if (lost) {
+          hud.showError('Konteks 3D WebGL terputus oleh sistem. Menunggu pemulihan otomatis atau muat ulang halaman.');
+        } else {
+          const errEl = document.getElementById('error-screen');
+          if (errEl) errEl.hidden = true;
+          hud.syncScreens(engine.mode, engine.save);
+        }
+      },
     });
   } catch (err) {
     const detail = err instanceof Error ? err.message : 'Gagal menginisialisasi WebGL renderer.';
@@ -407,6 +460,17 @@ function bootstrap(): void {
   // Lightweight inspection bridge for automated visual & overlap verification.
   (window as unknown as Record<string, unknown>).__TIRTA_QA__ = {
     getAudit: () => engine?.world.overlapAudit ?? null,
+    getTelemetry: () => engine?.getTechnicalTelemetry() ?? null,
+    setWeather: (phase: SaveData['settings']['fixedWeather']) => engine?.applySettings({ fixedWeather: phase }),
+    setCamera: (mode: 'iso' | 'fpv') => engine?.applySettings({ cameraMode: mode }),
+    startPlay: () => {
+      if (!engine) return;
+      engine.save.profile.configured = true;
+      engine.save.introSeen = true;
+      engine.startNewShift();
+      hud.syncScreens('playing', engine.save);
+      hud.syncSaveUI(engine.save);
+    },
     getActiveVendors: () =>
       engine?.world.scheduledVendors
         .filter((v) => v.active)
@@ -424,6 +488,14 @@ function bootstrap(): void {
     getVehicleOverlaps: () => engine?.getVehicleOverlapCount() ?? -1,
     getTrafficLights: () => engine?.getTrafficLightStates() ?? [],
     getPedHealth: () => engine?.getPedestrianHealth() ?? null,
+    getAtmosphereStats: () => engine?.getAtmosphereStats() ?? null,
+    stageAngkotAtHalte: (halteId = 'halte_alun') =>
+      engine?.stageAngkotAtHalteForInspection(halteId) ?? false,
+    setDayIndex: (dayIndex: number) => {
+      if (!engine) return;
+      engine.save.dayIndex = ((dayIndex % 7) + 7) % 7;
+      hud.syncSaveUI(engine.save);
+    },
     getJamHorns: () => engine?.getJamHornsTriggered() ?? 0,
     getUpgrades: () => engine?.save.upgrades ?? null,
     grantCashAndBuyUpgrade: (key: 'mesin' | 'knalpot' | 'helm' | 'ban' | 'suspensi' | 'tas') => {
@@ -606,7 +678,7 @@ function bootstrap(): void {
   });
 
   // Plug-and-play Xbox / PlayStation / Bluetooth Gamepad controller support across desktop, tablet & mobile!
-  new SinarjayaGamepadController({
+  const gamepad = new SinarjayaGamepadController({
     onAnalogDrive(x, y, directIso, brake) {
       if (!engine || engine.mode !== 'playing') return;
       if (Math.abs(x) > 0.05 || Math.abs(y) > 0.05 || brake > 0.05) engine.audio.unlock();
@@ -683,7 +755,7 @@ function bootstrap(): void {
     { passive: true }
   );
 
-  window.addEventListener('blur', () => {
+  const resetHeldInputs = () => {
     if (!engine) return;
     engine.input.up = false;
     engine.input.down = false;
@@ -694,6 +766,31 @@ function bootstrap(): void {
     engine.input.analogY = 0;
     engine.input.analogDirectIso = false;
     engine.input.analogBrake = 0;
+  };
+
+  window.addEventListener('blur', resetHeldInputs);
+
+  // Auto-pause active shift and suspend Web Audio cleanly when tab is hidden or phone screen locks.
+  document.addEventListener('visibilitychange', () => {
+    if (!engine) return;
+    if (document.hidden) {
+      resetHeldInputs();
+      engine.persistLiveSessionNow(true);
+      engine.audio.suspend();
+      if (engine.mode === 'playing') {
+        returnModeAfterModal = 'playing';
+        engine.setMode('paused');
+        hud.syncScreens('paused', engine.save);
+      }
+    } else {
+      engine.audio.resume();
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (!engine) return;
+    engine.persistLiveSessionNow(true);
+    gamepad.dispose();
   });
 
   const syncViewportLayout = () => {
@@ -706,6 +803,13 @@ function bootstrap(): void {
   window.addEventListener('orientationchange', () => {
     window.setTimeout(syncViewportLayout, 140);
   });
+
+  // Register offline PWA Service Worker cleanly in production builds.
+  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      void navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+    });
+  }
 }
 
 bootstrap();

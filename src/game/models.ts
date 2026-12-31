@@ -12,6 +12,7 @@ import type {
   UpgradeLevels,
 } from '../types';
 import { applyFresnelRim } from './shaders';
+import { getSharedBoxGeometry, getSharedConeGeometry, getSharedCylinderGeometry, getSharedPlaneGeometry } from './geometryPool';
 import type { FaceTextureSet, ProceduralTexturePack } from './textures';
 
 export interface ExpressiveController {
@@ -28,6 +29,7 @@ export interface FadeableStructure {
   opaqueMaterials: THREE.Material[];
   cutawayMaterials: THREE.Material[];
   isFaded: boolean;
+  fadeAlpha?: number;
 }
 
 export interface ScooterRig {
@@ -112,6 +114,7 @@ export interface VehicleRig {
   halfLength: number;
   setBraking: (braking: boolean) => void;
   setHazardBlink: (active: boolean, blinkOn: boolean) => void;
+  setTurnSignal: (dir: 'none' | 'left' | 'right' | 'hazard', blinkOn: boolean) => void;
   triggerHonkVisual: () => void;
   updateHonkVisual: (dt: number) => void;
 }
@@ -214,7 +217,7 @@ function attachSignboard(
   const tex = texPack.createSignTexture(sign.text, sign.bg, sign.fg, sign.accent);
   const faceMat = new THREE.MeshBasicMaterial({ map: tex });
   const frameMat = sharedDarkMetalMat;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(width, height, 0.08), [
+  const board = new THREE.Mesh(getSharedBoxGeometry(width, height, 0.08), [
     frameMat,
     frameMat,
     frameMat,
@@ -552,7 +555,7 @@ function createExpressiveHead(
   const hairMat = new THREE.MeshLambertMaterial({ color: hairColor });
   const faceMat = new THREE.MeshLambertMaterial({ map: faces.normal });
 
-  const headMesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), [
+  const headMesh = new THREE.Mesh(getSharedBoxGeometry(size, size, size), [
     skinMat,
     skinMat,
     hairMat,
@@ -654,82 +657,82 @@ export function createScooterRig(
   const creamTrimMat = new THREE.MeshLambertMaterial({ color: '#efe5d1', map: texPack.fabricOverlayMap });
   const seatMat = new THREE.MeshLambertMaterial({ color: '#3b2c25', map: texPack.fabricOverlayMap });
 
-  const floorboard = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 1.1), sharedDarkMetalMat);
+  const floorboard = new THREE.Mesh(getSharedBoxGeometry(0.56, 0.14, 1.1), sharedDarkMetalMat);
   floorboard.position.set(0, 0.3, 0.02);
   floorboard.castShadow = true;
   chassisPivot.add(floorboard);
 
   // Three switchable 3D motorcycle silhouettes (Vespa Klasik, Skutik Matic, Bebek Tangguh).
   const vespaGroup = new THREE.Group();
-  const rearBody = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.36, 0.68), bodyMat);
+  const rearBody = new THREE.Mesh(getSharedBoxGeometry(0.64, 0.36, 0.68), bodyMat);
   rearBody.position.set(0, 0.52, -0.32);
   rearBody.castShadow = true;
   vespaGroup.add(rearBody);
-  const frontShield = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.22), bodyMat);
+  const frontShield = new THREE.Mesh(getSharedBoxGeometry(0.56, 0.62, 0.22), bodyMat);
   frontShield.position.set(0, 0.64, 0.45);
   frontShield.rotation.x = -0.18;
   frontShield.castShadow = true;
   vespaGroup.add(frontShield);
-  const frontTrim = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.52, 0.25), creamTrimMat);
+  const frontTrim = new THREE.Mesh(getSharedBoxGeometry(0.2, 0.52, 0.25), creamTrimMat);
   frontTrim.position.set(0, 0.64, 0.47);
   frontTrim.rotation.x = -0.18;
   vespaGroup.add(frontTrim);
-  const vespaFender = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.4), bodyMat);
+  const vespaFender = new THREE.Mesh(getSharedBoxGeometry(0.28, 0.14, 0.4), bodyMat);
   vespaFender.position.set(0, 0.44, 0.56);
   vespaGroup.add(vespaFender);
   chassisPivot.add(vespaGroup);
 
   const maticGroup = new THREE.Group();
-  const maticRear = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 0.72), bodyMat);
+  const maticRear = new THREE.Mesh(getSharedBoxGeometry(0.5, 0.34, 0.72), bodyMat);
   maticRear.position.set(0, 0.54, -0.3);
   maticRear.castShadow = true;
   maticGroup.add(maticRear);
-  const maticNose = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.28), bodyMat);
+  const maticNose = new THREE.Mesh(getSharedBoxGeometry(0.46, 0.56, 0.28), bodyMat);
   maticNose.position.set(0, 0.62, 0.46);
   maticNose.rotation.x = -0.28;
   maticNose.castShadow = true;
   maticGroup.add(maticNose);
-  const maticAccent = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.32), sharedDarkMetalMat);
+  const maticAccent = new THREE.Mesh(getSharedBoxGeometry(0.5, 0.12, 0.32), sharedDarkMetalMat);
   maticAccent.position.set(0, 0.74, 0.48);
   maticGroup.add(maticAccent);
-  const maticSideStripe = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 0.52), creamTrimMat);
+  const maticSideStripe = new THREE.Mesh(getSharedBoxGeometry(0.54, 0.08, 0.52), creamTrimMat);
   maticSideStripe.position.set(0, 0.56, -0.28);
   maticGroup.add(maticSideStripe);
   maticGroup.visible = false;
   chassisPivot.add(maticGroup);
 
   const bebekGroup = new THREE.Group();
-  const bebekSpine = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.92), bodyMat);
+  const bebekSpine = new THREE.Mesh(getSharedBoxGeometry(0.24, 0.22, 0.92), bodyMat);
   bebekSpine.position.set(0, 0.54, 0.0);
   bebekSpine.castShadow = true;
   bebekGroup.add(bebekSpine);
-  const bebekTail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.58), bodyMat);
+  const bebekTail = new THREE.Mesh(getSharedBoxGeometry(0.38, 0.24, 0.58), bodyMat);
   bebekTail.position.set(0, 0.64, -0.34);
   bebekTail.castShadow = true;
   bebekGroup.add(bebekTail);
-  const bebekWingL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.28), creamTrimMat);
+  const bebekWingL = new THREE.Mesh(getSharedBoxGeometry(0.14, 0.42, 0.28), creamTrimMat);
   bebekWingL.position.set(0.2, 0.56, 0.38);
   bebekWingL.rotation.x = -0.22;
   bebekGroup.add(bebekWingL);
   const bebekWingR = bebekWingL.clone();
   bebekWingR.position.x = -0.2;
   bebekGroup.add(bebekWingR);
-  const bebekHighFender = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.46), bodyMat);
+  const bebekHighFender = new THREE.Mesh(getSharedBoxGeometry(0.22, 0.1, 0.46), bodyMat);
   bebekHighFender.position.set(0, 0.52, 0.58);
   bebekGroup.add(bebekHighFender);
   bebekGroup.visible = false;
   chassisPivot.add(bebekGroup);
 
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, 0.62), seatMat);
+  const seat = new THREE.Mesh(getSharedBoxGeometry(0.46, 0.16, 0.62), seatMat);
   seat.position.set(0, 0.76, -0.2);
   chassisPivot.add(seat);
 
   const tailLightMat = sharedTailRedMat.clone();
-  const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.1, 0.06), tailLightMat);
+  const tailLight = new THREE.Mesh(getSharedBoxGeometry(0.32, 0.1, 0.06), tailLightMat);
   tailLight.position.set(0, 0.6, -0.68);
   chassisPivot.add(tailLight);
 
-  const exhaustMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.46), sharedDarkMetalMat);
+  const exhaustMesh = new THREE.Mesh(getSharedBoxGeometry(0.11, 0.12, 0.46), sharedDarkMetalMat);
   exhaustMesh.position.set(-0.34, 0.32, -0.42);
   exhaustMesh.rotation.x = 0.16;
   chassisPivot.add(exhaustMesh);
@@ -752,33 +755,65 @@ export function createScooterRig(
   handlebarPivot.position.set(0, 0.96, 0.4);
   chassisPivot.add(handlebarPivot);
 
-  handlebarPivot.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.18, 0.16), creamTrimMat));
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 0.08), sharedDarkMetalMat);
+  handlebarPivot.add(new THREE.Mesh(getSharedBoxGeometry(0.14, 0.18, 0.16), creamTrimMat));
+  const bar = new THREE.Mesh(getSharedBoxGeometry(0.76, 0.08, 0.08), sharedDarkMetalMat);
   bar.position.set(0, 0.06, -0.02);
   handlebarPivot.add(bar);
 
-  // Speedometer dial + twin rearview mirrors visible both externally and in First-Person POV.
+  // Sculpted handlebar grips + backlit LED speedometer console visible in First-Person POV.
+  const gripMat = new THREE.MeshLambertMaterial({ color: '#151922' });
+  for (const side of [-1, 1]) {
+    const grip = new THREE.Mesh(getSharedCylinderGeometry(0.048, 0.048, 0.16, 8), gripMat);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(side * 0.34, 0.06, -0.02);
+    handlebarPivot.add(grip);
+  }
+
+  const speedoGroup = new THREE.Group();
+  speedoGroup.position.set(0, 0.165, -0.055);
+  speedoGroup.rotation.x = 0.52;
+  handlebarPivot.add(speedoGroup);
+
   const speedoDash = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.08, 0.14),
-    new THREE.MeshLambertMaterial({ color: '#1b2434', emissive: '#3c7a62', emissiveIntensity: 0.45 })
+    getSharedBoxGeometry(0.32, 0.11, 0.08),
+    new THREE.MeshLambertMaterial({ color: '#141c2b' })
   );
-  speedoDash.position.set(0, 0.12, -0.04);
-  speedoDash.rotation.x = 0.35;
-  handlebarPivot.add(speedoDash);
+  speedoGroup.add(speedoDash);
+
+  const speedoScreen = new THREE.Mesh(
+    getSharedPlaneGeometry(0.27, 0.075),
+    new THREE.MeshBasicMaterial({ color: '#0b1420' })
+  );
+  speedoScreen.position.set(0, 0, -0.042);
+  speedoScreen.rotation.y = Math.PI;
+  speedoGroup.add(speedoScreen);
+
+  const speedoSegMats: THREE.MeshBasicMaterial[] = [];
+  for (let si = 0; si < 6; si++) {
+    const segColor = si < 3 ? '#34d399' : si < 5 ? '#f59e0b' : '#ef4444';
+    const sm = new THREE.MeshBasicMaterial({ color: segColor, transparent: true, opacity: 0.24 });
+    const segH = 0.024 + si * 0.0055;
+    const seg = new THREE.Mesh(getSharedPlaneGeometry(0.03, segH), sm);
+    // In scooter local coords looking +Z, +X is rider's left -> bars fill left-to-right.
+    seg.position.set(0.092 - si * 0.036, -0.022 + segH * 0.5, -0.045);
+    seg.rotation.y = Math.PI;
+    speedoGroup.add(seg);
+    speedoSegMats.push(sm);
+  }
 
   const mirrorGlassMat = new THREE.MeshLambertMaterial({ color: '#9ec4e0' });
   const mirrorPassengerMat = new THREE.MeshLambertMaterial({ color: '#3b4f6e' });
   const mirrorRefls: THREE.Mesh[] = [];
   for (const side of [-1, 1]) {
-    const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.18, 0.03), sharedDarkMetalMat);
+    const stalk = new THREE.Mesh(getSharedBoxGeometry(0.03, 0.18, 0.03), sharedDarkMetalMat);
     stalk.position.set(side * 0.28, 0.16, -0.02);
     stalk.rotation.z = -side * 0.22;
     handlebarPivot.add(stalk);
-    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.04), mirrorGlassMat);
+    const mirror = new THREE.Mesh(getSharedBoxGeometry(0.14, 0.09, 0.04), mirrorGlassMat);
     mirror.position.set(side * 0.32, 0.26, -0.02);
     handlebarPivot.add(mirror);
     // Subtle pillion silhouette reflected inside POV side mirrors (vanishes during ghost climax!).
-    const refl = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.015), mirrorPassengerMat);
+    const refl = new THREE.Mesh(getSharedBoxGeometry(0.055, 0.055, 0.015), mirrorPassengerMat);
     refl.position.set(side * 0.31, 0.265, -0.045);
     refl.visible = false;
     handlebarPivot.add(refl);
@@ -786,7 +821,7 @@ export function createScooterRig(
   }
 
   const headLampMat = sharedLampWarmMat.clone();
-  const headLamp = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.12), headLampMat);
+  const headLamp = new THREE.Mesh(getSharedBoxGeometry(0.2, 0.18, 0.12), headLampMat);
   headLamp.position.set(0, 0.06, 0.11);
   handlebarPivot.add(headLamp);
 
@@ -811,7 +846,7 @@ export function createScooterRig(
     opacity: 0.25,
     color: '#ffe0a8',
   });
-  const headlightBeam = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 5.4), beamMat);
+  const headlightBeam = new THREE.Mesh(getSharedPlaneGeometry(2.5, 5.4), beamMat);
   headlightBeam.rotation.x = -Math.PI / 2;
   headlightBeam.position.set(0, -0.89, 3.0);
   handlebarPivot.add(headlightBeam);
@@ -820,17 +855,17 @@ export function createScooterRig(
   boxPivot.position.set(0, 0.78, -0.62);
   chassisPivot.add(boxPivot);
 
-  boxPivot.add(new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.07, 0.5), sharedDarkMetalMat));
+  boxPivot.add(new THREE.Mesh(getSharedBoxGeometry(0.54, 0.07, 0.5), sharedDarkMetalMat));
 
   const boxMat = new THREE.MeshLambertMaterial({ map: texPack.boxRegulerMap });
-  const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.42, 0.44), boxMat);
+  const boxMesh = new THREE.Mesh(getSharedBoxGeometry(0.48, 0.42, 0.44), boxMat);
   boxMesh.position.y = 0.24;
   boxMesh.castShadow = true;
   boxMesh.visible = false;
   boxPivot.add(boxMesh);
 
   const rackGuard = new THREE.Mesh(
-    new THREE.BoxGeometry(0.56, 0.12, 0.52),
+    getSharedBoxGeometry(0.56, 0.12, 0.52),
     mats.getFabricMat('#e89b3c')
   );
   rackGuard.position.y = 0.09;
@@ -855,11 +890,11 @@ export function createScooterRig(
   // Gloved forearms mounted to handlebars for First-Person POV cockpit immersion.
   const fpvHandsGroup = new THREE.Group();
   for (const side of [-1, 1]) {
-    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.34), jacketMat);
+    const sleeve = new THREE.Mesh(getSharedBoxGeometry(0.11, 0.11, 0.34), jacketMat);
     sleeve.position.set(side * 0.33, 0.04, -0.2);
     sleeve.rotation.x = 0.15;
     fpvHandsGroup.add(sleeve);
-    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.11, 0.12), sharedDarkMetalMat);
+    const glove = new THREE.Mesh(getSharedBoxGeometry(0.12, 0.11, 0.12), sharedDarkMetalMat);
     glove.position.set(side * 0.34, 0.06, -0.02);
     fpvHandsGroup.add(glove);
   }
@@ -869,18 +904,18 @@ export function createScooterRig(
   const riderTorso = new THREE.Group();
   riderPivot.add(riderTorso);
 
-  const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.28), jacketMat);
+  const torsoMesh = new THREE.Mesh(getSharedBoxGeometry(0.42, 0.5, 0.28), jacketMat);
   torsoMesh.position.y = 0.28;
   torsoMesh.castShadow = true;
   riderTorso.add(torsoMesh);
 
-  const jacketStripe = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.09, 0.3), stripeMat);
+  const jacketStripe = new THREE.Mesh(getSharedBoxGeometry(0.44, 0.09, 0.3), stripeMat);
   jacketStripe.position.y = 0.24;
   riderTorso.add(jacketStripe);
 
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(0.16, 0.04, 0.05);
-  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.44, 0.16), pantsMat);
+  const leftLeg = new THREE.Mesh(getSharedBoxGeometry(0.14, 0.44, 0.16), pantsMat);
   leftLeg.position.set(0, -0.2, 0.08);
   leftLeg.rotation.x = -0.55;
   leftLegPivot.add(leftLeg);
@@ -888,13 +923,13 @@ export function createScooterRig(
 
   const rightLegPivot = new THREE.Group();
   rightLegPivot.position.set(-0.16, 0.04, 0.05);
-  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.44, 0.16), pantsMat);
+  const rightLeg = new THREE.Mesh(getSharedBoxGeometry(0.14, 0.44, 0.16), pantsMat);
   rightLeg.position.set(0, -0.2, 0.08);
   rightLeg.rotation.x = -0.55;
   rightLegPivot.add(rightLeg);
   riderPivot.add(rightLegPivot);
 
-  const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.42), jacketMat);
+  const leftArm = new THREE.Mesh(getSharedBoxGeometry(0.12, 0.12, 0.42), jacketMat);
   leftArm.position.set(0.24, 0.36, 0.26);
   leftArm.rotation.x = 0.25;
   riderTorso.add(leftArm);
@@ -909,19 +944,19 @@ export function createScooterRig(
   riderTorso.add(headPivot);
 
   const helmetShell = new THREE.Mesh(
-    new THREE.BoxGeometry(0.4, 0.22, 0.4),
+    getSharedBoxGeometry(0.4, 0.22, 0.4),
     mats.getFabricMat('#e89b3c')
   );
   helmetShell.position.set(0, 0.29, -0.01);
   headPivot.add(helmetShell);
 
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.06, 0.12), sharedDarkMetalMat);
+  const visor = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.06, 0.12), sharedDarkMetalMat);
   visor.position.set(0, 0.23, 0.21);
   headPivot.add(visor);
 
   // Sparepart visual upgrades: Helm Lv1 (smoked glass visor), Lv2 (full-face chin guard), Lv3 (touring spoiler).
   const helmGlassVisor = new THREE.Mesh(
-    new THREE.BoxGeometry(0.38, 0.12, 0.06),
+    getSharedBoxGeometry(0.38, 0.12, 0.06),
     new THREE.MeshLambertMaterial({ color: '#1b2c40', emissive: '#2b5073', emissiveIntensity: 0.25 })
   );
   helmGlassVisor.position.set(0, 0.16, 0.2);
@@ -929,7 +964,7 @@ export function createScooterRig(
   headPivot.add(helmGlassVisor);
 
   const helmChinGuard = new THREE.Mesh(
-    new THREE.BoxGeometry(0.39, 0.11, 0.16),
+    getSharedBoxGeometry(0.39, 0.11, 0.16),
     mats.getFabricMat('#253145')
   );
   helmChinGuard.position.set(0, 0.05, 0.14);
@@ -937,7 +972,7 @@ export function createScooterRig(
   headPivot.add(helmChinGuard);
 
   const helmSpoiler = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.08, 0.16),
+    getSharedBoxGeometry(0.28, 0.08, 0.16),
     new THREE.MeshLambertMaterial({ color: '#f5c147', emissive: '#e09a24', emissiveIntensity: 0.35 })
   );
   helmSpoiler.position.set(0, 0.35, -0.22);
@@ -951,7 +986,7 @@ export function createScooterRig(
     emissive: '#3888e0',
     emissiveIntensity: 0.0,
   });
-  const exhaustTip = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.28, 8), exhaustTipMat);
+  const exhaustTip = new THREE.Mesh(getSharedCylinderGeometry(0.065, 0.075, 0.28, 8), exhaustTipMat);
   exhaustTip.rotation.x = Math.PI / 2;
   exhaustTip.position.set(0, 0, -0.34);
   exhaustTip.visible = false;
@@ -960,7 +995,7 @@ export function createScooterRig(
   const shockSpringMat = new THREE.MeshLambertMaterial({ color: '#f2b830' });
   const shockCoilGroup = new THREE.Group();
   for (const sx of [-0.26, 0.26]) {
-    const spring = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.28, 6), shockSpringMat);
+    const spring = new THREE.Mesh(getSharedCylinderGeometry(0.05, 0.05, 0.28, 6), shockSpringMat);
     spring.position.set(sx, 0.42, -0.44);
     spring.rotation.x = 0.24;
     shockCoilGroup.add(spring);
@@ -970,12 +1005,12 @@ export function createScooterRig(
 
   // Female courier hair silhouette (ponytail + side bangs tucked below helmet).
   const femaleHairGroup = new THREE.Group();
-  const ponytail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.32, 0.14), hairMat);
+  const ponytail = new THREE.Mesh(getSharedBoxGeometry(0.16, 0.32, 0.14), hairMat);
   ponytail.position.set(0, 0.06, -0.22);
   ponytail.rotation.x = 0.28;
   femaleHairGroup.add(ponytail);
   for (const side of [-1, 1]) {
-    const sideLock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.1), hairMat);
+    const sideLock = new THREE.Mesh(getSharedBoxGeometry(0.06, 0.22, 0.1), hairMat);
     sideLock.position.set(side * 0.18, 0.1, 0.04);
     femaleHairGroup.add(sideLock);
   }
@@ -986,7 +1021,7 @@ export function createScooterRig(
   const modifGroup = new THREE.Group();
   const goldMat = mats.spireGoldMat;
   for (const side of [-1, 1]) {
-    const shock = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.34, 6), goldMat);
+    const shock = new THREE.Mesh(getSharedCylinderGeometry(0.038, 0.038, 0.34, 6), goldMat);
     shock.position.set(side * 0.26, 0.42, -0.44);
     shock.rotation.x = 0.22;
     modifGroup.add(shock);
@@ -995,10 +1030,10 @@ export function createScooterRig(
   chassisPivot.add(modifGroup);
 
   const stormGearGroup = new THREE.Group();
-  const chinGuard = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.1, 0.14), sharedDarkMetalMat);
+  const chinGuard = new THREE.Mesh(getSharedBoxGeometry(0.38, 0.1, 0.14), sharedDarkMetalMat);
   chinGuard.position.set(0, 0.08, 0.16);
   stormGearGroup.add(chinGuard);
-  const rainTrim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.32), mats.bengkelSignMat);
+  const rainTrim = new THREE.Mesh(getSharedBoxGeometry(0.46, 0.06, 0.32), mats.bengkelSignMat);
   rainTrim.position.set(0, 0.48, 0);
   riderTorso.add(rainTrim);
   rainTrim.visible = false;
@@ -1016,21 +1051,21 @@ export function createScooterRig(
   });
   const passSkinMat = new THREE.MeshLambertMaterial({ color: '#e5b892' });
   const passHelmetMat = new THREE.MeshLambertMaterial({ color: '#2b5f9c' });
-  const passTorso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.46, 0.24), passShirtMat);
+  const passTorso = new THREE.Mesh(getSharedBoxGeometry(0.38, 0.46, 0.24), passShirtMat);
   passTorso.position.y = 0.26;
   passengerPivot.add(passTorso);
-  const passHead = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.31, 0.31), passSkinMat);
+  const passHead = new THREE.Mesh(getSharedBoxGeometry(0.31, 0.31, 0.31), passSkinMat);
   passHead.position.y = 0.65;
   passengerPivot.add(passHead);
-  const passHelmet = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.18, 0.35), passHelmetMat);
+  const passHelmet = new THREE.Mesh(getSharedBoxGeometry(0.35, 0.18, 0.35), passHelmetMat);
   passHelmet.position.y = 0.77;
   passengerPivot.add(passHelmet);
   for (const side of [-1, 1]) {
-    const pLeg = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.38, 0.14), pantsMat);
+    const pLeg = new THREE.Mesh(getSharedBoxGeometry(0.13, 0.38, 0.14), pantsMat);
     pLeg.position.set(side * 0.21, -0.06, 0.04);
     pLeg.rotation.x = -0.35;
     passengerPivot.add(pLeg);
-    const pArm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.34), passShirtMat);
+    const pArm = new THREE.Mesh(getSharedBoxGeometry(0.1, 0.1, 0.34), passShirtMat);
     pArm.position.set(side * 0.21, 0.32, 0.22);
     passengerPivot.add(pArm);
   }
@@ -1166,6 +1201,9 @@ export function createScooterRig(
       isFpvActive = isFpv;
       riderPivot.visible = !isFpv;
       fpvHandsGroup.visible = isFpv && !isPushingActive;
+      // Hide front-facing headlamp flare in POV so the backlit handlebar speedometer stays glare-free.
+      headlightHalo.visible = !isFpv;
+      headLamp.visible = !isFpv;
       refreshMirrorRefls();
     },
     setPushState(isPushing: boolean, moveSpeed: number, elapsed: number, dt = 0.016) {
@@ -1207,6 +1245,15 @@ export function createScooterRig(
       const rate = Math.min(1, dt * 8.5);
       const absSpd = Math.abs(speed);
       const speedRatio = Math.min(1, absSpd / Math.max(1, maxSpeed));
+
+      // Drive backlit handlebar LED speedometer bars + bright brake light flare.
+      const litBars = Math.round(speedRatio * speedoSegMats.length);
+      for (let si = 0; si < speedoSegMats.length; si++) {
+        speedoSegMats[si].opacity = si < litBars ? 0.96 : 0.16;
+      }
+      if (braking && absSpd > 0.25) {
+        tailLightMat.emissiveIntensity = 2.35;
+      }
 
       // Natural foot-down asphalt balance when stopped at red lights or curbs!
       const wantsFootDown = absSpd < 0.52 ? 1 : 0;
@@ -1302,7 +1349,7 @@ export function createOnFootRig(
 
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(0.11, 0.42, 0);
-  const leftLegMesh = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.42, 0.16), pantsMat);
+  const leftLegMesh = new THREE.Mesh(getSharedBoxGeometry(0.15, 0.42, 0.16), pantsMat);
   leftLegMesh.position.y = -0.21;
   leftLegPivot.add(leftLegMesh);
   bodyPivot.add(leftLegPivot);
@@ -1316,18 +1363,18 @@ export function createOnFootRig(
   torsoPivot.position.set(0, 0.42, 0);
   bodyPivot.add(torsoPivot);
 
-  const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.48, 0.26), jacketMat);
+  const torsoMesh = new THREE.Mesh(getSharedBoxGeometry(0.4, 0.48, 0.26), jacketMat);
   torsoMesh.position.y = 0.24;
   torsoMesh.castShadow = true;
   torsoPivot.add(torsoMesh);
 
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.28), stripeMat);
+  const stripe = new THREE.Mesh(getSharedBoxGeometry(0.42, 0.08, 0.28), stripeMat);
   stripe.position.y = 0.22;
   torsoPivot.add(stripe);
 
   const leftArmPivot = new THREE.Group();
   leftArmPivot.position.set(0.25, 0.42, 0);
-  const armGeom = new THREE.BoxGeometry(0.11, 0.36, 0.12);
+  const armGeom = getSharedBoxGeometry(0.11, 0.36, 0.12);
   const leftArm = new THREE.Mesh(armGeom, jacketMat);
   leftArm.position.y = -0.15;
   leftArmPivot.add(leftArm);
@@ -1341,7 +1388,7 @@ export function createOnFootRig(
   torsoPivot.add(rightArmPivot);
 
   const heldBoxMat = new THREE.MeshLambertMaterial({ map: texPack.boxRegulerMap });
-  const heldBoxMesh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.3, 0.32), heldBoxMat);
+  const heldBoxMesh = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.3, 0.32), heldBoxMat);
   heldBoxMesh.position.set(0, 0.32, 0.34);
   heldBoxMesh.visible = false;
   torsoPivot.add(heldBoxMesh);
@@ -1351,21 +1398,21 @@ export function createOnFootRig(
   headPivot.position.set(0, 0.49, 0);
   torsoPivot.add(headPivot);
 
-  const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.2, 0.39), mats.getFabricMat('#e89b3c'));
+  const helmet = new THREE.Mesh(getSharedBoxGeometry(0.39, 0.2, 0.39), mats.getFabricMat('#e89b3c'));
   helmet.position.set(0, 0.28, -0.01);
   headPivot.add(helmet);
 
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.05, 0.12), sharedDarkMetalMat);
+  const visor = new THREE.Mesh(getSharedBoxGeometry(0.35, 0.05, 0.12), sharedDarkMetalMat);
   visor.position.set(0, 0.22, 0.2);
   headPivot.add(visor);
 
   const femaleHairGroup = new THREE.Group();
-  const ponytail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.32, 0.14), hairMat);
+  const ponytail = new THREE.Mesh(getSharedBoxGeometry(0.16, 0.32, 0.14), hairMat);
   ponytail.position.set(0, 0.06, -0.22);
   ponytail.rotation.x = 0.26;
   femaleHairGroup.add(ponytail);
   for (const side of [-1, 1]) {
-    const sideLock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.1), hairMat);
+    const sideLock = new THREE.Mesh(getSharedBoxGeometry(0.06, 0.22, 0.1), hairMat);
     sideLock.position.set(side * 0.18, 0.1, 0.04);
     femaleHairGroup.add(sideLock);
   }
@@ -1485,22 +1532,22 @@ export function createRivalScooterRig(
   // Detailed merged scooter + articulated seated rider torso, arms, legs, handlebars, lamps.
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
     // Scooter chassis, floorboard, front shield, seat, handlebar, lamps.
-    { geom: new THREE.BoxGeometry(0.54, 0.14, 1.08), matIdx: 5, pos: [0, 0.29, 0.02] },
-    { geom: new THREE.BoxGeometry(0.6, 0.34, 0.66), matIdx: 0, pos: [0, 0.5, -0.3] },
-    { geom: new THREE.BoxGeometry(0.63, 0.09, 0.56), matIdx: 1, pos: [0, 0.5, -0.3] },
-    { geom: new THREE.BoxGeometry(0.52, 0.58, 0.2), matIdx: 0, pos: [0, 0.62, 0.44], rot: [-0.18, 0, 0] },
-    { geom: new THREE.BoxGeometry(0.18, 0.48, 0.23), matIdx: 1, pos: [0, 0.62, 0.46], rot: [-0.18, 0, 0] },
-    { geom: new THREE.BoxGeometry(0.44, 0.14, 0.58), matIdx: 5, pos: [0, 0.74, -0.18] },
-    { geom: new THREE.BoxGeometry(0.72, 0.07, 0.07), matIdx: 5, pos: [0, 0.99, 0.37] },
-    { geom: new THREE.BoxGeometry(0.18, 0.16, 0.1), matIdx: 6, pos: [0, 0.99, 0.5] },
-    { geom: new THREE.BoxGeometry(0.28, 0.09, 0.06), matIdx: 7, pos: [0, 0.58, -0.65] },
+    { geom: getSharedBoxGeometry(0.54, 0.14, 1.08), matIdx: 5, pos: [0, 0.29, 0.02] },
+    { geom: getSharedBoxGeometry(0.6, 0.34, 0.66), matIdx: 0, pos: [0, 0.5, -0.3] },
+    { geom: getSharedBoxGeometry(0.63, 0.09, 0.56), matIdx: 1, pos: [0, 0.5, -0.3] },
+    { geom: getSharedBoxGeometry(0.52, 0.58, 0.2), matIdx: 0, pos: [0, 0.62, 0.44], rot: [-0.18, 0, 0] },
+    { geom: getSharedBoxGeometry(0.18, 0.48, 0.23), matIdx: 1, pos: [0, 0.62, 0.46], rot: [-0.18, 0, 0] },
+    { geom: getSharedBoxGeometry(0.44, 0.14, 0.58), matIdx: 5, pos: [0, 0.74, -0.18] },
+    { geom: getSharedBoxGeometry(0.72, 0.07, 0.07), matIdx: 5, pos: [0, 0.99, 0.37] },
+    { geom: getSharedBoxGeometry(0.18, 0.16, 0.1), matIdx: 6, pos: [0, 0.99, 0.5] },
+    { geom: getSharedBoxGeometry(0.28, 0.09, 0.06), matIdx: 7, pos: [0, 0.58, -0.65] },
     // Detailed human rider: jacket torso, company chest stripe, seated legs, arms gripping handlebars.
-    { geom: new THREE.BoxGeometry(0.4, 0.48, 0.26), matIdx: 2, pos: [0, 1.02, -0.14] },
-    { geom: new THREE.BoxGeometry(0.42, 0.09, 0.28), matIdx: 3, pos: [0, 0.99, -0.14] },
-    { geom: new THREE.BoxGeometry(0.14, 0.4, 0.15), matIdx: 4, pos: [0.17, 0.64, 0.04], rot: [-0.55, 0, 0] },
-    { geom: new THREE.BoxGeometry(0.14, 0.4, 0.15), matIdx: 4, pos: [-0.17, 0.64, 0.04], rot: [-0.55, 0, 0] },
-    { geom: new THREE.BoxGeometry(0.11, 0.11, 0.4), matIdx: 2, pos: [0.23, 1.1, 0.12], rot: [0.22, 0, 0] },
-    { geom: new THREE.BoxGeometry(0.11, 0.11, 0.4), matIdx: 2, pos: [-0.23, 1.1, 0.12], rot: [0.22, 0, 0] },
+    { geom: getSharedBoxGeometry(0.4, 0.48, 0.26), matIdx: 2, pos: [0, 1.02, -0.14] },
+    { geom: getSharedBoxGeometry(0.42, 0.09, 0.28), matIdx: 3, pos: [0, 0.99, -0.14] },
+    { geom: getSharedBoxGeometry(0.14, 0.4, 0.15), matIdx: 4, pos: [0.17, 0.64, 0.04], rot: [-0.55, 0, 0] },
+    { geom: getSharedBoxGeometry(0.14, 0.4, 0.15), matIdx: 4, pos: [-0.17, 0.64, 0.04], rot: [-0.55, 0, 0] },
+    { geom: getSharedBoxGeometry(0.11, 0.11, 0.4), matIdx: 2, pos: [0.23, 1.1, 0.12], rot: [0.22, 0, 0] },
+    { geom: getSharedBoxGeometry(0.11, 0.11, 0.4), matIdx: 2, pos: [-0.23, 1.1, 0.12], rot: [0.22, 0, 0] },
   ];
 
   const matArr: THREE.Material[] = [
@@ -1525,11 +1572,11 @@ export function createRivalScooterRig(
   if (isBegal) {
     headPivot = new THREE.Group();
     headPivot.position.set(0, 1.28, -0.12);
-    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.34, 0.35), helmetMat);
+    const skull = new THREE.Mesh(getSharedBoxGeometry(0.35, 0.34, 0.35), helmetMat);
     skull.position.y = 0.17;
     headPivot.add(skull);
     const redVisor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.37, 0.09, 0.14),
+      getSharedBoxGeometry(0.37, 0.09, 0.14),
       new THREE.MeshLambertMaterial({ color: '#ff3b30', emissive: '#ff2b20', emissiveIntensity: 1.4 })
     );
     redVisor.position.set(0, 0.2, 0.14);
@@ -1543,11 +1590,11 @@ export function createRivalScooterRig(
     headPivot = builtHead.headPivot;
     headPivot.position.set(0, 1.28, -0.12);
 
-    const helmetShell = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.2, 0.38), helmetMat);
+    const helmetShell = new THREE.Mesh(getSharedBoxGeometry(0.38, 0.2, 0.38), helmetMat);
     helmetShell.position.set(0, 0.27, -0.01);
     headPivot.add(helmetShell);
 
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.05, 0.11), sharedDarkMetalMat);
+    const visor = new THREE.Mesh(getSharedBoxGeometry(0.34, 0.05, 0.11), sharedDarkMetalMat);
     visor.position.set(0, 0.21, 0.19);
     headPivot.add(visor);
 
@@ -1566,7 +1613,7 @@ export function createRivalScooterRig(
   chassisPivot.add(rearWheelPivot);
 
   const boxMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.46, 0.4, 0.42),
+    getSharedBoxGeometry(0.46, 0.4, 0.42),
     isBegal ? sharedDarkMetalMat : new THREE.MeshLambertMaterial({ map: texPack.boxRegulerMap })
   );
   boxMesh.position.set(0, 0.96, -0.62);
@@ -1602,11 +1649,11 @@ export function createGhostRig(
 
   if (kind === 'pocong') {
     const geom = mergeTaggedBoxes([
-      { geom: new THREE.BoxGeometry(0.42, 1.05, 0.36), matIdx: 0, pos: [0, 0.65, 0] },
-      { geom: new THREE.BoxGeometry(0.36, 0.38, 0.34), matIdx: 0, pos: [0, 1.38, 0] },
-      { geom: new THREE.ConeGeometry(0.14, 0.32, 6), matIdx: 0, pos: [0, 1.72, 0] },
-      { geom: new THREE.BoxGeometry(0.07, 0.08, 0.04), matIdx: 1, pos: [0.08, 1.4, 0.17] },
-      { geom: new THREE.BoxGeometry(0.07, 0.08, 0.04), matIdx: 1, pos: [-0.08, 1.4, 0.17] },
+      { geom: getSharedBoxGeometry(0.42, 1.05, 0.36), matIdx: 0, pos: [0, 0.65, 0] },
+      { geom: getSharedBoxGeometry(0.36, 0.38, 0.34), matIdx: 0, pos: [0, 1.38, 0] },
+      { geom: getSharedConeGeometry(0.14, 0.32, 6), matIdx: 0, pos: [0, 1.72, 0] },
+      { geom: getSharedBoxGeometry(0.07, 0.08, 0.04), matIdx: 1, pos: [0.08, 1.4, 0.17] },
+      { geom: getSharedBoxGeometry(0.07, 0.08, 0.04), matIdx: 1, pos: [-0.08, 1.4, 0.17] },
     ]);
     bodyPivot.add(new THREE.Mesh(geom, [shroudMat, darkEyeMat]));
   } else {
@@ -1616,12 +1663,12 @@ export function createGhostRig(
       opacity: 0.9,
     });
     const geom = mergeTaggedBoxes([
-      { geom: new THREE.BoxGeometry(0.46, 1.18, 0.34), matIdx: 0, pos: [0, 0.82, 0] },
-      { geom: new THREE.BoxGeometry(0.32, 0.34, 0.3), matIdx: 0, pos: [0, 1.56, 0] },
-      { geom: new THREE.BoxGeometry(0.42, 0.92, 0.22), matIdx: 2, pos: [0, 1.32, -0.14] },
-      { geom: new THREE.BoxGeometry(0.38, 0.14, 0.36), matIdx: 2, pos: [0, 1.74, -0.02] },
-      { geom: new THREE.BoxGeometry(0.06, 0.06, 0.04), matIdx: 1, pos: [0.07, 1.56, 0.15] },
-      { geom: new THREE.BoxGeometry(0.06, 0.06, 0.04), matIdx: 1, pos: [-0.07, 1.56, 0.15] },
+      { geom: getSharedBoxGeometry(0.46, 1.18, 0.34), matIdx: 0, pos: [0, 0.82, 0] },
+      { geom: getSharedBoxGeometry(0.32, 0.34, 0.3), matIdx: 0, pos: [0, 1.56, 0] },
+      { geom: getSharedBoxGeometry(0.42, 0.92, 0.22), matIdx: 2, pos: [0, 1.32, -0.14] },
+      { geom: getSharedBoxGeometry(0.38, 0.14, 0.36), matIdx: 2, pos: [0, 1.74, -0.02] },
+      { geom: getSharedBoxGeometry(0.06, 0.06, 0.04), matIdx: 1, pos: [0.07, 1.56, 0.15] },
+      { geom: getSharedBoxGeometry(0.06, 0.06, 0.04), matIdx: 1, pos: [-0.07, 1.56, 0.15] },
     ]);
     bodyPivot.add(new THREE.Mesh(geom, [shroudMat, darkEyeMat, hairMat]));
   }
@@ -1663,6 +1710,9 @@ export function createHumanNpcRig(
     hasGuitar?: boolean;
     hasCoffeeCup?: boolean;
     hasBriefcase?: boolean;
+    hasBroom?: boolean;
+    hasNozzle?: boolean;
+    hasCrate?: boolean;
     hasLongHair?: boolean;
     seed?: number;
   }
@@ -1678,7 +1728,7 @@ export function createHumanNpcRig(
 
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(0.1, 0.4, 0);
-  const legMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.4, 0.15), pantsMat);
+  const legMesh = new THREE.Mesh(getSharedBoxGeometry(0.14, 0.4, 0.15), pantsMat);
   legMesh.position.y = -0.2;
   leftLegPivot.add(legMesh);
   bodyPivot.add(leftLegPivot);
@@ -1692,13 +1742,13 @@ export function createHumanNpcRig(
   torsoPivot.position.set(0, 0.4, 0);
   bodyPivot.add(torsoPivot);
 
-  const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.46, 0.24), shirtMat);
+  const torsoMesh = new THREE.Mesh(getSharedBoxGeometry(0.38, 0.46, 0.24), shirtMat);
   torsoMesh.position.y = 0.23;
   torsoPivot.add(torsoMesh);
 
   if (options.vestAccent) {
     const vestStripe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.4, 0.08, 0.26),
+      getSharedBoxGeometry(0.4, 0.08, 0.26),
       new THREE.MeshLambertMaterial({
         color: options.vestAccent,
         emissive: options.vestAccent,
@@ -1711,7 +1761,7 @@ export function createHumanNpcRig(
 
   const leftArmPivot = new THREE.Group();
   leftArmPivot.position.set(0.24, 0.4, 0);
-  const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.12), shirtMat);
+  const armMesh = new THREE.Mesh(getSharedBoxGeometry(0.11, 0.34, 0.12), shirtMat);
   armMesh.position.y = -0.14;
   leftArmPivot.add(armMesh);
   torsoPivot.add(leftArmPivot);
@@ -1725,7 +1775,7 @@ export function createHumanNpcRig(
     leftArmPivot.rotation.x = -0.85;
     rightArmPivot.rotation.x = -0.85;
     const phone = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.03, 0.2),
+      getSharedBoxGeometry(0.14, 0.03, 0.2),
       new THREE.MeshLambertMaterial({
         color: '#202632',
         emissive: '#78d2ff',
@@ -1740,7 +1790,7 @@ export function createHumanNpcRig(
   if (options.hasCamera) {
     leftArmPivot.rotation.x = -1.2;
     rightArmPivot.rotation.x = -1.2;
-    const camBody = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.14), sharedDarkMetalMat);
+    const camBody = new THREE.Mesh(getSharedBoxGeometry(0.24, 0.16, 0.14), sharedDarkMetalMat);
     camBody.position.set(0, 0.46, 0.26);
     torsoPivot.add(camBody);
 
@@ -1762,12 +1812,12 @@ export function createHumanNpcRig(
   if (options.hasUmbrella) {
     umbrellaPivot = new THREE.Group();
     umbrellaPivot.position.set(0.26, 0.44, 0.04);
-    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.72, 0.04), sharedDarkMetalMat);
+    const pole = new THREE.Mesh(getSharedBoxGeometry(0.04, 0.72, 0.04), sharedDarkMetalMat);
     pole.position.y = 0.36;
     umbrellaPivot.add(pole);
 
     const canopy = new THREE.Mesh(
-      new THREE.ConeGeometry(0.56, 0.22, 8),
+      getSharedConeGeometry(0.56, 0.22, 8),
       mats.getFabricMat(options.umbrellaColor || '#d46b4c')
     );
     canopy.position.y = 0.72;
@@ -1778,23 +1828,23 @@ export function createHumanNpcRig(
   }
 
   if (options.hasBasket) {
-    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.22), mats.woodPlankMat);
+    const basket = new THREE.Mesh(getSharedBoxGeometry(0.24, 0.22, 0.22), mats.woodPlankMat);
     basket.position.set(0.32, 0.08, 0.1);
     torsoPivot.add(basket);
   }
 
   if (options.hasBackpack) {
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.34, 0.16), mats.getFabricMat('#3a5c88'));
+    const pack = new THREE.Mesh(getSharedBoxGeometry(0.3, 0.34, 0.16), mats.getFabricMat('#3a5c88'));
     pack.position.set(0, 0.24, -0.18);
     torsoPivot.add(pack);
   }
 
   if (options.hasGuitar) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.3, 0.08), mats.woodPlankMat);
+    const body = new THREE.Mesh(getSharedBoxGeometry(0.22, 0.3, 0.08), mats.woodPlankMat);
     body.position.set(0.05, 0.2, 0.19);
     body.rotation.z = -0.5;
     torsoPivot.add(body);
-    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.34, 0.05), sharedDarkMetalMat);
+    const neck = new THREE.Mesh(getSharedBoxGeometry(0.06, 0.34, 0.05), sharedDarkMetalMat);
     neck.position.set(-0.14, 0.34, 0.19);
     neck.rotation.z = -0.5;
     torsoPivot.add(neck);
@@ -1802,15 +1852,52 @@ export function createHumanNpcRig(
 
   if (options.hasCoffeeCup) {
     rightArmPivot.rotation.x = -0.75;
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.11, 6), mats.getFabricMat('#f4ede0'));
+    const cup = new THREE.Mesh(getSharedCylinderGeometry(0.05, 0.04, 0.11, 6), mats.getFabricMat('#f4ede0'));
     cup.position.set(-0.22, 0.28, 0.24);
     torsoPivot.add(cup);
   }
 
   if (options.hasBriefcase) {
-    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.3), sharedDarkMetalMat);
+    const bag = new THREE.Mesh(getSharedBoxGeometry(0.08, 0.22, 0.3), sharedDarkMetalMat);
     bag.position.set(0.3, 0.05, 0.04);
     torsoPivot.add(bag);
+  }
+
+  if (options.hasBroom) {
+    // Traditional Indonesian street sweeper broom (sapu lidi) attached to right arm so sweeping animates naturally.
+    const stick = new THREE.Mesh(getSharedCylinderGeometry(0.025, 0.025, 0.96, 6), mats.woodPlankMat);
+    stick.position.set(0, -0.36, 0.16);
+    stick.rotation.x = 0.35;
+    rightArmPivot.add(stick);
+    const bristles = new THREE.Mesh(
+      getSharedConeGeometry(0.16, 0.32, 6),
+      mats.getFabricMat('#b89452')
+    );
+    bristles.position.set(0, -0.78, 0.32);
+    bristles.rotation.x = 0.35;
+    rightArmPivot.add(bristles);
+  }
+
+  if (options.hasNozzle) {
+    // SPBU red fuel nozzle held by Petugas SPBU.
+    const grip = new THREE.Mesh(getSharedBoxGeometry(0.07, 0.16, 0.07), sharedDarkMetalMat);
+    grip.position.set(0, -0.3, 0.06);
+    rightArmPivot.add(grip);
+    const spout = new THREE.Mesh(getSharedBoxGeometry(0.05, 0.06, 0.26), mats.getFabricMat('#d9382e'));
+    spout.position.set(0, -0.26, 0.18);
+    rightArmPivot.add(spout);
+  }
+
+  if (options.hasCrate) {
+    // Wooden market goods crate carried in front by Pasar porters (kuli panggul / pedagang pasar).
+    leftArmPivot.rotation.x = -0.95;
+    rightArmPivot.rotation.x = -0.95;
+    const crate = new THREE.Mesh(getSharedBoxGeometry(0.42, 0.26, 0.3), mats.woodPlankMat);
+    crate.position.set(0, 0.22, 0.27);
+    torsoPivot.add(crate);
+    const produce = new THREE.Mesh(getSharedBoxGeometry(0.34, 0.1, 0.22), mats.getFabricMat('#4b8c4f'));
+    produce.position.set(0, 0.36, 0.27);
+    torsoPivot.add(produce);
   }
 
   const faces = texPack.createHumanFaces(options.skin, options.hair, Boolean(options.hasGlasses));
@@ -1820,7 +1907,7 @@ export function createHumanNpcRig(
 
   if (options.hasLongHair) {
     const hMat = mats.getFabricMat(options.hair);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.1), hMat);
+    const tail = new THREE.Mesh(getSharedBoxGeometry(0.24, 0.28, 0.1), hMat);
     tail.position.set(0, 0.08, -0.18);
     headPivot.add(tail);
   }
@@ -1829,16 +1916,16 @@ export function createHumanNpcRig(
     const whiteMat = mats.getFabricMat('#f4f6fa');
     const blueBand = mats.getFabricMat('#1f58a8');
     const polGeom = mergeTaggedBoxes([
-      { geom: new THREE.BoxGeometry(0.39, 0.18, 0.39), matIdx: 0, pos: [0, 0.31, 0] },
-      { geom: new THREE.BoxGeometry(0.41, 0.05, 0.41), matIdx: 1, pos: [0, 0.24, 0] },
-      { geom: new THREE.BoxGeometry(0.35, 0.04, 0.13), matIdx: 1, pos: [0, 0.21, 0.21] },
+      { geom: getSharedBoxGeometry(0.39, 0.18, 0.39), matIdx: 0, pos: [0, 0.31, 0] },
+      { geom: getSharedBoxGeometry(0.41, 0.05, 0.41), matIdx: 1, pos: [0, 0.24, 0] },
+      { geom: getSharedBoxGeometry(0.35, 0.04, 0.13), matIdx: 1, pos: [0, 0.21, 0.21] },
     ]);
     headPivot.add(new THREE.Mesh(polGeom, [whiteMat, blueBand]));
   } else if (options.hatColor) {
     const hatMat = mats.getFabricMat(options.hatColor);
     const hatGeom = mergeTaggedBoxes([
-      { geom: new THREE.BoxGeometry(0.36, 0.12, 0.36), matIdx: 0, pos: [0, 0.35, 0] },
-      { geom: new THREE.BoxGeometry(0.36, 0.04, 0.18), matIdx: 0, pos: [0, 0.3, 0.2] },
+      { geom: getSharedBoxGeometry(0.36, 0.12, 0.36), matIdx: 0, pos: [0, 0.35, 0] },
+      { geom: getSharedBoxGeometry(0.36, 0.04, 0.18), matIdx: 0, pos: [0, 0.3, 0.2] },
     ]);
     headPivot.add(new THREE.Mesh(hatGeom, [hatMat]));
   }
@@ -1881,10 +1968,10 @@ export function createCilokCart(mats: SharedMaterialLibrary): {
   const metalMat = new THREE.MeshLambertMaterial({ color: '#c4ccd6' });
 
   const geom = mergeTaggedBoxes([
-    { geom: new THREE.BoxGeometry(0.76, 0.68, 1.05), matIdx: 0, pos: [0, 0.66, 0] },
-    { geom: new THREE.BoxGeometry(0.66, 0.44, 0.56), matIdx: 1, pos: [0, 1.22, 0.16] },
-    { geom: new THREE.BoxGeometry(0.92, 0.08, 1.18), matIdx: 2, pos: [0, 1.52, 0] },
-    { geom: new THREE.CylinderGeometry(0.18, 0.16, 0.32, 8), matIdx: 3, pos: [0, 1.12, -0.26] },
+    { geom: getSharedBoxGeometry(0.76, 0.68, 1.05), matIdx: 0, pos: [0, 0.66, 0] },
+    { geom: getSharedBoxGeometry(0.66, 0.44, 0.56), matIdx: 1, pos: [0, 1.22, 0.16] },
+    { geom: getSharedBoxGeometry(0.92, 0.08, 1.18), matIdx: 2, pos: [0, 1.52, 0] },
+    { geom: getSharedCylinderGeometry(0.18, 0.16, 0.32, 8), matIdx: 3, pos: [0, 1.12, -0.26] },
   ]);
   cartGroup.add(new THREE.Mesh(geom, [mats.woodPlankMat, glassMat, mats.tarpMats[3], metalMat]));
 
@@ -1917,14 +2004,14 @@ export function createVehicleRig(
   if (isAngkot) {
     // 1 single textured Angkot hull mesh (side windows, racing stripe, grille, headlights, plates).
     const angkotMats = mats.angkotBodyMats[paletteIdx % mats.angkotBodyMats.length];
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.54, 1.28, 3.06), angkotMats);
+    const hull = new THREE.Mesh(getSharedBoxGeometry(1.54, 1.28, 3.06), angkotMats);
     hull.position.y = 0.96;
     hull.castShadow = true;
     bodyPivot.add(hull);
 
     // Classic roof route board.
     const routeBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.92, 0.16, 0.14),
+      getSharedBoxGeometry(0.92, 0.16, 0.14),
       mats.bengkelSignMat
     );
     routeBoard.position.set(0, 1.68, 1.15);
@@ -1932,12 +2019,12 @@ export function createVehicleRig(
   } else {
     // Detailed sedan/SUV hull (door lines, grille, headlights, Indonesian plate) + glazed cabin.
     const carMats = mats.carBodyMats[paletteIdx % mats.carBodyMats.length];
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.62, 3.26), carMats);
+    const lower = new THREE.Mesh(getSharedBoxGeometry(1.62, 0.62, 3.26), carMats);
     lower.position.y = 0.6;
     lower.castShadow = true;
     bodyPivot.add(lower);
 
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.56, 1.68), [
+    const cabin = new THREE.Mesh(getSharedBoxGeometry(1.42, 0.56, 1.68), [
       mats.carCabinMat,
       mats.carCabinMat,
       carMats[2],
@@ -1955,18 +2042,25 @@ export function createVehicleRig(
     emissive: '#ff2b20',
     emissiveIntensity: 0.35,
   });
-  const brakeBar = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 0.06), brakeMat);
+  const brakeBar = new THREE.Mesh(getSharedBoxGeometry(1.36, 0.14, 0.06), brakeMat);
   brakeBar.position.set(0, 0.68, -halfLength - 0.01);
   bodyPivot.add(brakeBar);
 
-  const hazardMat = new THREE.MeshLambertMaterial({
+  const leftBlinkerMat = new THREE.MeshLambertMaterial({
     color: '#b87a1a',
     emissive: '#ffae24',
     emissiveIntensity: 0.08,
   });
+  const rightBlinkerMat = new THREE.MeshLambertMaterial({
+    color: '#b87a1a',
+    emissive: '#ffae24',
+    emissiveIntensity: 0.08,
+  });
+  // In +Z forward space, +X is the vehicle's left side and -X is the vehicle's right side.
   for (const sx of [-0.64, 0.64]) {
+    const bMat = sx > 0 ? leftBlinkerMat : rightBlinkerMat;
     for (const sz of [halfLength + 0.01, -halfLength - 0.01]) {
-      const blinker = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.06), hazardMat);
+      const blinker = new THREE.Mesh(getSharedBoxGeometry(0.18, 0.12, 0.06), bMat);
       blinker.position.set(sx, 0.56, sz);
       bodyPivot.add(blinker);
     }
@@ -2007,8 +2101,19 @@ export function createVehicleRig(
   }
 
   let brakingState = false;
-  let hazardOnState = false;
+  let leftLitState = false;
+  let rightLitState = false;
   let honkAge = 99;
+  const applyBlinkers = (leftOn: boolean, rightOn: boolean) => {
+    if (leftOn !== leftLitState) {
+      leftLitState = leftOn;
+      leftBlinkerMat.emissiveIntensity = leftOn ? 2.6 : 0.08;
+    }
+    if (rightOn !== rightLitState) {
+      rightLitState = rightOn;
+      rightBlinkerMat.emissiveIntensity = rightOn ? 2.6 : 0.08;
+    }
+  };
   return {
     root,
     bodyPivot,
@@ -2023,9 +2128,18 @@ export function createVehicleRig(
     },
     setHazardBlink(active: boolean, blinkOn: boolean) {
       const lit = active && blinkOn;
-      if (lit === hazardOnState) return;
-      hazardOnState = lit;
-      hazardMat.emissiveIntensity = lit ? 2.5 : 0.08;
+      applyBlinkers(lit, lit);
+    },
+    setTurnSignal(dir: 'none' | 'left' | 'right' | 'hazard', blinkOn: boolean) {
+      if (!blinkOn || dir === 'none') {
+        applyBlinkers(false, false);
+      } else if (dir === 'hazard') {
+        applyBlinkers(true, true);
+      } else if (dir === 'left') {
+        applyBlinkers(true, false);
+      } else {
+        applyBlinkers(false, true);
+      }
     },
     triggerHonkVisual() {
       honkAge = 0;
@@ -2071,15 +2185,15 @@ export function createJamBottleneckRig(
 
   const hazardProps: Parameters<typeof mergeTaggedBoxes>[0] = [
     // Rear cone
-    { geom: new THREE.BoxGeometry(0.42, 0.08, 0.42), matIdx: 0, pos: [0.1, 0.04, -2.55] },
-    { geom: new THREE.BoxGeometry(0.28, 0.36, 0.28), matIdx: 0, pos: [0.1, 0.26, -2.55] },
-    { geom: new THREE.BoxGeometry(0.3, 0.09, 0.3), matIdx: 1, pos: [0.1, 0.3, -2.55] },
+    { geom: getSharedBoxGeometry(0.42, 0.08, 0.42), matIdx: 0, pos: [0.1, 0.04, -2.55] },
+    { geom: getSharedBoxGeometry(0.28, 0.36, 0.28), matIdx: 0, pos: [0.1, 0.26, -2.55] },
+    { geom: getSharedBoxGeometry(0.3, 0.09, 0.3), matIdx: 1, pos: [0.1, 0.3, -2.55] },
     // Front cone
-    { geom: new THREE.BoxGeometry(0.42, 0.08, 0.42), matIdx: 0, pos: [-0.25, 0.04, 2.35] },
-    { geom: new THREE.BoxGeometry(0.28, 0.36, 0.28), matIdx: 0, pos: [-0.25, 0.26, 2.35] },
-    { geom: new THREE.BoxGeometry(0.3, 0.09, 0.3), matIdx: 1, pos: [-0.25, 0.3, 2.35] },
+    { geom: getSharedBoxGeometry(0.42, 0.08, 0.42), matIdx: 0, pos: [-0.25, 0.04, 2.35] },
+    { geom: getSharedBoxGeometry(0.28, 0.36, 0.28), matIdx: 0, pos: [-0.25, 0.26, 2.35] },
+    { geom: getSharedBoxGeometry(0.3, 0.09, 0.3), matIdx: 1, pos: [-0.25, 0.3, 2.35] },
     // Warning triangle stand
-    { geom: new THREE.BoxGeometry(0.55, 0.42, 0.07), matIdx: 2, pos: [-0.55, 0.24, -2.25] },
+    { geom: getSharedBoxGeometry(0.55, 0.42, 0.07), matIdx: 2, pos: [-0.55, 0.24, -2.25] },
   ];
   const propsMesh = new THREE.Mesh(mergeTaggedBoxes(hazardProps), [coneMat, stripeMat, triMat]);
   propsMesh.castShadow = true;
@@ -2274,24 +2388,24 @@ export function createTrafficLightRig(): TrafficLightRig {
     const g = new THREE.Group();
     g.position.set(px, 0, pz);
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.7, 0.26), stripeWhite);
+    const base = new THREE.Mesh(getSharedBoxGeometry(0.26, 0.7, 0.26), stripeWhite);
     base.position.y = 0.35;
     g.add(base);
 
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4.3, 0.2), poleMat);
+    const mast = new THREE.Mesh(getSharedBoxGeometry(0.2, 4.3, 0.2), poleMat);
     mast.position.y = 2.6;
     mast.castShadow = true;
     g.add(mast);
 
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 0.14), poleMat);
+    const arm = new THREE.Mesh(getSharedBoxGeometry(1.75, 0.14, 0.14), poleMat);
     arm.position.set(armDirX * 0.85, 4.45, 0);
     g.add(arm);
 
-    const nsBox = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.06, 0.34), housingMat);
+    const nsBox = new THREE.Mesh(getSharedBoxGeometry(0.42, 1.06, 0.34), housingMat);
     nsBox.position.set(armDirX * 1.45, 4.15, 0);
     g.add(nsBox);
 
-    const lensGeo = new THREE.BoxGeometry(0.24, 0.24, 0.38);
+    const lensGeo = getSharedBoxGeometry(0.24, 0.24, 0.38);
     const nsR = new THREE.Mesh(lensGeo, nsRedMat);
     nsR.position.set(armDirX * 1.45, 4.45, 0);
     const nsY = new THREE.Mesh(lensGeo, nsYelMat);
@@ -2300,11 +2414,11 @@ export function createTrafficLightRig(): TrafficLightRig {
     nsG.position.set(armDirX * 1.45, 3.85, 0);
     g.add(nsR, nsY, nsG);
 
-    const ewBox = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.06, 0.42), housingMat);
+    const ewBox = new THREE.Mesh(getSharedBoxGeometry(0.34, 1.06, 0.42), housingMat);
     ewBox.position.set(0, 3.85, armDirZ * 0.42);
     g.add(ewBox);
 
-    const lensGeoEW = new THREE.BoxGeometry(0.38, 0.24, 0.24);
+    const lensGeoEW = getSharedBoxGeometry(0.38, 0.24, 0.24);
     const ewR = new THREE.Mesh(lensGeoEW, ewRedMat);
     ewR.position.set(0, 4.15, armDirZ * 0.42);
     const ewY = new THREE.Mesh(lensGeoEW, ewYelMat);
@@ -2352,7 +2466,7 @@ export function createRoundaboutIslandRig(
   const dashCount = 20;
   for (let i = 0; i < dashCount; i++) {
     const ang = (i / dashCount) * Math.PI * 2;
-    const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.95), dashMat);
+    const dash = new THREE.Mesh(getSharedPlaneGeometry(0.18, 0.95), dashMat);
     dash.rotation.x = -Math.PI / 2;
     dash.rotation.z = -ang;
     dash.position.set(Math.cos(ang) * 6.05, 0.035, Math.sin(ang) * 6.05);
@@ -2365,7 +2479,7 @@ export function createRoundaboutIslandRig(
   for (let i = 0; i < curbSegments; i++) {
     const ang = (i / curbSegments) * Math.PI * 2;
     const blk = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.24, 0.88),
+      getSharedBoxGeometry(0.32, 0.24, 0.88),
       i % 2 === 0 ? curbRed : curbWhite
     );
     blk.position.set(Math.cos(ang) * 3.25, 0.12, Math.sin(ang) * 3.25);
@@ -2375,7 +2489,7 @@ export function createRoundaboutIslandRig(
   }
 
   const turfMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.12, 3.18, 0.2, 24),
+    getSharedCylinderGeometry(3.12, 3.18, 0.2, 24),
     mats.foliageLowerMat
   );
   turfMesh.position.y = 0.1;
@@ -2405,12 +2519,12 @@ export function createRoundaboutIslandRig(
   });
 
   const tuguParts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(2.4, 0.45, 2.4), matIdx: 0, pos: [0, 0.42, 0] },
-    { geom: new THREE.BoxGeometry(1.65, 0.55, 1.65), matIdx: 1, pos: [0, 0.92, 0] },
-    { geom: new THREE.BoxGeometry(0.95, 2.55, 0.95), matIdx: 1, pos: [0, 2.45, 0] },
-    { geom: new THREE.BoxGeometry(1.18, 0.22, 1.18), matIdx: 2, pos: [0, 3.78, 0] },
-    { geom: new THREE.BoxGeometry(0.54, 1.05, 0.54), matIdx: 2, pos: [0, 4.4, 0] },
-    { geom: new THREE.BoxGeometry(0.28, 0.55, 0.28), matIdx: 3, pos: [0, 5.18, 0] },
+    { geom: getSharedBoxGeometry(2.4, 0.45, 2.4), matIdx: 0, pos: [0, 0.42, 0] },
+    { geom: getSharedBoxGeometry(1.65, 0.55, 1.65), matIdx: 1, pos: [0, 0.92, 0] },
+    { geom: getSharedBoxGeometry(0.95, 2.55, 0.95), matIdx: 1, pos: [0, 2.45, 0] },
+    { geom: getSharedBoxGeometry(1.18, 0.22, 1.18), matIdx: 2, pos: [0, 3.78, 0] },
+    { geom: getSharedBoxGeometry(0.54, 1.05, 0.54), matIdx: 2, pos: [0, 4.4, 0] },
+    { geom: getSharedBoxGeometry(0.28, 0.55, 0.28), matIdx: 3, pos: [0, 5.18, 0] },
   ];
   const tuguMesh = new THREE.Mesh(mergeTaggedBoxes(tuguParts), [
     stoneMat,
@@ -2424,7 +2538,7 @@ export function createRoundaboutIslandRig(
 
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    const bush = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.58, 0.76), mats.foliageUpperMat);
+    const bush = new THREE.Mesh(getSharedBoxGeometry(0.76, 0.58, 0.76), mats.foliageUpperMat);
     bush.position.set(Math.cos(a) * 2.55, 0.46, Math.sin(a) * 2.55);
     bush.castShadow = true;
     root.add(bush);
@@ -2461,8 +2575,8 @@ export function createCatRig(
   torsoPivot.position.y = 0.22;
   root.add(torsoPivot);
 
-  torsoPivot.add(new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.42), furMat));
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.16, 0.14), bellyMat);
+  torsoPivot.add(new THREE.Mesh(getSharedBoxGeometry(0.26, 0.22, 0.42), furMat));
+  const chest = new THREE.Mesh(getSharedBoxGeometry(0.2, 0.16, 0.14), bellyMat);
   chest.position.set(0, -0.02, 0.16);
   torsoPivot.add(chest);
 
@@ -2471,7 +2585,7 @@ export function createCatRig(
   headPivot.position.set(0, 0.14, 0.22);
   torsoPivot.add(headPivot);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.22), [
+  const head = new THREE.Mesh(getSharedBoxGeometry(0.24, 0.22, 0.22), [
     furMat,
     furMat,
     furMat,
@@ -2483,14 +2597,14 @@ export function createCatRig(
   headPivot.add(head);
 
   for (const ex of [-0.08, 0.08]) {
-    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, 0.06), furMat);
+    const ear = new THREE.Mesh(getSharedBoxGeometry(0.07, 0.08, 0.06), furMat);
     ear.position.set(ex, 0.22, 0.01);
     headPivot.add(ear);
   }
 
   const tailPivot = new THREE.Group();
   tailPivot.position.set(0, 0.06, -0.2);
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.06), furMat);
+  const tail = new THREE.Mesh(getSharedBoxGeometry(0.06, 0.28, 0.06), furMat);
   tail.position.set(0, 0.12, -0.04);
   tail.rotation.x = -0.35;
   tailPivot.add(tail);
@@ -2517,8 +2631,8 @@ export function createAngsanaTree(
 
   // Detailed textured bark trunk with subtle root flare.
   const trunkGeom = mergeTaggedBoxes([
-    { geom: new THREE.BoxGeometry(0.42 * scale, 2.2 * scale, 0.42 * scale), matIdx: 0, pos: [0, 1.1 * scale, 0] },
-    { geom: new THREE.BoxGeometry(0.62 * scale, 0.36 * scale, 0.62 * scale), matIdx: 0, pos: [0, 0.18 * scale, 0] },
+    { geom: getSharedBoxGeometry(0.42 * scale, 2.2 * scale, 0.42 * scale), matIdx: 0, pos: [0, 1.1 * scale, 0] },
+    { geom: getSharedBoxGeometry(0.62 * scale, 0.36 * scale, 0.62 * scale), matIdx: 0, pos: [0, 0.18 * scale, 0] },
   ]);
   const trunk = new THREE.Mesh(trunkGeom, [mats.barkMat]);
   trunk.castShadow = true;
@@ -2530,9 +2644,9 @@ export function createAngsanaTree(
   root.add(canopyPivot);
 
   const canopyGeom = mergeTaggedBoxes([
-    { geom: new THREE.BoxGeometry(2.45 * scale, 0.95 * scale, 2.45 * scale), matIdx: 0, pos: [0, 0.45 * scale, 0] },
-    { geom: new THREE.BoxGeometry(1.9 * scale, 0.85 * scale, 1.9 * scale), matIdx: 1, pos: [0.16 * scale, 1.12 * scale, -0.1 * scale] },
-    { geom: new THREE.BoxGeometry(1.25 * scale, 0.55 * scale, 1.25 * scale), matIdx: 1, pos: [-0.2 * scale, 1.62 * scale, 0.15 * scale] },
+    { geom: getSharedBoxGeometry(2.45 * scale, 0.95 * scale, 2.45 * scale), matIdx: 0, pos: [0, 0.45 * scale, 0] },
+    { geom: getSharedBoxGeometry(1.9 * scale, 0.85 * scale, 1.9 * scale), matIdx: 1, pos: [0.16 * scale, 1.12 * scale, -0.1 * scale] },
+    { geom: getSharedBoxGeometry(1.25 * scale, 0.55 * scale, 1.25 * scale), matIdx: 1, pos: [-0.2 * scale, 1.62 * scale, 0.15 * scale] },
   ]);
   const canopyMesh = new THREE.Mesh(canopyGeom, [mats.foliageLowerMat, mats.foliageUpperMat]);
   canopyMesh.castShadow = true;
@@ -2546,10 +2660,10 @@ export function createStreetLamp(mats: SharedMaterialLibrary): THREE.Group {
 
   // Merged cast-iron lamp post + lantern bulb into 1 mesh using shared global materials.
   const lampGeom = mergeTaggedBoxes([
-    { geom: new THREE.BoxGeometry(0.32, 0.4, 0.32), matIdx: 0, pos: [0, 0.2, 0] },
-    { geom: new THREE.BoxGeometry(0.14, 3.1, 0.14), matIdx: 0, pos: [0, 1.85, 0] },
-    { geom: new THREE.BoxGeometry(0.12, 0.12, 0.72), matIdx: 0, pos: [0, 3.32, 0.32] },
-    { geom: new THREE.BoxGeometry(0.28, 0.32, 0.28), matIdx: 1, pos: [0, 3.16, 0.62] },
+    { geom: getSharedBoxGeometry(0.32, 0.4, 0.32), matIdx: 0, pos: [0, 0.2, 0] },
+    { geom: getSharedBoxGeometry(0.14, 3.1, 0.14), matIdx: 0, pos: [0, 1.85, 0] },
+    { geom: getSharedBoxGeometry(0.12, 0.12, 0.72), matIdx: 0, pos: [0, 3.32, 0.32] },
+    { geom: getSharedBoxGeometry(0.28, 0.32, 0.28), matIdx: 1, pos: [0, 3.16, 0.62] },
   ]);
   root.add(new THREE.Mesh(lampGeom, [mats.poleMat, mats.lampBulbMat]));
 
@@ -2558,7 +2672,7 @@ export function createStreetLamp(mats: SharedMaterialLibrary): THREE.Group {
   halo.position.set(0, 3.16, 0.62);
   root.add(halo);
 
-  const wetReflection = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 3.6), mats.lampReflectMat);
+  const wetReflection = new THREE.Mesh(getSharedPlaneGeometry(2.8, 3.6), mats.lampReflectMat);
   wetReflection.rotation.x = -Math.PI / 2;
   wetReflection.position.set(0, 0.032, 0.75);
   root.add(wetReflection);
@@ -2569,10 +2683,10 @@ export function createStreetLamp(mats: SharedMaterialLibrary): THREE.Group {
 export function createGapuraGang(mats: SharedMaterialLibrary, width: number): THREE.Mesh {
   const half = width * 0.5;
   const geom = mergeTaggedBoxes([
-    { geom: new THREE.BoxGeometry(0.44, 3.3, 0.44), matIdx: 0, pos: [-half, 1.65, 0] },
-    { geom: new THREE.BoxGeometry(0.44, 3.3, 0.44), matIdx: 0, pos: [half, 1.65, 0] },
-    { geom: new THREE.BoxGeometry(width + 0.5, 0.64, 0.48), matIdx: 1, pos: [0, 3.35, 0] },
-    { geom: new THREE.BoxGeometry(width * 0.58, 0.26, 0.52), matIdx: 2, pos: [0, 3.78, 0] },
+    { geom: getSharedBoxGeometry(0.44, 3.3, 0.44), matIdx: 0, pos: [-half, 1.65, 0] },
+    { geom: getSharedBoxGeometry(0.44, 3.3, 0.44), matIdx: 0, pos: [half, 1.65, 0] },
+    { geom: getSharedBoxGeometry(width + 0.5, 0.64, 0.48), matIdx: 1, pos: [0, 3.35, 0] },
+    { geom: getSharedBoxGeometry(width * 0.58, 0.26, 0.52), matIdx: 2, pos: [0, 3.78, 0] },
   ]);
   const mesh = new THREE.Mesh(geom, [mats.gapuraPillarMat, mats.gapuraArchMat, mats.bengkelSignMat]);
   mesh.castShadow = true;
@@ -2588,11 +2702,11 @@ export function createClothesline(
   const half = span * 0.5;
   // Two sturdy grounded bamboo/iron posts keep the line anchored on earth (never floating!).
   const postsGeom = mergeTaggedBoxes([
-    { geom: new THREE.BoxGeometry(0.11, 3.08, 0.11), matIdx: 0, pos: [-half, 1.54, 0] },
-    { geom: new THREE.BoxGeometry(0.11, 3.08, 0.11), matIdx: 0, pos: [half, 1.54, 0] },
-    { geom: new THREE.BoxGeometry(0.24, 0.18, 0.24), matIdx: 1, pos: [-half, 0.09, 0] },
-    { geom: new THREE.BoxGeometry(0.24, 0.18, 0.24), matIdx: 1, pos: [half, 0.09, 0] },
-    { geom: new THREE.BoxGeometry(span, 0.04, 0.04), matIdx: 1, pos: [0, 2.95, 0] },
+    { geom: getSharedBoxGeometry(0.11, 3.08, 0.11), matIdx: 0, pos: [-half, 1.54, 0] },
+    { geom: getSharedBoxGeometry(0.11, 3.08, 0.11), matIdx: 0, pos: [half, 1.54, 0] },
+    { geom: getSharedBoxGeometry(0.24, 0.18, 0.24), matIdx: 1, pos: [-half, 0.09, 0] },
+    { geom: getSharedBoxGeometry(0.24, 0.18, 0.24), matIdx: 1, pos: [half, 0.09, 0] },
+    { geom: getSharedBoxGeometry(span, 0.04, 0.04), matIdx: 1, pos: [0, 2.95, 0] },
   ]);
   root.add(new THREE.Mesh(postsGeom, [mats.barkMat, sharedDarkMetalMat]));
 
@@ -2605,7 +2719,7 @@ export function createClothesline(
   for (let i = 0; i < count; i++) {
     const t = -span * 0.34 + (i / (count - 1)) * span * 0.68;
     parts.push({
-      geom: new THREE.BoxGeometry(0.42, 0.54, 0.08),
+      geom: getSharedBoxGeometry(0.42, 0.54, 0.08),
       matIdx: (i + Math.floor(seed)) % mats.clothMats.length,
       pos: [t, -0.3, 0],
     });
@@ -2624,19 +2738,19 @@ export function createGedungSateLandmark(
   cutawayMaterials: THREE.Material[];
 } {
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(11.6, 0.6, 6.2), matIdx: 2, pos: [0, 0.3, 0] },
-    { geom: new THREE.BoxGeometry(10.8, 3.6, 5.2), matIdx: 0, pos: [0, 2.4, 0] },
-    { geom: new THREE.BoxGeometry(11.2, 0.9, 5.6), matIdx: 1, pos: [0, 4.65, 0] },
-    { geom: new THREE.BoxGeometry(3.4, 2.4, 3.4), matIdx: 0, pos: [0, 6.1, 0] },
-    { geom: new THREE.ConeGeometry(2.6, 1.7, 4), matIdx: 1, pos: [0, 8.15, 0], rot: [0, Math.PI / 4, 0] },
-    { geom: new THREE.BoxGeometry(0.16, 2.2, 0.16), matIdx: 4, pos: [0, 9.9, 0] },
+    { geom: getSharedBoxGeometry(11.6, 0.6, 6.2), matIdx: 2, pos: [0, 0.3, 0] },
+    { geom: getSharedBoxGeometry(10.8, 3.6, 5.2), matIdx: 0, pos: [0, 2.4, 0] },
+    { geom: getSharedBoxGeometry(11.2, 0.9, 5.6), matIdx: 1, pos: [0, 4.65, 0] },
+    { geom: getSharedBoxGeometry(3.4, 2.4, 3.4), matIdx: 0, pos: [0, 6.1, 0] },
+    { geom: getSharedConeGeometry(2.6, 1.7, 4), matIdx: 1, pos: [0, 8.15, 0], rot: [0, Math.PI / 4, 0] },
+    { geom: getSharedBoxGeometry(0.16, 2.2, 0.16), matIdx: 4, pos: [0, 9.9, 0] },
   ];
   for (let i = 0; i < 6; i++) {
-    parts.push({ geom: new THREE.BoxGeometry(0.32, 0.14, 0.32), matIdx: 4, pos: [0, 9.15 + i * 0.26, 0] });
+    parts.push({ geom: getSharedBoxGeometry(0.32, 0.14, 0.32), matIdx: 4, pos: [0, 9.15 + i * 0.26, 0] });
   }
   for (let ix = -4; ix <= 4; ix += 2) {
-    parts.push({ geom: new THREE.BoxGeometry(1.05, 1.35, 0.16), matIdx: 3, pos: [ix, 2.55, 2.62] });
-    parts.push({ geom: new THREE.BoxGeometry(1.05, 1.35, 0.16), matIdx: 3, pos: [ix, 2.55, -2.62] });
+    parts.push({ geom: getSharedBoxGeometry(1.05, 1.35, 0.16), matIdx: 3, pos: [ix, 2.55, 2.62] });
+    parts.push({ geom: getSharedBoxGeometry(1.05, 1.35, 0.16), matIdx: 3, pos: [ix, 2.55, -2.62] });
   }
 
   const opaqueMaterials: THREE.Material[] = [
@@ -2689,10 +2803,10 @@ export function createColonialRuko(
   const awningIdx = styleSeed % mats.awningMats.length;
 
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(width, height, depth), matIdx: 0, pos: [0, height * 0.5, 0] },
-    { geom: new THREE.BoxGeometry(width + 0.12, 0.34, depth + 0.12), matIdx: 1, pos: [0, height + 0.16, 0] },
+    { geom: getSharedBoxGeometry(width, height, depth), matIdx: 0, pos: [0, height * 0.5, 0] },
+    { geom: getSharedBoxGeometry(width + 0.12, 0.34, depth + 0.12), matIdx: 1, pos: [0, height + 0.16, 0] },
     {
-      geom: new THREE.BoxGeometry(width * 0.84, 0.16, 0.68),
+      geom: getSharedBoxGeometry(width * 0.84, 0.16, 0.68),
       matIdx: 2,
       pos: [0, 1.78, depth * 0.5 + 0.26],
       rot: [0.25, 0, 0],
@@ -2705,12 +2819,12 @@ export function createColonialRuko(
       -width * 0.34 +
       (windowCols === 1 ? width * 0.34 : (i / (windowCols - 1)) * width * 0.68);
     parts.push({
-      geom: new THREE.BoxGeometry(0.85, 0.92, 0.14),
+      geom: getSharedBoxGeometry(0.85, 0.92, 0.14),
       matIdx: 3,
       pos: [wx, Math.max(2.3, height - 1.15), depth * 0.5 + 0.04],
     });
     parts.push({
-      geom: new THREE.BoxGeometry(0.95, 1.05, 0.14),
+      geom: getSharedBoxGeometry(0.95, 1.05, 0.14),
       matIdx: 3,
       pos: [wx, 0.92, depth * 0.5 + 0.04],
     });
@@ -2757,13 +2871,13 @@ export function createWarungTenda(
 } {
   const tIdx = styleSeed % mats.tarpMats.length;
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(2.8, 0.95, 1.2), matIdx: 0, pos: [0, 0.48, -0.3] },
-    { geom: new THREE.BoxGeometry(3.4, 0.26, 2.4), matIdx: 1, pos: [0, 2.35, 0] },
-    { geom: new THREE.BoxGeometry(0.1, 2.3, 0.1), matIdx: 2, pos: [-1.55, 1.15, -1.05] },
-    { geom: new THREE.BoxGeometry(0.1, 2.3, 0.1), matIdx: 2, pos: [1.55, 1.15, -1.05] },
-    { geom: new THREE.BoxGeometry(0.1, 2.3, 0.1), matIdx: 2, pos: [-1.55, 1.15, 1.05] },
-    { geom: new THREE.BoxGeometry(0.1, 2.3, 0.1), matIdx: 2, pos: [1.55, 1.15, 1.05] },
-    { geom: new THREE.BoxGeometry(0.24, 0.24, 0.24), matIdx: 3, pos: [0, 2.1, 0.2] },
+    { geom: getSharedBoxGeometry(2.8, 0.95, 1.2), matIdx: 0, pos: [0, 0.48, -0.3] },
+    { geom: getSharedBoxGeometry(3.4, 0.26, 2.4), matIdx: 1, pos: [0, 2.35, 0] },
+    { geom: getSharedBoxGeometry(0.1, 2.3, 0.1), matIdx: 2, pos: [-1.55, 1.15, -1.05] },
+    { geom: getSharedBoxGeometry(0.1, 2.3, 0.1), matIdx: 2, pos: [1.55, 1.15, -1.05] },
+    { geom: getSharedBoxGeometry(0.1, 2.3, 0.1), matIdx: 2, pos: [-1.55, 1.15, 1.05] },
+    { geom: getSharedBoxGeometry(0.1, 2.3, 0.1), matIdx: 2, pos: [1.55, 1.15, 1.05] },
+    { geom: getSharedBoxGeometry(0.24, 0.24, 0.24), matIdx: 3, pos: [0, 2.1, 0.2] },
   ];
 
   const opaqueMaterials: THREE.Material[] = [
@@ -2793,9 +2907,9 @@ export function createBengkelStall(
   cutawayMaterials: THREE.Material[];
 } {
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(4.4, 2.9, 3.0), matIdx: 0, pos: [0, 1.45, -0.4] },
-    { geom: new THREE.BoxGeometry(5.0, 0.24, 4.4), matIdx: 1, pos: [0, 3.0, 0.35] },
-    { geom: new THREE.BoxGeometry(2.1, 1.5, 0.14), matIdx: 3, pos: [0, 1.35, 1.12] },
+    { geom: getSharedBoxGeometry(4.4, 2.9, 3.0), matIdx: 0, pos: [0, 1.45, -0.4] },
+    { geom: getSharedBoxGeometry(5.0, 0.24, 4.4), matIdx: 1, pos: [0, 3.0, 0.35] },
+    { geom: getSharedBoxGeometry(2.1, 1.5, 0.14), matIdx: 3, pos: [0, 1.35, 1.12] },
   ];
 
   const opaqueMaterials: THREE.Material[] = [
@@ -2840,17 +2954,17 @@ export function createWarkopHangout(
 } {
   // Cozy roadside Warkop & Ojol hangout with tarpaulin roof, counter, coffee pots, and long benches.
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(4.2, 0.98, 1.3), matIdx: 0, pos: [0, 0.49, -1.1] },
-    { geom: new THREE.BoxGeometry(5.0, 0.24, 3.8), matIdx: 1, pos: [0, 2.55, -0.2] },
-    { geom: new THREE.BoxGeometry(0.12, 2.5, 0.12), matIdx: 2, pos: [-2.35, 1.25, -1.9] },
-    { geom: new THREE.BoxGeometry(0.12, 2.5, 0.12), matIdx: 2, pos: [2.35, 1.25, -1.9] },
-    { geom: new THREE.BoxGeometry(0.12, 2.5, 0.12), matIdx: 2, pos: [-2.35, 1.25, 1.5] },
-    { geom: new THREE.BoxGeometry(0.12, 2.5, 0.12), matIdx: 2, pos: [2.35, 1.25, 1.5] },
+    { geom: getSharedBoxGeometry(4.2, 0.98, 1.3), matIdx: 0, pos: [0, 0.49, -1.1] },
+    { geom: getSharedBoxGeometry(5.0, 0.24, 3.8), matIdx: 1, pos: [0, 2.55, -0.2] },
+    { geom: getSharedBoxGeometry(0.12, 2.5, 0.12), matIdx: 2, pos: [-2.35, 1.25, -1.9] },
+    { geom: getSharedBoxGeometry(0.12, 2.5, 0.12), matIdx: 2, pos: [2.35, 1.25, -1.9] },
+    { geom: getSharedBoxGeometry(0.12, 2.5, 0.12), matIdx: 2, pos: [-2.35, 1.25, 1.5] },
+    { geom: getSharedBoxGeometry(0.12, 2.5, 0.12), matIdx: 2, pos: [2.35, 1.25, 1.5] },
     // Long wooden ojol benches (bangku panjang).
-    { geom: new THREE.BoxGeometry(3.4, 0.14, 0.46), matIdx: 0, pos: [0, 0.48, 0.72] },
-    { geom: new THREE.BoxGeometry(0.16, 0.46, 0.4), matIdx: 0, pos: [-1.4, 0.23, 0.72] },
-    { geom: new THREE.BoxGeometry(0.16, 0.46, 0.4), matIdx: 0, pos: [1.4, 0.23, 0.72] },
-    { geom: new THREE.BoxGeometry(0.28, 0.28, 0.28), matIdx: 4, pos: [0, 2.26, 0.15] },
+    { geom: getSharedBoxGeometry(3.4, 0.14, 0.46), matIdx: 0, pos: [0, 0.48, 0.72] },
+    { geom: getSharedBoxGeometry(0.16, 0.46, 0.4), matIdx: 0, pos: [-1.4, 0.23, 0.72] },
+    { geom: getSharedBoxGeometry(0.16, 0.46, 0.4), matIdx: 0, pos: [1.4, 0.23, 0.72] },
+    { geom: getSharedBoxGeometry(0.28, 0.28, 0.28), matIdx: 4, pos: [0, 2.26, 0.15] },
   ];
 
   const opaqueMaterials: THREE.Material[] = [
@@ -2918,23 +3032,23 @@ export function createFlyoverStructure(
 
   // Elevated deck slab + asphalt surface + safety guardrails.
   parts.push({
-    geom: new THREE.BoxGeometry(deckW, 0.42, widthZ),
+    geom: getSharedBoxGeometry(deckW, 0.42, widthZ),
     matIdx: 1,
     pos: [deckCenterX, spec.deckHeight - 0.22, deckZ],
   });
   parts.push({
-    geom: new THREE.BoxGeometry(deckW, 0.06, widthZ - 0.4),
+    geom: getSharedBoxGeometry(deckW, 0.06, widthZ - 0.4),
     matIdx: 0,
     pos: [deckCenterX, spec.deckHeight + 0.01, deckZ],
   });
   for (const side of [-1, 1]) {
     parts.push({
-      geom: new THREE.BoxGeometry(deckW, 0.52, 0.24),
+      geom: getSharedBoxGeometry(deckW, 0.52, 0.24),
       matIdx: 2,
       pos: [deckCenterX, spec.deckHeight + 0.26, deckZ + side * (widthZ * 0.5 - 0.14)],
     });
     parts.push({
-      geom: new THREE.BoxGeometry(deckW, 0.12, 0.28),
+      geom: getSharedBoxGeometry(deckW, 0.12, 0.28),
       matIdx: 3,
       pos: [deckCenterX, spec.deckHeight + 0.42, deckZ + side * (widthZ * 0.5 - 0.14)],
     });
@@ -2947,13 +3061,13 @@ export function createFlyoverStructure(
   const westMidX = (spec.rampWestMinX + spec.deckMinX) * 0.5;
 
   parts.push({
-    geom: new THREE.BoxGeometry(westHyp, 0.36, widthZ),
+    geom: getSharedBoxGeometry(westHyp, 0.36, widthZ),
     matIdx: 1,
     pos: [westMidX, spec.deckHeight * 0.5 - 0.18, deckZ],
     rot: [0, 0, westSlope],
   });
   parts.push({
-    geom: new THREE.BoxGeometry(westHyp, 0.06, widthZ - 0.4),
+    geom: getSharedBoxGeometry(westHyp, 0.06, widthZ - 0.4),
     matIdx: 0,
     pos: [westMidX, spec.deckHeight * 0.5 + 0.02, deckZ],
     rot: [0, 0, westSlope],
@@ -2965,13 +3079,13 @@ export function createFlyoverStructure(
   const eastMidX = (spec.deckMaxX + spec.rampEastMaxX) * 0.5;
 
   parts.push({
-    geom: new THREE.BoxGeometry(eastHyp, 0.36, widthZ),
+    geom: getSharedBoxGeometry(eastHyp, 0.36, widthZ),
     matIdx: 1,
     pos: [eastMidX, spec.deckHeight * 0.5 - 0.18, deckZ],
     rot: [0, 0, eastSlope],
   });
   parts.push({
-    geom: new THREE.BoxGeometry(eastHyp, 0.06, widthZ - 0.4),
+    geom: getSharedBoxGeometry(eastHyp, 0.06, widthZ - 0.4),
     matIdx: 0,
     pos: [eastMidX, spec.deckHeight * 0.5 + 0.02, deckZ],
     rot: [0, 0, eastSlope],
@@ -2983,7 +3097,7 @@ export function createFlyoverStructure(
     for (const side of [-1, 1]) {
       const pz = deckZ + side * (widthZ * 0.5 - 0.5);
       parts.push({
-        geom: new THREE.BoxGeometry(0.95, spec.deckHeight - 0.2, 0.95),
+        geom: getSharedBoxGeometry(0.95, spec.deckHeight - 0.2, 0.95),
         matIdx: 1,
         pos: [px, (spec.deckHeight - 0.2) * 0.5, pz],
       });
@@ -3014,19 +3128,19 @@ export function createKontrakanHouse(
   cutawayMaterials: THREE.Material[];
 } {
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(4.6, 3.0, 3.4), matIdx: 0, pos: [0, 1.5, -0.4] },
-    { geom: new THREE.BoxGeometry(5.0, 0.45, 3.8), matIdx: 1, pos: [0, 3.2, -0.4] },
+    { geom: getSharedBoxGeometry(4.6, 3.0, 3.4), matIdx: 0, pos: [0, 1.5, -0.4] },
+    { geom: getSharedBoxGeometry(5.0, 0.45, 3.8), matIdx: 1, pos: [0, 3.2, -0.4] },
     // Front terrace awning & posts.
-    { geom: new THREE.BoxGeometry(4.4, 0.16, 1.6), matIdx: 2, pos: [0, 2.38, 2.0], rot: [0.16, 0, 0] },
-    { geom: new THREE.BoxGeometry(0.12, 2.3, 0.12), matIdx: 3, pos: [-2.0, 1.15, 2.65] },
-    { geom: new THREE.BoxGeometry(0.12, 2.3, 0.12), matIdx: 3, pos: [2.0, 1.15, 2.65] },
+    { geom: getSharedBoxGeometry(4.4, 0.16, 1.6), matIdx: 2, pos: [0, 2.38, 2.0], rot: [0.16, 0, 0] },
+    { geom: getSharedBoxGeometry(0.12, 2.3, 0.12), matIdx: 3, pos: [-2.0, 1.15, 2.65] },
+    { geom: getSharedBoxGeometry(0.12, 2.3, 0.12), matIdx: 3, pos: [2.0, 1.15, 2.65] },
     // Wooden door, glowing window, & porch lamp.
-    { geom: new THREE.BoxGeometry(0.95, 1.85, 0.12), matIdx: 4, pos: [-0.9, 0.92, 1.32] },
-    { geom: new THREE.BoxGeometry(1.15, 0.95, 0.12), matIdx: 5, pos: [1.05, 1.48, 1.32] },
-    { geom: new THREE.BoxGeometry(0.24, 0.24, 0.24), matIdx: 6, pos: [0, 2.18, 1.55] },
+    { geom: getSharedBoxGeometry(0.95, 1.85, 0.12), matIdx: 4, pos: [-0.9, 0.92, 1.32] },
+    { geom: getSharedBoxGeometry(1.15, 0.95, 0.12), matIdx: 5, pos: [1.05, 1.48, 1.32] },
+    { geom: getSharedBoxGeometry(0.24, 0.24, 0.24), matIdx: 6, pos: [0, 2.18, 1.55] },
     // Two cozy plastic terrace stools.
-    { geom: new THREE.BoxGeometry(0.42, 0.42, 0.42), matIdx: 2, pos: [1.1, 0.21, 2.05] },
-    { geom: new THREE.BoxGeometry(0.42, 0.42, 0.42), matIdx: 2, pos: [1.75, 0.21, 2.05] },
+    { geom: getSharedBoxGeometry(0.42, 0.42, 0.42), matIdx: 2, pos: [1.1, 0.21, 2.05] },
+    { geom: getSharedBoxGeometry(0.42, 0.42, 0.42), matIdx: 2, pos: [1.75, 0.21, 2.05] },
   ];
 
   const opaqueMaterials: THREE.Material[] = [
@@ -3081,23 +3195,26 @@ export function createSpbuStation(
   const blueMat = mats.getFabricMat('#1f589c');
 
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    // Elevated red-white canopy roof (clearance 3.5u so vehicles glide cleanly underneath).
-    { geom: new THREE.BoxGeometry(7.8, 0.56, 6.2), matIdx: 0, pos: [0, 3.9, 0] },
-    { geom: new THREE.BoxGeometry(8.0, 0.16, 6.4), matIdx: 1, pos: [0, 3.55, 0] },
-    // 4 corner canopy pillars clear of drive-through bays.
-    { geom: new THREE.BoxGeometry(0.42, 3.55, 0.42), matIdx: 1, pos: [-3.4, 1.77, -2.6] },
-    { geom: new THREE.BoxGeometry(0.42, 3.55, 0.42), matIdx: 1, pos: [3.4, 1.77, -2.6] },
-    { geom: new THREE.BoxGeometry(0.42, 3.55, 0.42), matIdx: 1, pos: [-3.4, 1.77, 2.6] },
-    { geom: new THREE.BoxGeometry(0.42, 3.55, 0.42), matIdx: 1, pos: [3.4, 1.77, 2.6] },
-    // Central pump island + 2 glowing fuel dispensers.
-    { geom: new THREE.BoxGeometry(4.4, 0.24, 1.05), matIdx: 1, pos: [0, 0.12, 0] },
-    { geom: new THREE.BoxGeometry(0.75, 1.55, 0.56), matIdx: 0, pos: [-1.25, 0.98, 0] },
-    { geom: new THREE.BoxGeometry(0.75, 1.55, 0.56), matIdx: 2, pos: [1.25, 0.98, 0] },
-    { geom: new THREE.BoxGeometry(0.54, 0.34, 0.6), matIdx: 3, pos: [-1.25, 1.32, 0] },
-    { geom: new THREE.BoxGeometry(0.54, 0.34, 0.6), matIdx: 3, pos: [1.25, 1.32, 0] },
-    // Glowing canopy downlights.
-    { geom: new THREE.BoxGeometry(1.1, 0.1, 0.5), matIdx: 3, pos: [-1.8, 3.45, 0] },
-    { geom: new THREE.BoxGeometry(1.1, 0.1, 0.5), matIdx: 3, pos: [1.8, 3.45, 0] },
+    // Elevated red-white canopy roof (widened for full dual car + motorbike drive-through lanes).
+    { geom: getSharedBoxGeometry(8.6, 0.56, 7.8), matIdx: 0, pos: [0, 3.9, 0] },
+    { geom: getSharedBoxGeometry(8.8, 0.16, 8.0), matIdx: 1, pos: [0, 3.55, 0] },
+    // 4 corner canopy pillars clear of North car bay (-1.98) and South motorbike bay (+2.02).
+    { geom: getSharedBoxGeometry(0.42, 3.55, 0.42), matIdx: 1, pos: [-3.75, 1.77, -3.35] },
+    { geom: getSharedBoxGeometry(0.42, 3.55, 0.42), matIdx: 1, pos: [3.75, 1.77, -3.35] },
+    { geom: getSharedBoxGeometry(0.42, 3.55, 0.42), matIdx: 1, pos: [-3.75, 1.77, 3.35] },
+    { geom: getSharedBoxGeometry(0.42, 3.55, 0.42), matIdx: 1, pos: [3.75, 1.77, 3.35] },
+    // Central pump island + 2 glowing fuel dispensers + safety APAR extinguisher box.
+    { geom: getSharedBoxGeometry(4.8, 0.24, 1.05), matIdx: 1, pos: [0, 0.12, 0] },
+    { geom: getSharedBoxGeometry(0.75, 1.55, 0.56), matIdx: 0, pos: [-1.35, 0.98, 0] },
+    { geom: getSharedBoxGeometry(0.75, 1.55, 0.56), matIdx: 2, pos: [1.35, 0.98, 0] },
+    { geom: getSharedBoxGeometry(0.54, 0.34, 0.6), matIdx: 3, pos: [-1.35, 1.32, 0] },
+    { geom: getSharedBoxGeometry(0.54, 0.34, 0.6), matIdx: 3, pos: [1.35, 1.32, 0] },
+    { geom: getSharedBoxGeometry(0.32, 0.72, 0.32), matIdx: 0, pos: [0, 0.6, 0] },
+    // Glowing canopy downlights over both drive-through lanes.
+    { geom: getSharedBoxGeometry(1.1, 0.1, 0.5), matIdx: 3, pos: [-1.9, 3.45, -1.6] },
+    { geom: getSharedBoxGeometry(1.1, 0.1, 0.5), matIdx: 3, pos: [1.9, 3.45, -1.6] },
+    { geom: getSharedBoxGeometry(1.1, 0.1, 0.5), matIdx: 3, pos: [-1.9, 3.45, 1.6] },
+    { geom: getSharedBoxGeometry(1.1, 0.1, 0.5), matIdx: 3, pos: [1.9, 3.45, 1.6] },
   ];
 
   const opaqueMaterials: THREE.Material[] = [redMat, whiteMat, blueMat, sharedLampWarmMat];
@@ -3110,21 +3227,21 @@ export function createSpbuStation(
       mesh,
       texPack,
       { text: 'SPBU SINARJAYA', bg: '#b82520', fg: '#ffffff', accent: '#1f589c' },
-      5.4,
+      5.8,
       0.74,
       0,
       3.92,
-      3.15
+      3.95
     );
     attachSignboard(
       mesh,
       texPack,
       { text: 'SPBU SINARJAYA', bg: '#b82520', fg: '#ffffff', accent: '#1f589c' },
-      5.4,
+      5.8,
       0.74,
       0,
       3.92,
-      -3.15,
+      -3.95,
       Math.PI
     );
   }
@@ -3139,13 +3256,13 @@ export function createEceranStall(
   const redMat = mats.getFabricMat('#c4352e');
   const bottleMat = mats.getFabricMat('#e8b243');
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(1.4, 1.25, 0.8), matIdx: 0, pos: [0, 0.62, 0] },
-    { geom: new THREE.BoxGeometry(1.6, 0.14, 1.1), matIdx: 1, pos: [0, 1.85, 0] },
-    { geom: new THREE.BoxGeometry(0.08, 1.8, 0.08), matIdx: 2, pos: [-0.68, 0.9, -0.35] },
-    { geom: new THREE.BoxGeometry(0.08, 1.8, 0.08), matIdx: 2, pos: [0.68, 0.9, -0.35] },
-    { geom: new THREE.BoxGeometry(0.18, 0.36, 0.18), matIdx: 3, pos: [-0.36, 1.42, 0.12] },
-    { geom: new THREE.BoxGeometry(0.18, 0.36, 0.18), matIdx: 3, pos: [0, 1.42, 0.12] },
-    { geom: new THREE.BoxGeometry(0.18, 0.36, 0.18), matIdx: 3, pos: [0.36, 1.42, 0.12] },
+    { geom: getSharedBoxGeometry(1.4, 1.25, 0.8), matIdx: 0, pos: [0, 0.62, 0] },
+    { geom: getSharedBoxGeometry(1.6, 0.14, 1.1), matIdx: 1, pos: [0, 1.85, 0] },
+    { geom: getSharedBoxGeometry(0.08, 1.8, 0.08), matIdx: 2, pos: [-0.68, 0.9, -0.35] },
+    { geom: getSharedBoxGeometry(0.08, 1.8, 0.08), matIdx: 2, pos: [0.68, 0.9, -0.35] },
+    { geom: getSharedBoxGeometry(0.18, 0.36, 0.18), matIdx: 3, pos: [-0.36, 1.42, 0.12] },
+    { geom: getSharedBoxGeometry(0.18, 0.36, 0.18), matIdx: 3, pos: [0, 1.42, 0.12] },
+    { geom: getSharedBoxGeometry(0.18, 0.36, 0.18), matIdx: 3, pos: [0.36, 1.42, 0.12] },
   ];
   const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
     mats.woodPlankMat,
@@ -3179,11 +3296,11 @@ export function createWarungMakan(
   cutawayMaterials: THREE.Material[];
 } {
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(4.8, 2.8, 3.2), matIdx: 0, pos: [0, 1.4, -0.4] },
-    { geom: new THREE.BoxGeometry(5.2, 0.42, 3.6), matIdx: 1, pos: [0, 3.0, -0.4] },
-    { geom: new THREE.BoxGeometry(4.9, 0.18, 2.0), matIdx: 2, pos: [0, 2.38, 1.9], rot: [0.14, 0, 0] },
-    { geom: new THREE.BoxGeometry(2.4, 1.15, 0.72), matIdx: 3, pos: [-0.6, 0.58, 1.55] },
-    { geom: new THREE.BoxGeometry(0.26, 0.26, 0.26), matIdx: 5, pos: [0, 2.15, 1.85] },
+    { geom: getSharedBoxGeometry(4.8, 2.8, 3.2), matIdx: 0, pos: [0, 1.4, -0.4] },
+    { geom: getSharedBoxGeometry(5.2, 0.42, 3.6), matIdx: 1, pos: [0, 3.0, -0.4] },
+    { geom: getSharedBoxGeometry(4.9, 0.18, 2.0), matIdx: 2, pos: [0, 2.38, 1.9], rot: [0.14, 0, 0] },
+    { geom: getSharedBoxGeometry(2.4, 1.15, 0.72), matIdx: 3, pos: [-0.6, 0.58, 1.55] },
+    { geom: getSharedBoxGeometry(0.26, 0.26, 0.26), matIdx: 5, pos: [0, 2.15, 1.85] },
   ];
   const opaqueMaterials: THREE.Material[] = [
     mats.rukoWallMats[1],
@@ -3231,19 +3348,26 @@ export function createSchoolBuilding(
   const greenTrim = mats.getFabricMat('#267052');
   const greenCut = makeCutaway(greenTrim);
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(9.2, 3.6, 4.2), matIdx: 0, pos: [0, 1.8, -0.5] },
-    { geom: new THREE.BoxGeometry(9.6, 0.65, 4.6), matIdx: 1, pos: [0, 3.92, -0.5] },
-    { geom: new THREE.BoxGeometry(9.3, 0.42, 4.3), matIdx: 2, pos: [0, 0.21, -0.5] },
+    { geom: getSharedBoxGeometry(9.2, 3.6, 4.2), matIdx: 0, pos: [0, 1.8, -0.5] },
+    { geom: getSharedBoxGeometry(9.6, 0.65, 4.6), matIdx: 1, pos: [0, 3.92, -0.5] },
+    { geom: getSharedBoxGeometry(9.3, 0.42, 4.3), matIdx: 2, pos: [0, 0.21, -0.5] },
     // Front entrance portico.
-    { geom: new THREE.BoxGeometry(3.2, 0.32, 1.8), matIdx: 2, pos: [0, 2.65, 2.4] },
-    { geom: new THREE.BoxGeometry(0.24, 2.6, 0.24), matIdx: 0, pos: [-1.4, 1.3, 3.1] },
-    { geom: new THREE.BoxGeometry(0.24, 2.6, 0.24), matIdx: 0, pos: [1.4, 1.3, 3.1] },
-    // Flagpole in courtyard.
-    { geom: new THREE.CylinderGeometry(0.05, 0.06, 5.2, 6), matIdx: 5, pos: [3.6, 2.6, 2.8] },
+    { geom: getSharedBoxGeometry(3.2, 0.32, 1.8), matIdx: 2, pos: [0, 2.65, 2.4] },
+    { geom: getSharedBoxGeometry(0.24, 2.6, 0.24), matIdx: 0, pos: [-1.4, 1.3, 3.1] },
+    { geom: getSharedBoxGeometry(0.24, 2.6, 0.24), matIdx: 0, pos: [1.4, 1.3, 3.1] },
+    // Flagpole + fluttering school flag in courtyard.
+    { geom: getSharedBoxGeometry(0.08, 5.2, 0.08), matIdx: 5, pos: [3.6, 2.6, 2.8] },
+    { geom: getSharedBoxGeometry(1.05, 0.34, 0.06), matIdx: 6, pos: [4.12, 4.95, 2.8] },
+    { geom: getSharedBoxGeometry(1.05, 0.34, 0.06), matIdx: 0, pos: [4.12, 4.61, 2.8] },
+    // Courtyard mini basketball hoop on west wing.
+    { geom: getSharedBoxGeometry(0.12, 3.1, 0.12), matIdx: 5, pos: [-3.9, 1.55, 2.9] },
+    { geom: getSharedBoxGeometry(1.15, 0.72, 0.08), matIdx: 0, pos: [-3.9, 3.05, 3.02] },
+    { geom: getSharedBoxGeometry(0.45, 0.08, 0.42), matIdx: 6, pos: [-3.9, 2.84, 3.24] },
   ];
   for (const wx of [-3.4, -1.8, 1.8, 3.4]) {
-    parts.push({ geom: new THREE.BoxGeometry(1.1, 1.15, 0.14), matIdx: 3, pos: [wx, 1.95, 1.62] });
+    parts.push({ geom: getSharedBoxGeometry(1.1, 1.15, 0.14), matIdx: 3, pos: [wx, 1.95, 1.62] });
   }
+  const flagRedMat = mats.getFabricMat('#c9342c');
   const opaqueMaterials: THREE.Material[] = [
     mats.rukoWallMats[0],
     mats.roofMat,
@@ -3251,6 +3375,7 @@ export function createSchoolBuilding(
     mats.windowMat,
     mats.bengkelSignMat,
     sharedDarkMetalMat,
+    flagRedMat,
   ];
   const cutawayMaterials: THREE.Material[] = [
     mats.rukoWallCutawayMats[0],
@@ -3259,6 +3384,7 @@ export function createSchoolBuilding(
     mats.windowCutawayMat,
     mats.bengkelSignMat,
     sharedDarkMetalMat,
+    flagRedMat,
   ];
   const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), opaqueMaterials);
   mesh.castShadow = true;
@@ -3282,13 +3408,13 @@ export function createSchoolBuilding(
 export function createPklStall(mats: SharedMaterialLibrary, variant: number): THREE.Mesh {
   const tarpIdx = variant % mats.tarpMats.length;
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(2.1, 0.92, 0.95), matIdx: 0, pos: [0, 0.46, 0] },
-    { geom: new THREE.BoxGeometry(2.45, 0.18, 1.65), matIdx: 1, pos: [0, 2.15, 0.08] },
-    { geom: new THREE.BoxGeometry(0.08, 2.1, 0.08), matIdx: 2, pos: [-1.05, 1.05, -0.5] },
-    { geom: new THREE.BoxGeometry(0.08, 2.1, 0.08), matIdx: 2, pos: [1.05, 1.05, -0.5] },
-    { geom: new THREE.BoxGeometry(0.08, 2.1, 0.08), matIdx: 2, pos: [-1.05, 1.05, 0.65] },
-    { geom: new THREE.BoxGeometry(0.08, 2.1, 0.08), matIdx: 2, pos: [1.05, 1.05, 0.65] },
-    { geom: new THREE.BoxGeometry(0.22, 0.22, 0.22), matIdx: 3, pos: [0, 1.92, 0.15] },
+    { geom: getSharedBoxGeometry(2.1, 0.92, 0.95), matIdx: 0, pos: [0, 0.46, 0] },
+    { geom: getSharedBoxGeometry(2.45, 0.18, 1.65), matIdx: 1, pos: [0, 2.15, 0.08] },
+    { geom: getSharedBoxGeometry(0.08, 2.1, 0.08), matIdx: 2, pos: [-1.05, 1.05, -0.5] },
+    { geom: getSharedBoxGeometry(0.08, 2.1, 0.08), matIdx: 2, pos: [1.05, 1.05, -0.5] },
+    { geom: getSharedBoxGeometry(0.08, 2.1, 0.08), matIdx: 2, pos: [-1.05, 1.05, 0.65] },
+    { geom: getSharedBoxGeometry(0.08, 2.1, 0.08), matIdx: 2, pos: [1.05, 1.05, 0.65] },
+    { geom: getSharedBoxGeometry(0.22, 0.22, 0.22), matIdx: 3, pos: [0, 1.92, 0.15] },
   ];
   const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
     mats.woodPlankMat,
@@ -3310,10 +3436,10 @@ export function createParkedVehicle(
     const bodyColors = ['#2e6e58', '#a84239', '#2b4d78', '#333b4a'];
     const bikeMat = mats.getFabricMat(bodyColors[paletteIdx % bodyColors.length]);
     const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-      { geom: new THREE.BoxGeometry(0.52, 0.52, 1.35), matIdx: 0, pos: [0, 0.46, 0] },
-      { geom: new THREE.BoxGeometry(0.68, 0.08, 0.08), matIdx: 1, pos: [0, 0.92, 0.36] },
-      { geom: new THREE.BoxGeometry(0.2, 0.38, 0.38), matIdx: 1, pos: [0, 0.2, 0.48] },
-      { geom: new THREE.BoxGeometry(0.2, 0.38, 0.38), matIdx: 1, pos: [0, 0.2, -0.44] },
+      { geom: getSharedBoxGeometry(0.52, 0.52, 1.35), matIdx: 0, pos: [0, 0.46, 0] },
+      { geom: getSharedBoxGeometry(0.68, 0.08, 0.08), matIdx: 1, pos: [0, 0.92, 0.36] },
+      { geom: getSharedBoxGeometry(0.2, 0.38, 0.38), matIdx: 1, pos: [0, 0.2, 0.48] },
+      { geom: getSharedBoxGeometry(0.2, 0.38, 0.38), matIdx: 1, pos: [0, 0.2, -0.44] },
     ];
     const m = new THREE.Mesh(mergeTaggedBoxes(parts), [bikeMat, sharedDarkMetalMat]);
     m.castShadow = true;
@@ -3323,10 +3449,10 @@ export function createParkedVehicle(
   const carColors = ['#c8c6be', '#354963', '#8c3b3a', '#4a5561', '#d6c6a8', '#5e7366'];
   const paintMat = mats.getFabricMat(carColors[paletteIdx % carColors.length]);
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(1.52, 0.58, 3.05), matIdx: 0, pos: [0, 0.56, 0] },
-    { geom: new THREE.BoxGeometry(1.32, 0.5, 1.56), matIdx: 1, pos: [0, 1.08, -0.08] },
-    { geom: new THREE.BoxGeometry(1.62, 0.42, 0.46), matIdx: 2, pos: [0, 0.24, 0.92] },
-    { geom: new THREE.BoxGeometry(1.62, 0.42, 0.46), matIdx: 2, pos: [0, 0.24, -0.92] },
+    { geom: getSharedBoxGeometry(1.52, 0.58, 3.05), matIdx: 0, pos: [0, 0.56, 0] },
+    { geom: getSharedBoxGeometry(1.32, 0.5, 1.56), matIdx: 1, pos: [0, 1.08, -0.08] },
+    { geom: getSharedBoxGeometry(1.62, 0.42, 0.46), matIdx: 2, pos: [0, 0.24, 0.92] },
+    { geom: getSharedBoxGeometry(1.62, 0.42, 0.46), matIdx: 2, pos: [0, 0.24, -0.92] },
   ];
   const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
     paintMat,
@@ -3367,19 +3493,19 @@ export function createModernShopBuilding(
   });
 
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(width, height, depth), matIdx: 0, pos: [0, height * 0.5, 0] },
+    { geom: getSharedBoxGeometry(width, height, depth), matIdx: 0, pos: [0, height * 0.5, 0] },
     // Flat parapet roof cap strictly flush within width to guarantee zero neighbor clipping.
-    { geom: new THREE.BoxGeometry(width + 0.08, 0.28, depth + 0.08), matIdx: 2, pos: [0, height + 0.14, 0] },
+    { geom: getSharedBoxGeometry(width + 0.08, 0.28, depth + 0.08), matIdx: 2, pos: [0, height + 0.14, 0] },
     // Colorful modern fascia bar kept strictly inset from side edges.
-    { geom: new THREE.BoxGeometry(Math.max(1.2, width - 0.12), 0.54, 0.16), matIdx: 1, pos: [0, 2.38, depth * 0.5 + 0.08] },
+    { geom: getSharedBoxGeometry(Math.max(1.2, width - 0.12), 0.54, 0.16), matIdx: 1, pos: [0, 2.38, depth * 0.5 + 0.08] },
     // Wide bright glass storefront.
-    { geom: new THREE.BoxGeometry(width * 0.78, 1.55, 0.14), matIdx: 3, pos: [0, 0.96, depth * 0.5 + 0.04] },
+    { geom: getSharedBoxGeometry(width * 0.78, 1.55, 0.14), matIdx: 3, pos: [0, 0.96, depth * 0.5 + 0.04] },
     // Rooftop AC unit detail.
-    { geom: new THREE.BoxGeometry(0.68, 0.46, 0.56), matIdx: 4, pos: [width * 0.28, height + 0.44, -depth * 0.22] },
+    { geom: getSharedBoxGeometry(0.68, 0.46, 0.56), matIdx: 4, pos: [width * 0.28, height + 0.44, -depth * 0.22] },
   ];
   if (height >= 4.0) {
     parts.push({
-      geom: new THREE.BoxGeometry(width * 0.72, 0.82, 0.14),
+      geom: getSharedBoxGeometry(width * 0.72, 0.82, 0.14),
       matIdx: 3,
       pos: [0, height - 0.85, depth * 0.5 + 0.04],
     });
@@ -3418,7 +3544,7 @@ export function createModernShopBuilding(
       const boxTex = texPack.createSignTexture(sign.text, sign.bg, sign.fg, sign.accent);
       const boxFace = new THREE.MeshBasicMaterial({ map: boxTex });
       const neonBox = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.max(2.2, width - 0.5), 0.62, Math.max(1.8, depth - 0.5)),
+        getSharedBoxGeometry(Math.max(2.2, width - 0.5), 0.62, Math.max(1.8, depth - 0.5)),
         [boxFace, boxFace, sharedDarkMetalMat, sharedDarkMetalMat, boxFace, boxFace]
       );
       neonBox.position.set(0, height + 0.58, 0);
@@ -3443,18 +3569,18 @@ export function createKampungHouse(
   const wallIdx = (styleSeed + 1) % mats.rukoWallMats.length;
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
     // Foundation porch plinth
-    { geom: new THREE.BoxGeometry(width + 0.2, 0.26, depth + 0.75), matIdx: 3, pos: [0, 0.13, 0.26] },
+    { geom: getSharedBoxGeometry(width + 0.2, 0.26, depth + 0.75), matIdx: 3, pos: [0, 0.13, 0.26] },
     // Main house body
-    { geom: new THREE.BoxGeometry(width, height, depth * 0.82), matIdx: 0, pos: [0, height * 0.5 + 0.12, -0.18] },
+    { geom: getSharedBoxGeometry(width, height, depth * 0.82), matIdx: 0, pos: [0, height * 0.5 + 0.12, -0.18] },
     // Tiered limasan pitched terracotta roof
-    { geom: new THREE.BoxGeometry(width + 0.45, 0.34, depth + 0.7), matIdx: 1, pos: [0, height + 0.24, 0.12] },
-    { geom: new THREE.BoxGeometry(width * 0.72, 0.52, depth * 0.72), matIdx: 1, pos: [0, height + 0.64, -0.08] },
+    { geom: getSharedBoxGeometry(width + 0.45, 0.34, depth + 0.7), matIdx: 1, pos: [0, height + 0.24, 0.12] },
+    { geom: getSharedBoxGeometry(width * 0.72, 0.52, depth * 0.72), matIdx: 1, pos: [0, height + 0.64, -0.08] },
     // Veranda support pillars
-    { geom: new THREE.BoxGeometry(0.16, height - 0.1, 0.16), matIdx: 3, pos: [-width * 0.42, height * 0.5, depth * 0.42] },
-    { geom: new THREE.BoxGeometry(0.16, height - 0.1, 0.16), matIdx: 3, pos: [width * 0.42, height * 0.5, depth * 0.42] },
+    { geom: getSharedBoxGeometry(0.16, height - 0.1, 0.16), matIdx: 3, pos: [-width * 0.42, height * 0.5, depth * 0.42] },
+    { geom: getSharedBoxGeometry(0.16, height - 0.1, 0.16), matIdx: 3, pos: [width * 0.42, height * 0.5, depth * 0.42] },
     // Wooden front door & warm window
-    { geom: new THREE.BoxGeometry(0.76, 1.48, 0.12), matIdx: 4, pos: [-width * 0.2, 0.96, depth * 0.24] },
-    { geom: new THREE.BoxGeometry(0.84, 0.84, 0.12), matIdx: 2, pos: [width * 0.22, 1.28, depth * 0.24] },
+    { geom: getSharedBoxGeometry(0.76, 1.48, 0.12), matIdx: 4, pos: [-width * 0.2, 0.96, depth * 0.24] },
+    { geom: getSharedBoxGeometry(0.84, 0.84, 0.12), matIdx: 2, pos: [width * 0.22, 1.28, depth * 0.24] },
   ];
 
   const opaqueMaterials: THREE.Material[] = [
@@ -3491,11 +3617,11 @@ export function createCityOfficeTower(
 } {
   const wallIdx = styleSeed % mats.rukoWallMats.length;
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(width, height, depth), matIdx: 0, pos: [0, height * 0.5, 0] },
-    { geom: new THREE.BoxGeometry(width + 0.18, 0.34, depth + 0.18), matIdx: 1, pos: [0, height + 0.17, 0] },
-    { geom: new THREE.BoxGeometry(width * 0.55, 0.85, depth * 0.55), matIdx: 1, pos: [-width * 0.1, height + 0.72, 0] },
+    { geom: getSharedBoxGeometry(width, height, depth), matIdx: 0, pos: [0, height * 0.5, 0] },
+    { geom: getSharedBoxGeometry(width + 0.18, 0.34, depth + 0.18), matIdx: 1, pos: [0, height + 0.17, 0] },
+    { geom: getSharedBoxGeometry(width * 0.55, 0.85, depth * 0.55), matIdx: 1, pos: [-width * 0.1, height + 0.72, 0] },
     // Rooftop antenna & water tank cylinder
-    { geom: new THREE.CylinderGeometry(0.32, 0.32, 0.72, 8), matIdx: 3, pos: [width * 0.28, height + 0.68, -depth * 0.18] },
+    { geom: getSharedCylinderGeometry(0.32, 0.32, 0.72, 8), matIdx: 3, pos: [width * 0.28, height + 0.68, -depth * 0.18] },
   ];
 
   const floors = Math.max(2, Math.floor(height / 1.55));
@@ -3504,10 +3630,17 @@ export function createCityOfficeTower(
     if (wy > height - 0.55) break;
     for (let ix = -1; ix <= 1; ix++) {
       parts.push({
-        geom: new THREE.BoxGeometry(0.76, 0.84, 0.12),
+        geom: getSharedBoxGeometry(0.76, 0.84, 0.12),
         matIdx: 2,
         pos: [ix * (width * 0.28), wy, depth * 0.5 + 0.04],
       });
+    }
+    // Add cantilevered balcony + dark metal railing on alternating commercial towers for richer silhouette variety!
+    if (f === 1 && styleSeed % 2 === 1 && height >= 4.2) {
+      parts.push(
+        { geom: getSharedBoxGeometry(width * 0.86, 0.14, 0.56), matIdx: 1, pos: [0, wy - 0.46, depth * 0.5 + 0.26] },
+        { geom: getSharedBoxGeometry(width * 0.86, 0.08, 0.08), matIdx: 3, pos: [0, wy - 0.06, depth * 0.5 + 0.5] }
+      );
     }
   }
 
@@ -3546,13 +3679,13 @@ export function createMusholaBuilding(
     depthWrite: false,
   });
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(4.2, 0.34, 4.2), matIdx: 2, pos: [0, 0.17, 0] },
-    { geom: new THREE.BoxGeometry(3.4, 2.35, 3.4), matIdx: 0, pos: [0, 1.5, 0] },
+    { geom: getSharedBoxGeometry(4.2, 0.34, 4.2), matIdx: 2, pos: [0, 0.17, 0] },
+    { geom: getSharedBoxGeometry(3.4, 2.35, 3.4), matIdx: 0, pos: [0, 1.5, 0] },
     // Tiered Javanese tajug pyramid roof
-    { geom: new THREE.ConeGeometry(3.2, 1.25, 4), matIdx: 1, pos: [0, 3.25, 0], rot: [0, Math.PI / 4, 0] },
-    { geom: new THREE.ConeGeometry(1.9, 1.15, 4), matIdx: 1, pos: [0, 4.15, 0], rot: [0, Math.PI / 4, 0] },
-    { geom: new THREE.BoxGeometry(0.18, 0.65, 0.18), matIdx: 4, pos: [0, 4.95, 0] },
-    { geom: new THREE.BoxGeometry(1.0, 1.35, 0.14), matIdx: 3, pos: [0, 1.25, 1.72] },
+    { geom: getSharedConeGeometry(3.2, 1.25, 4), matIdx: 1, pos: [0, 3.25, 0], rot: [0, Math.PI / 4, 0] },
+    { geom: getSharedConeGeometry(1.9, 1.15, 4), matIdx: 1, pos: [0, 4.15, 0], rot: [0, Math.PI / 4, 0] },
+    { geom: getSharedBoxGeometry(0.18, 0.65, 0.18), matIdx: 4, pos: [0, 4.95, 0] },
+    { geom: getSharedBoxGeometry(1.0, 1.35, 0.14), matIdx: 3, pos: [0, 1.25, 1.72] },
   ];
   const opaqueMaterials: THREE.Material[] = [
     mats.gedungSateMat,
@@ -3592,13 +3725,13 @@ export function createPosRondaGazebo(
   texPack?: ProceduralTexturePack
 ): THREE.Mesh {
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(2.3, 0.42, 2.3), matIdx: 0, pos: [0, 0.21, 0] },
-    { geom: new THREE.BoxGeometry(0.14, 1.9, 0.14), matIdx: 0, pos: [-0.95, 1.25, -0.95] },
-    { geom: new THREE.BoxGeometry(0.14, 1.9, 0.14), matIdx: 0, pos: [0.95, 1.25, -0.95] },
-    { geom: new THREE.BoxGeometry(0.14, 1.9, 0.14), matIdx: 0, pos: [-0.95, 1.25, 0.95] },
-    { geom: new THREE.BoxGeometry(0.14, 1.9, 0.14), matIdx: 0, pos: [0.95, 1.25, 0.95] },
-    { geom: new THREE.ConeGeometry(2.15, 0.95, 4), matIdx: 1, pos: [0, 2.6, 0], rot: [0, Math.PI / 4, 0] },
-    { geom: new THREE.BoxGeometry(0.22, 0.22, 0.22), matIdx: 2, pos: [0, 2.05, 0] },
+    { geom: getSharedBoxGeometry(2.3, 0.42, 2.3), matIdx: 0, pos: [0, 0.21, 0] },
+    { geom: getSharedBoxGeometry(0.14, 1.9, 0.14), matIdx: 0, pos: [-0.95, 1.25, -0.95] },
+    { geom: getSharedBoxGeometry(0.14, 1.9, 0.14), matIdx: 0, pos: [0.95, 1.25, -0.95] },
+    { geom: getSharedBoxGeometry(0.14, 1.9, 0.14), matIdx: 0, pos: [-0.95, 1.25, 0.95] },
+    { geom: getSharedBoxGeometry(0.14, 1.9, 0.14), matIdx: 0, pos: [0.95, 1.25, 0.95] },
+    { geom: getSharedConeGeometry(2.15, 0.95, 4), matIdx: 1, pos: [0, 2.6, 0], rot: [0, Math.PI / 4, 0] },
+    { geom: getSharedBoxGeometry(0.22, 0.22, 0.22), matIdx: 2, pos: [0, 2.05, 0] },
   ];
   const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
     mats.woodPlankMat,
@@ -3621,6 +3754,374 @@ export function createPosRondaGazebo(
   return mesh;
 }
 
+// Style G: Kopi Senja Outdoor Cafe (timber espresso bar, pergola beams, warm string lights, outdoor patio tables & umbrellas!).
+export function createOutdoorCafeLandmark(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): {
+  mesh: THREE.Mesh;
+  opaqueMaterials: THREE.Material[];
+  cutawayMaterials: THREE.Material[];
+} {
+  const darkWood = mats.getFabricMat('#4a3426');
+  const darkWoodCut = makeCutaway(darkWood);
+  const sageMat = mats.getFabricMat('#2c6b4e');
+  const sageCut = makeCutaway(sageMat);
+  const creamUmbrella = mats.getFabricMat('#efe5d0');
+  const terracotta = mats.getFabricMat('#c45b38');
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    // Raised warm timber patio deck
+    { geom: getSharedBoxGeometry(9.2, 0.18, 6.8), matIdx: 0, pos: [0, 0.09, 0] },
+    // Back espresso kiosk container & serving counter
+    { geom: getSharedBoxGeometry(5.6, 2.75, 2.2), matIdx: 1, pos: [0, 1.55, -2.0] },
+    { geom: getSharedBoxGeometry(5.9, 0.26, 2.7), matIdx: 0, pos: [0, 3.04, -1.85] },
+    { geom: getSharedBoxGeometry(4.2, 1.05, 0.45), matIdx: 2, pos: [0, 0.72, -0.78] },
+    { geom: getSharedBoxGeometry(4.0, 1.05, 0.12), matIdx: 4, pos: [0, 1.85, -0.88] },
+    // Open wooden pergola posts + overhead crossbeams spanning the outdoor seating garden
+    { geom: getSharedBoxGeometry(0.18, 3.0, 0.18), matIdx: 1, pos: [-4.2, 1.65, -2.9] },
+    { geom: getSharedBoxGeometry(0.18, 3.0, 0.18), matIdx: 1, pos: [4.2, 1.65, -2.9] },
+    { geom: getSharedBoxGeometry(0.18, 3.0, 0.18), matIdx: 1, pos: [-4.2, 1.65, 2.9] },
+    { geom: getSharedBoxGeometry(0.18, 3.0, 0.18), matIdx: 1, pos: [4.2, 1.65, 2.9] },
+    { geom: getSharedBoxGeometry(8.6, 0.14, 0.14), matIdx: 1, pos: [0, 3.12, 2.9] },
+    { geom: getSharedBoxGeometry(0.14, 0.14, 5.9), matIdx: 1, pos: [-4.2, 3.12, 0] },
+    { geom: getSharedBoxGeometry(0.14, 0.14, 5.9), matIdx: 1, pos: [4.2, 3.12, 0] },
+    // Planter hedges bordering the cafe patio
+    { geom: getSharedBoxGeometry(2.6, 0.56, 0.55), matIdx: 2, pos: [-2.8, 0.44, 3.0] },
+    { geom: getSharedBoxGeometry(2.6, 0.56, 0.55), matIdx: 2, pos: [2.8, 0.44, 3.0] },
+  ];
+
+  // Warm glowing hanging Edison string-light bulbs across the outdoor cafe!
+  for (let bx = -3.4; bx <= 3.4; bx += 1.36) {
+    parts.push(
+      { geom: getSharedBoxGeometry(0.18, 0.18, 0.18), matIdx: 5, pos: [bx, 2.96, 2.85] },
+      { geom: getSharedBoxGeometry(0.16, 0.16, 0.16), matIdx: 5, pos: [bx, 2.88, 0.65] }
+    );
+  }
+
+  // 3 Outdoor Patio Cafe Tables + Stools + Umbrellas!
+  const tablePositions: [number, number, number][] = [
+    [-2.7, 1.2, 3],
+    [0.0, 1.5, 6],
+    [2.7, 1.2, 3],
+  ];
+  for (const [tx, tz, umbMat] of tablePositions) {
+    parts.push(
+      { geom: getSharedCylinderGeometry(0.56, 0.56, 0.1, 8), matIdx: 0, pos: [tx, 0.84, tz] },
+      { geom: getSharedCylinderGeometry(0.08, 0.12, 0.72, 6), matIdx: 7, pos: [tx, 0.45, tz] },
+      { geom: getSharedCylinderGeometry(0.04, 0.04, 2.15, 6), matIdx: 7, pos: [tx, 1.55, tz] },
+      { geom: getSharedConeGeometry(1.18, 0.44, 8), matIdx: umbMat, pos: [tx, 2.66, tz] },
+      // 2 Stools flanking each table
+      { geom: getSharedBoxGeometry(0.36, 0.46, 0.36), matIdx: 1, pos: [tx - 0.72, 0.38, tz] },
+      { geom: getSharedBoxGeometry(0.36, 0.46, 0.36), matIdx: 1, pos: [tx + 0.72, 0.38, tz] }
+    );
+  }
+
+  const opaqueMaterials: THREE.Material[] = [
+    mats.woodPlankMat,
+    darkWood,
+    sageMat,
+    creamUmbrella,
+    mats.windowMat,
+    sharedLampWarmMat,
+    terracotta,
+    sharedDarkMetalMat,
+  ];
+  const cutawayMaterials: THREE.Material[] = [
+    mats.woodPlankCutawayMat,
+    darkWoodCut,
+    sageCut,
+    creamUmbrella,
+    mats.windowCutawayMat,
+    sharedLampWarmMat,
+    terracotta,
+    sharedDarkMetalMat,
+  ];
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), opaqueMaterials);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (texPack) {
+    attachSignboard(
+      mesh,
+      texPack,
+      { text: 'KOPI SENJA OUTDOOR', bg: '#3d281e', fg: '#fff6e0', accent: '#f2b149' },
+      4.8,
+      0.66,
+      0,
+      3.48,
+      -0.65
+    );
+  }
+  return { mesh, opaqueMaterials, cutawayMaterials };
+}
+
+// Style H: Basecamp Kopdar Anak Motor (open hangout arch, glowing string lights, tire-stack decor, & benches).
+export function createKopdarBasecamp(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): THREE.Mesh {
+  const accentAmber = mats.getFabricMat('#e08a28');
+  const redTrim = mats.getFabricMat('#b8342b');
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    // Entry steel arch framing the biker hangout plaza
+    { geom: getSharedBoxGeometry(0.26, 3.4, 0.26), matIdx: 0, pos: [-3.4, 1.7, -2.5] },
+    { geom: getSharedBoxGeometry(0.26, 3.4, 0.26), matIdx: 0, pos: [3.4, 1.7, -2.5] },
+    { geom: getSharedBoxGeometry(7.2, 0.28, 0.34), matIdx: 0, pos: [0, 3.45, -2.5] },
+    { geom: getSharedBoxGeometry(7.0, 0.14, 0.36), matIdx: 2, pos: [0, 3.25, -2.5] },
+    // Back timber hangout benches + coolbox drink booth
+    { geom: getSharedBoxGeometry(3.2, 0.48, 0.65), matIdx: 1, pos: [-1.7, 0.24, -2.1] },
+    { geom: getSharedBoxGeometry(2.6, 0.48, 0.65), matIdx: 1, pos: [1.9, 0.24, -2.1] },
+    // Painted racing tire stacks flanking the kopdar corner
+    { geom: getSharedCylinderGeometry(0.38, 0.38, 0.24, 10), matIdx: 0, pos: [-3.7, 0.12, 2.2] },
+    { geom: getSharedCylinderGeometry(0.38, 0.38, 0.24, 10), matIdx: 3, pos: [-3.7, 0.36, 2.2] },
+    { geom: getSharedCylinderGeometry(0.38, 0.38, 0.24, 10), matIdx: 0, pos: [3.7, 0.12, 2.2] },
+    { geom: getSharedCylinderGeometry(0.38, 0.38, 0.24, 10), matIdx: 2, pos: [3.7, 0.36, 2.2] },
+  ];
+  for (let bx = -2.8; bx <= 2.8; bx += 1.4) {
+    parts.push({ geom: getSharedBoxGeometry(0.2, 0.2, 0.2), matIdx: 4, pos: [bx, 3.08, -2.42] });
+  }
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    sharedDarkMetalMat,
+    mats.woodPlankMat,
+    accentAmber,
+    redTrim,
+    sharedLampWarmMat,
+  ]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (texPack) {
+    attachSignboard(
+      mesh,
+      texPack,
+      { text: 'KOPDAR ANAK MOTOR', bg: '#1e2536', fg: '#ffd166', accent: '#d94436' },
+      4.8,
+      0.66,
+      0,
+      3.85,
+      -2.32
+    );
+  }
+  return mesh;
+}
+
+// Style I: Klinik & Apotek Sinar 24J (modern crisp white-mint facade, ambulance portico, glowing red medical cross!).
+export function createClinicBuilding(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): {
+  mesh: THREE.Mesh;
+  opaqueMaterials: THREE.Material[];
+  cutawayMaterials: THREE.Material[];
+} {
+  const whiteWall = mats.getFabricMat('#eef2f6');
+  const whiteCut = makeCutaway(whiteWall);
+  const mintTrim = mats.getFabricMat('#1c8a6b');
+  const mintCut = makeCutaway(mintTrim);
+  const crossRed = new THREE.MeshLambertMaterial({
+    color: '#e0352b',
+    emissive: '#ff3b30',
+    emissiveIntensity: 0.55,
+  });
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    { geom: getSharedBoxGeometry(5.6, 4.2, 3.6), matIdx: 0, pos: [0, 2.1, -0.2] },
+    { geom: getSharedBoxGeometry(5.8, 0.45, 3.8), matIdx: 1, pos: [0, 4.35, -0.2] },
+    // Ambulance drop-off portico
+    { geom: getSharedBoxGeometry(3.2, 0.24, 1.5), matIdx: 1, pos: [0, 2.45, 2.25] },
+    { geom: getSharedBoxGeometry(0.2, 2.4, 0.2), matIdx: 0, pos: [-1.42, 1.2, 2.85] },
+    { geom: getSharedBoxGeometry(0.2, 2.4, 0.2), matIdx: 0, pos: [1.42, 1.2, 2.85] },
+    // Glowing red medical cross emblem on upper gable
+    { geom: getSharedBoxGeometry(0.92, 0.28, 0.14), matIdx: 3, pos: [0, 3.45, 1.66] },
+    { geom: getSharedBoxGeometry(0.28, 0.92, 0.14), matIdx: 3, pos: [0, 3.45, 1.66] },
+    // Wide glass reception windows
+    { geom: getSharedBoxGeometry(1.6, 1.4, 0.14), matIdx: 2, pos: [0, 1.1, 1.64] },
+    { geom: getSharedBoxGeometry(1.0, 1.1, 0.14), matIdx: 2, pos: [-1.9, 1.35, 1.64] },
+    { geom: getSharedBoxGeometry(1.0, 1.1, 0.14), matIdx: 2, pos: [1.9, 1.35, 1.64] },
+  ];
+
+  const opaqueMaterials: THREE.Material[] = [whiteWall, mintTrim, mats.windowMat, crossRed];
+  const cutawayMaterials: THREE.Material[] = [whiteCut, mintCut, mats.windowCutawayMat, crossRed];
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), opaqueMaterials);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (texPack) {
+    attachSignboard(
+      mesh,
+      texPack,
+      { text: 'KLINIK & APOTEK 24J', bg: '#156e54', fg: '#ffffff', accent: '#ff6b61' },
+      4.4,
+      0.58,
+      0,
+      2.85,
+      3.02
+    );
+  }
+  return { mesh, opaqueMaterials, cutawayMaterials };
+}
+
+// Style J: Masjid Agung Sinarjaya (grand emerald dome, tall minaret tower, colonnade porch & gold crescent finial!).
+export function createGrandMosqueBuilding(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): {
+  mesh: THREE.Mesh;
+  opaqueMaterials: THREE.Material[];
+  cutawayMaterials: THREE.Material[];
+} {
+  const emeraldDome = mats.getFabricMat('#1b7a58');
+  const emeraldCut = makeCutaway(emeraldDome);
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    // Stepped stone courtyard plinth
+    { geom: getSharedBoxGeometry(6.4, 0.36, 5.8), matIdx: 2, pos: [0, 0.18, 0] },
+    // Main prayer hall
+    { geom: getSharedBoxGeometry(5.2, 3.3, 4.6), matIdx: 0, pos: [-0.3, 2.0, 0] },
+    // Central emerald dome + drum + gold finial
+    { geom: getSharedCylinderGeometry(1.65, 1.75, 0.55, 10), matIdx: 0, pos: [-0.3, 3.9, 0] },
+    { geom: getSharedConeGeometry(1.85, 1.8, 10), matIdx: 1, pos: [-0.3, 5.05, 0] },
+    { geom: getSharedCylinderGeometry(0.08, 0.1, 0.72, 6), matIdx: 4, pos: [-0.3, 6.25, 0] },
+    // Tall slender minaret tower on right corner
+    { geom: getSharedBoxGeometry(1.05, 7.6, 1.05), matIdx: 0, pos: [2.45, 4.0, 1.85] },
+    { geom: getSharedBoxGeometry(1.38, 0.24, 1.38), matIdx: 2, pos: [2.45, 6.7, 1.85] },
+    { geom: getSharedConeGeometry(0.75, 1.25, 8), matIdx: 1, pos: [2.45, 8.4, 1.85] },
+    { geom: getSharedCylinderGeometry(0.06, 0.08, 0.55, 6), matIdx: 4, pos: [2.45, 9.2, 1.85] },
+    // Warm glowing arched front windows
+    { geom: getSharedBoxGeometry(0.85, 1.65, 0.14), matIdx: 3, pos: [-1.7, 1.75, 2.34] },
+    { geom: getSharedBoxGeometry(1.1, 1.95, 0.14), matIdx: 3, pos: [-0.3, 1.65, 2.34] },
+    { geom: getSharedBoxGeometry(0.85, 1.65, 0.14), matIdx: 3, pos: [1.1, 1.75, 2.34] },
+  ];
+
+  const opaqueMaterials: THREE.Material[] = [
+    mats.gedungSateMat,
+    emeraldDome,
+    mats.stoneTrimMat,
+    mats.windowMat,
+    mats.spireGoldMat,
+  ];
+  const cutawayMaterials: THREE.Material[] = [
+    mats.gedungSateCutawayMat,
+    emeraldCut,
+    mats.stoneTrimCutawayMat,
+    mats.windowCutawayMat,
+    mats.spireGoldMat,
+  ];
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), opaqueMaterials);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (texPack) {
+    attachSignboard(
+      mesh,
+      texPack,
+      { text: 'MASJID AGUNG SINAR', bg: '#155c42', fg: '#ffffff', accent: '#f2c14e' },
+      4.2,
+      0.56,
+      -0.3,
+      3.55,
+      2.42
+    );
+  }
+  return { mesh, opaqueMaterials, cutawayMaterials };
+}
+
+// Style K: Community Mini Basketball Half-Court (painted surface, court lines, hoop & spectator bench).
+export function createMiniSportsCourt(mats: SharedMaterialLibrary): THREE.Mesh {
+  const courtGreen = mats.getFabricMat('#2c6b54');
+  const keyTerracotta = mats.getFabricMat('#b85239');
+  const lineWhite = mats.getFabricMat('#ece8dd');
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    { geom: getSharedBoxGeometry(7.2, 0.05, 5.4), matIdx: 0, pos: [0, 0.025, 0] },
+    { geom: getSharedBoxGeometry(2.8, 0.06, 2.3), matIdx: 1, pos: [0, 0.032, -1.45] },
+    { geom: getSharedBoxGeometry(7.0, 0.07, 0.1), matIdx: 2, pos: [0, 0.036, 2.55] },
+    { geom: getSharedBoxGeometry(7.0, 0.07, 0.1), matIdx: 2, pos: [0, 0.036, -2.55] },
+    { geom: getSharedBoxGeometry(0.1, 0.07, 5.2), matIdx: 2, pos: [-3.45, 0.036, 0] },
+    { geom: getSharedBoxGeometry(0.1, 0.07, 5.2), matIdx: 2, pos: [3.45, 0.036, 0] },
+    // Basketball pole + white backboard + orange rim
+    { geom: getSharedBoxGeometry(0.14, 3.2, 0.14), matIdx: 3, pos: [0, 1.6, -2.55] },
+    { geom: getSharedBoxGeometry(1.35, 0.85, 0.08), matIdx: 2, pos: [0, 3.05, -2.38] },
+    { geom: getSharedBoxGeometry(0.48, 0.08, 0.44), matIdx: 1, pos: [0, 2.82, -2.14] },
+    // Spectator timber bench
+    { geom: getSharedBoxGeometry(2.2, 0.44, 0.48), matIdx: 4, pos: [2.2, 0.22, 2.95] },
+  ];
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    courtGreen,
+    keyTerracotta,
+    lineWhite,
+    sharedDarkMetalMat,
+    mats.woodPlankMat,
+  ]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// Style L: Authentic Indonesian Halte Angkot Shelter (blue-yellow transit roof, bench, & boarding sign!).
+export function createHalteAngkot(
+  mats: SharedMaterialLibrary,
+  texPack: ProceduralTexturePack,
+  label: string
+): THREE.Mesh {
+  const transitBlue = mats.getFabricMat('#1f5a9c');
+  const transitYellow = mats.getFabricMat('#e8a832');
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    { geom: getSharedBoxGeometry(3.2, 0.14, 1.25), matIdx: 0, pos: [0, 0.07, 0] },
+    { geom: getSharedBoxGeometry(3.4, 0.2, 1.5), matIdx: 1, pos: [0, 2.42, 0.05] },
+    { geom: getSharedBoxGeometry(3.44, 0.08, 1.54), matIdx: 2, pos: [0, 2.28, 0.05] },
+    { geom: getSharedBoxGeometry(0.12, 2.28, 0.12), matIdx: 3, pos: [-1.45, 1.18, -0.45] },
+    { geom: getSharedBoxGeometry(0.12, 2.28, 0.12), matIdx: 3, pos: [1.45, 1.18, -0.45] },
+    { geom: getSharedBoxGeometry(2.9, 1.45, 0.08), matIdx: 1, pos: [0, 1.25, -0.5] },
+    { geom: getSharedBoxGeometry(2.2, 0.44, 0.42), matIdx: 4, pos: [-0.2, 0.3, -0.18] },
+    // Tall route sign pole on right edge
+    { geom: getSharedBoxGeometry(0.08, 2.95, 0.08), matIdx: 3, pos: [1.65, 1.48, 0.35] },
+    { geom: getSharedBoxGeometry(0.46, 0.46, 0.08), matIdx: 2, pos: [1.65, 2.85, 0.35] },
+  ];
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    mats.stoneTrimMat,
+    transitBlue,
+    transitYellow,
+    sharedDarkMetalMat,
+    mats.woodPlankMat,
+  ]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  attachSignboard(
+    mesh,
+    texPack,
+    { text: label.toUpperCase(), bg: '#16467a', fg: '#ffffff', accent: '#f2be42' },
+    3.0,
+    0.42,
+    0,
+    2.64,
+    0.8
+  );
+  return mesh;
+}
+
+// Style M: Roadside Storm Drain Grate (selokan) + optional flood warning cones & sandbags for organic flood realism.
+export function createStormDrainGrate(mats: SharedMaterialLibrary, withCones = false): THREE.Mesh {
+  const coneOrange = mats.getFabricMat('#eb6826');
+  const sandbagTan = mats.getFabricMat('#b8a47c');
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    { geom: getSharedBoxGeometry(1.15, 0.04, 0.65), matIdx: 0, pos: [0, 0.02, 0] },
+    { geom: getSharedBoxGeometry(0.95, 0.05, 0.08), matIdx: 1, pos: [0, 0.028, -0.18] },
+    { geom: getSharedBoxGeometry(0.95, 0.05, 0.08), matIdx: 1, pos: [0, 0.028, 0] },
+    { geom: getSharedBoxGeometry(0.95, 0.05, 0.08), matIdx: 1, pos: [0, 0.028, 0.18] },
+  ];
+  if (withCones) {
+    parts.push(
+      { geom: getSharedConeGeometry(0.18, 0.56, 6), matIdx: 2, pos: [-0.85, 0.28, -0.45] },
+      { geom: getSharedBoxGeometry(0.62, 0.18, 0.28), matIdx: 3, pos: [0.85, 0.09, -0.5] },
+      { geom: getSharedBoxGeometry(0.54, 0.16, 0.26), matIdx: 3, pos: [0.88, 0.25, -0.5] }
+    );
+  }
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    mats.stoneTrimMat,
+    sharedDarkMetalMat,
+    coneOrange,
+    sandbagTan,
+  ]);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 // Dynamic Time-of-Day Roadside Street Vendor Stall (Bubur Pagi / Es Kelapa & Siomay Siang / Pecel Lele & Sate Malam!).
 export function createScheduledVendorStall(
   texPack: ProceduralTexturePack,
@@ -3634,20 +4135,20 @@ export function createScheduledVendorStall(
 
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
     // Wooden street stall counter & glass display box.
-    { geom: new THREE.BoxGeometry(2.6, 0.96, 0.98), matIdx: 0, pos: [0, 0.48, 0.15] },
-    { geom: new THREE.BoxGeometry(1.15, 0.56, 0.62), matIdx: 3, pos: [-0.55, 1.24, 0.2] },
+    { geom: getSharedBoxGeometry(2.6, 0.96, 0.98), matIdx: 0, pos: [0, 0.48, 0.15] },
+    { geom: getSharedBoxGeometry(1.15, 0.56, 0.62), matIdx: 3, pos: [-0.55, 1.24, 0.2] },
     // Steaming soup pot / wok / drink jar on counter.
-    { geom: new THREE.CylinderGeometry(0.26, 0.24, 0.34, 8), matIdx: 4, pos: [0.68, 1.13, 0.2] },
+    { geom: getSharedCylinderGeometry(0.26, 0.24, 0.34, 8), matIdx: 4, pos: [0.68, 1.13, 0.2] },
     // Tarpaulin tent canopy & 4 slim corner poles.
-    { geom: new THREE.BoxGeometry(3.2, 0.22, 2.35), matIdx: 1, pos: [0, 2.36, -0.05] },
-    { geom: new THREE.BoxGeometry(0.09, 2.3, 0.09), matIdx: 2, pos: [-1.45, 1.15, -1.1] },
-    { geom: new THREE.BoxGeometry(0.09, 2.3, 0.09), matIdx: 2, pos: [1.45, 1.15, -1.1] },
-    { geom: new THREE.BoxGeometry(0.09, 2.3, 0.09), matIdx: 2, pos: [-1.45, 1.15, 1.0] },
-    { geom: new THREE.BoxGeometry(0.09, 2.3, 0.09), matIdx: 2, pos: [1.45, 1.15, 1.0] },
+    { geom: getSharedBoxGeometry(3.2, 0.22, 2.35), matIdx: 1, pos: [0, 2.36, -0.05] },
+    { geom: getSharedBoxGeometry(0.09, 2.3, 0.09), matIdx: 2, pos: [-1.45, 1.15, -1.1] },
+    { geom: getSharedBoxGeometry(0.09, 2.3, 0.09), matIdx: 2, pos: [1.45, 1.15, -1.1] },
+    { geom: getSharedBoxGeometry(0.09, 2.3, 0.09), matIdx: 2, pos: [-1.45, 1.15, 1.0] },
+    { geom: getSharedBoxGeometry(0.09, 2.3, 0.09), matIdx: 2, pos: [1.45, 1.15, 1.0] },
     // Front awning skirt trim & two roadside dining stools for evening/lunch customers.
-    { geom: new THREE.BoxGeometry(3.15, 0.14, 0.06), matIdx: 5, pos: [0, 2.18, 1.12] },
-    { geom: new THREE.BoxGeometry(0.38, 0.4, 0.38), matIdx: 5, pos: [-0.75, 0.2, 1.12] },
-    { geom: new THREE.BoxGeometry(0.38, 0.4, 0.38), matIdx: 5, pos: [0.75, 0.2, 1.12] },
+    { geom: getSharedBoxGeometry(3.15, 0.14, 0.06), matIdx: 5, pos: [0, 2.18, 1.12] },
+    { geom: getSharedBoxGeometry(0.38, 0.4, 0.38), matIdx: 5, pos: [-0.75, 0.2, 1.12] },
+    { geom: getSharedBoxGeometry(0.38, 0.4, 0.38), matIdx: 5, pos: [0.75, 0.2, 1.12] },
   ];
 
   const stallMesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
@@ -3676,7 +4177,7 @@ export function createScheduledVendorStall(
 
   // Warm glowing hanging bulb + soft halo (lights up automatically in evening/night!).
   const bulbMat = sharedLampWarmMat.clone();
-  const bulbMesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), bulbMat);
+  const bulbMesh = new THREE.Mesh(getSharedBoxGeometry(0.24, 0.24, 0.24), bulbMat);
   bulbMesh.position.set(0, 2.08, 0.25);
   root.add(bulbMesh);
 
@@ -3747,40 +4248,40 @@ export function createUtilityPoleMesh(
 
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
     // Lower black-white Indonesian street pole safety stripes (0..1.05u).
-    { geom: new THREE.BoxGeometry(0.24, 0.35, 0.24), matIdx: 2, pos: [0, 0.175, 0] },
-    { geom: new THREE.BoxGeometry(0.24, 0.35, 0.24), matIdx: 1, pos: [0, 0.525, 0] },
-    { geom: new THREE.BoxGeometry(0.24, 0.35, 0.24), matIdx: 2, pos: [0, 0.875, 0] },
+    { geom: getSharedBoxGeometry(0.24, 0.35, 0.24), matIdx: 2, pos: [0, 0.175, 0] },
+    { geom: getSharedBoxGeometry(0.24, 0.35, 0.24), matIdx: 1, pos: [0, 0.525, 0] },
+    { geom: getSharedBoxGeometry(0.24, 0.35, 0.24), matIdx: 2, pos: [0, 0.875, 0] },
     // Tall concrete shaft (1.05..5.45u).
-    { geom: new THREE.BoxGeometry(0.2, 4.4, 0.2), matIdx: 0, pos: [0, 3.25, 0] },
+    { geom: getSharedBoxGeometry(0.2, 4.4, 0.2), matIdx: 0, pos: [0, 3.25, 0] },
     // Upper & lower steel cross-arms (aligned along local X axis).
-    { geom: new THREE.BoxGeometry(1.36, 0.1, 0.1), matIdx: 3, pos: [0, 5.05, 0] },
-    { geom: new THREE.BoxGeometry(1.06, 0.08, 0.08), matIdx: 3, pos: [0, 4.55, 0] },
+    { geom: getSharedBoxGeometry(1.36, 0.1, 0.1), matIdx: 3, pos: [0, 5.05, 0] },
+    { geom: getSharedBoxGeometry(1.06, 0.08, 0.08), matIdx: 3, pos: [0, 4.55, 0] },
     // Diagonal steel brace struts under top cross-arm.
-    { geom: new THREE.BoxGeometry(0.06, 0.45, 0.06), matIdx: 3, pos: [-0.34, 4.86, 0], rot: [0, 0, -0.78] },
-    { geom: new THREE.BoxGeometry(0.06, 0.45, 0.06), matIdx: 3, pos: [0.34, 4.86, 0], rot: [0, 0, 0.78] },
+    { geom: getSharedBoxGeometry(0.06, 0.45, 0.06), matIdx: 3, pos: [-0.34, 4.86, 0], rot: [0, 0, -0.78] },
+    { geom: getSharedBoxGeometry(0.06, 0.45, 0.06), matIdx: 3, pos: [0.34, 4.86, 0], rot: [0, 0, 0.78] },
     // Ceramic pin insulators where overhead wires attach.
-    { geom: new THREE.BoxGeometry(0.11, 0.16, 0.11), matIdx: 4, pos: [-0.56, 5.16, 0] },
-    { geom: new THREE.BoxGeometry(0.11, 0.16, 0.11), matIdx: 4, pos: [0.56, 5.16, 0] },
-    { geom: new THREE.BoxGeometry(0.11, 0.14, 0.11), matIdx: 4, pos: [-0.42, 4.64, 0] },
-    { geom: new THREE.BoxGeometry(0.11, 0.14, 0.11), matIdx: 4, pos: [0.42, 4.64, 0] },
+    { geom: getSharedBoxGeometry(0.11, 0.16, 0.11), matIdx: 4, pos: [-0.56, 5.16, 0] },
+    { geom: getSharedBoxGeometry(0.11, 0.16, 0.11), matIdx: 4, pos: [0.56, 5.16, 0] },
+    { geom: getSharedBoxGeometry(0.11, 0.14, 0.11), matIdx: 4, pos: [-0.42, 4.64, 0] },
+    { geom: getSharedBoxGeometry(0.11, 0.14, 0.11), matIdx: 4, pos: [0.42, 4.64, 0] },
   ];
 
   // Perpendicular cross-arm on intersection junction poles where N-S and E-W power lines connect!
   if (isJunction) {
     parts.push(
-      { geom: new THREE.BoxGeometry(0.1, 0.1, 1.36), matIdx: 3, pos: [0, 5.05, 0] },
-      { geom: new THREE.BoxGeometry(0.08, 0.08, 1.06), matIdx: 3, pos: [0, 4.55, 0] },
-      { geom: new THREE.BoxGeometry(0.11, 0.16, 0.11), matIdx: 4, pos: [0, 5.16, -0.56] },
-      { geom: new THREE.BoxGeometry(0.11, 0.16, 0.11), matIdx: 4, pos: [0, 5.16, 0.56] },
-      { geom: new THREE.BoxGeometry(0.11, 0.14, 0.11), matIdx: 4, pos: [0, 4.64, -0.42] },
-      { geom: new THREE.BoxGeometry(0.11, 0.14, 0.11), matIdx: 4, pos: [0, 4.64, 0.42] }
+      { geom: getSharedBoxGeometry(0.1, 0.1, 1.36), matIdx: 3, pos: [0, 5.05, 0] },
+      { geom: getSharedBoxGeometry(0.08, 0.08, 1.06), matIdx: 3, pos: [0, 4.55, 0] },
+      { geom: getSharedBoxGeometry(0.11, 0.16, 0.11), matIdx: 4, pos: [0, 5.16, -0.56] },
+      { geom: getSharedBoxGeometry(0.11, 0.16, 0.11), matIdx: 4, pos: [0, 5.16, 0.56] },
+      { geom: getSharedBoxGeometry(0.11, 0.14, 0.11), matIdx: 4, pos: [0, 4.64, -0.42] },
+      { geom: getSharedBoxGeometry(0.11, 0.14, 0.11), matIdx: 4, pos: [0, 4.64, 0.42] }
     );
   }
 
   if (hasTransformer) {
     parts.push(
-      { geom: new THREE.BoxGeometry(0.62, 0.78, 0.52), matIdx: 5, pos: [0.34, 3.65, 0] },
-      { geom: new THREE.BoxGeometry(0.76, 0.08, 0.56), matIdx: 3, pos: [0.34, 3.22, 0] }
+      { geom: getSharedBoxGeometry(0.62, 0.78, 0.52), matIdx: 5, pos: [0.34, 3.65, 0] },
+      { geom: getSharedBoxGeometry(0.76, 0.08, 0.56), matIdx: 3, pos: [0.34, 3.22, 0] }
     );
   }
 
@@ -3801,7 +4302,12 @@ export function createOverheadWireNetworkMesh(
   spans: { x1: number; z1: number; x2: number; z2: number }[]
 ): THREE.Mesh | null {
   if (spans.length === 0) return null;
-  const wireMat = new THREE.MeshBasicMaterial({ color: '#171b24' });
+  const wireMat = new THREE.MeshBasicMaterial({
+    color: '#171b24',
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
   const prepared: THREE.BufferGeometry[] = [];
   const segments = 8;
   const zAxis = new THREE.Vector3(0, 0, 1);
@@ -3820,11 +4326,11 @@ export function createOverheadWireNetworkMesh(
     const perpX = -dz / dist;
     const perpZ = dx / dist;
 
-    // 3 continuous sagging cables per span: 2 upper high-voltage lines (y=5.20, ±0.52) + 1 lower bundled feeder (y=4.66, +0.36).
+    // 3 slender sagging catenary cables per span so overhead wires stay realistic without cutting focus in ISO.
     const cables: [number, number, number, number][] = [
-      [-0.52, 5.2, Math.min(0.52, dist * 0.025), 0.04],
-      [0.52, 5.2, Math.min(0.52, dist * 0.025), 0.04],
-      [0.36, 4.66, Math.min(0.68, dist * 0.034), 0.052],
+      [-0.52, 5.2, Math.min(0.56, dist * 0.028), 0.022],
+      [0.52, 5.2, Math.min(0.56, dist * 0.028), 0.022],
+      [0.36, 4.66, Math.min(0.72, dist * 0.036), 0.03],
     ];
 
     for (const [lat, baseY, sag, thickness] of cables) {
@@ -3848,12 +4354,11 @@ export function createOverheadWireNetworkMesh(
         midPos.set((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5);
         mat4.compose(midPos, quat, scaleOne);
 
-        const segGeo = new THREE.BoxGeometry(thickness, thickness, segLen + 0.04);
-        const nonIdx = segGeo.index ? segGeo.toNonIndexed() : segGeo;
+        const segGeo = getSharedBoxGeometry(thickness, thickness, segLen + 0.04);
+        const nonIdx = segGeo.index ? segGeo.toNonIndexed() : segGeo.clone();
         nonIdx.clearGroups();
         nonIdx.applyMatrix4(mat4);
         prepared.push(nonIdx);
-        if (nonIdx !== segGeo) segGeo.dispose();
       }
     }
   }
@@ -3896,28 +4401,28 @@ export function createConstructionSiteRig(
   // Helper to build blue corrugated zinc construction perimeter fence (leaves front-right access gap).
   const buildFenceParts = (): Parameters<typeof mergeTaggedBoxes>[0] => [
     // Back fence (-Z)
-    { geom: new THREE.BoxGeometry(w + 0.5, 1.05, 0.09), matIdx: 0, pos: [0, 0.52, -halfD - 0.25] },
-    { geom: new THREE.BoxGeometry(w + 0.5, 0.16, 0.11), matIdx: 1, pos: [0, 0.92, -halfD - 0.25] },
+    { geom: getSharedBoxGeometry(w + 0.5, 1.05, 0.09), matIdx: 0, pos: [0, 0.52, -halfD - 0.25] },
+    { geom: getSharedBoxGeometry(w + 0.5, 0.16, 0.11), matIdx: 1, pos: [0, 0.92, -halfD - 0.25] },
     // Left fence (-X)
-    { geom: new THREE.BoxGeometry(0.09, 1.05, d + 0.5), matIdx: 0, pos: [-halfW - 0.25, 0.52, 0] },
-    { geom: new THREE.BoxGeometry(0.11, 0.16, d + 0.5), matIdx: 1, pos: [-halfW - 0.25, 0.92, 0] },
+    { geom: getSharedBoxGeometry(0.09, 1.05, d + 0.5), matIdx: 0, pos: [-halfW - 0.25, 0.52, 0] },
+    { geom: getSharedBoxGeometry(0.11, 0.16, d + 0.5), matIdx: 1, pos: [-halfW - 0.25, 0.92, 0] },
     // Right fence (+X)
-    { geom: new THREE.BoxGeometry(0.09, 1.05, d + 0.5), matIdx: 0, pos: [halfW + 0.25, 0.52, 0] },
-    { geom: new THREE.BoxGeometry(0.11, 0.16, d + 0.5), matIdx: 1, pos: [halfW + 0.25, 0.92, 0] },
+    { geom: getSharedBoxGeometry(0.09, 1.05, d + 0.5), matIdx: 0, pos: [halfW + 0.25, 0.52, 0] },
+    { geom: getSharedBoxGeometry(0.11, 0.16, d + 0.5), matIdx: 1, pos: [halfW + 0.25, 0.92, 0] },
     // Partial front fence (+Z, left section)
-    { geom: new THREE.BoxGeometry(w * 0.52, 1.05, 0.09), matIdx: 0, pos: [-w * 0.24, 0.52, halfD + 0.25] },
-    { geom: new THREE.BoxGeometry(w * 0.52, 0.16, 0.11), matIdx: 1, pos: [-w * 0.24, 0.92, halfD + 0.25] },
+    { geom: getSharedBoxGeometry(w * 0.52, 1.05, 0.09), matIdx: 0, pos: [-w * 0.24, 0.52, halfD + 0.25] },
+    { geom: getSharedBoxGeometry(w * 0.52, 0.16, 0.11), matIdx: 1, pos: [-w * 0.24, 0.92, halfD + 0.25] },
   ];
 
   // --- VACANT LOT (Idle waiting plot) ---
   const vacantGroup = new THREE.Group();
   const vacantBase = new THREE.Mesh(
     mergeTaggedBoxes([
-      { geom: new THREE.BoxGeometry(w + 0.2, 0.08, d + 0.2), matIdx: 0, pos: [0, 0.04, 0] },
-      { geom: new THREE.BoxGeometry(0.12, 0.72, 0.12), matIdx: 1, pos: [-halfW, 0.36, -halfD] },
-      { geom: new THREE.BoxGeometry(0.12, 0.72, 0.12), matIdx: 1, pos: [halfW, 0.36, -halfD] },
-      { geom: new THREE.BoxGeometry(0.12, 0.72, 0.12), matIdx: 1, pos: [-halfW, 0.36, halfD] },
-      { geom: new THREE.BoxGeometry(0.12, 0.72, 0.12), matIdx: 1, pos: [halfW, 0.36, halfD] },
+      { geom: getSharedBoxGeometry(w + 0.2, 0.08, d + 0.2), matIdx: 0, pos: [0, 0.04, 0] },
+      { geom: getSharedBoxGeometry(0.12, 0.72, 0.12), matIdx: 1, pos: [-halfW, 0.36, -halfD] },
+      { geom: getSharedBoxGeometry(0.12, 0.72, 0.12), matIdx: 1, pos: [halfW, 0.36, -halfD] },
+      { geom: getSharedBoxGeometry(0.12, 0.72, 0.12), matIdx: 1, pos: [-halfW, 0.36, halfD] },
+      { geom: getSharedBoxGeometry(0.12, 0.72, 0.12), matIdx: 1, pos: [halfW, 0.36, halfD] },
     ]),
     [sandMat, mats.woodPlankMat]
   );
@@ -3929,14 +4434,14 @@ export function createConstructionSiteRig(
   const s0Parts: Parameters<typeof mergeTaggedBoxes>[0] = [
     ...buildFenceParts(),
     // Concrete foundation slab + rebar pillars.
-    { geom: new THREE.BoxGeometry(w * 0.88, 0.28, d * 0.82), matIdx: 2, pos: [0, 0.14, -0.08] },
-    { geom: new THREE.BoxGeometry(0.24, 1.35, 0.24), matIdx: 2, pos: [-w * 0.36, 0.72, -d * 0.3] },
-    { geom: new THREE.BoxGeometry(0.24, 1.35, 0.24), matIdx: 2, pos: [w * 0.36, 0.72, -d * 0.3] },
-    { geom: new THREE.BoxGeometry(0.24, 1.15, 0.24), matIdx: 2, pos: [-w * 0.36, 0.62, d * 0.26] },
-    { geom: new THREE.BoxGeometry(0.24, 1.15, 0.24), matIdx: 2, pos: [w * 0.36, 0.62, d * 0.26] },
+    { geom: getSharedBoxGeometry(w * 0.88, 0.28, d * 0.82), matIdx: 2, pos: [0, 0.14, -0.08] },
+    { geom: getSharedBoxGeometry(0.24, 1.35, 0.24), matIdx: 2, pos: [-w * 0.36, 0.72, -d * 0.3] },
+    { geom: getSharedBoxGeometry(0.24, 1.35, 0.24), matIdx: 2, pos: [w * 0.36, 0.72, -d * 0.3] },
+    { geom: getSharedBoxGeometry(0.24, 1.15, 0.24), matIdx: 2, pos: [-w * 0.36, 0.62, d * 0.26] },
+    { geom: getSharedBoxGeometry(0.24, 1.15, 0.24), matIdx: 2, pos: [w * 0.36, 0.62, d * 0.26] },
     // Sand mound & red brick stack.
-    { geom: new THREE.ConeGeometry(0.72, 0.56, 6), matIdx: 4, pos: [-w * 0.12, 0.42, 0.2] },
-    { geom: new THREE.BoxGeometry(0.82, 0.46, 0.56), matIdx: 3, pos: [w * 0.18, 0.44, -0.1] },
+    { geom: getSharedConeGeometry(0.72, 0.56, 6), matIdx: 4, pos: [-w * 0.12, 0.42, 0.2] },
+    { geom: getSharedBoxGeometry(0.82, 0.46, 0.56), matIdx: 3, pos: [w * 0.18, 0.44, -0.1] },
   ];
   const s0Mesh = new THREE.Mesh(mergeTaggedBoxes(s0Parts), [
     zincBlueMat,
@@ -3964,19 +4469,19 @@ export function createConstructionSiteRig(
   const s1Parts: Parameters<typeof mergeTaggedBoxes>[0] = [
     ...buildFenceParts(),
     // Concrete floor slab & rising brick first-floor walls.
-    { geom: new THREE.BoxGeometry(w * 0.94, 0.28, d * 0.9), matIdx: 2, pos: [0, 0.14, 0] },
-    { geom: new THREE.BoxGeometry(w * 0.92, 2.05, 0.26), matIdx: 3, pos: [0, 1.25, -d * 0.38] },
-    { geom: new THREE.BoxGeometry(0.26, 2.05, d * 0.8), matIdx: 3, pos: [-w * 0.42, 1.25, 0] },
-    { geom: new THREE.BoxGeometry(0.26, 2.05, d * 0.8), matIdx: 3, pos: [w * 0.42, 1.25, 0] },
+    { geom: getSharedBoxGeometry(w * 0.94, 0.28, d * 0.9), matIdx: 2, pos: [0, 0.14, 0] },
+    { geom: getSharedBoxGeometry(w * 0.92, 2.05, 0.26), matIdx: 3, pos: [0, 1.25, -d * 0.38] },
+    { geom: getSharedBoxGeometry(0.26, 2.05, d * 0.8), matIdx: 3, pos: [-w * 0.42, 1.25, 0] },
+    { geom: getSharedBoxGeometry(0.26, 2.05, d * 0.8), matIdx: 3, pos: [w * 0.42, 1.25, 0] },
     // Second-floor concrete deck slab & corner pillars reaching up.
-    { geom: new THREE.BoxGeometry(w * 0.94, 0.24, d * 0.88), matIdx: 2, pos: [0, 2.34, 0] },
-    { geom: new THREE.BoxGeometry(0.26, 3.1, 0.26), matIdx: 2, pos: [-w * 0.4, 1.65, d * 0.36] },
-    { geom: new THREE.BoxGeometry(0.26, 3.1, 0.26), matIdx: 2, pos: [w * 0.4, 1.65, d * 0.36] },
+    { geom: getSharedBoxGeometry(w * 0.94, 0.24, d * 0.88), matIdx: 2, pos: [0, 2.34, 0] },
+    { geom: getSharedBoxGeometry(0.26, 3.1, 0.26), matIdx: 2, pos: [-w * 0.4, 1.65, d * 0.36] },
+    { geom: getSharedBoxGeometry(0.26, 3.1, 0.26), matIdx: 2, pos: [w * 0.4, 1.65, d * 0.36] },
     // Bamboo/steel scaffolding poles & plank walkways along front.
-    { geom: new THREE.BoxGeometry(0.08, 3.0, 0.08), matIdx: 5, pos: [-w * 0.44, 1.5, halfD + 0.14] },
-    { geom: new THREE.BoxGeometry(0.08, 3.0, 0.08), matIdx: 5, pos: [0, 1.5, halfD + 0.14] },
-    { geom: new THREE.BoxGeometry(0.08, 3.0, 0.08), matIdx: 5, pos: [w * 0.44, 1.5, halfD + 0.14] },
-    { geom: new THREE.BoxGeometry(w * 0.92, 0.09, 0.34), matIdx: 5, pos: [0, 2.15, halfD + 0.12] },
+    { geom: getSharedBoxGeometry(0.08, 3.0, 0.08), matIdx: 5, pos: [-w * 0.44, 1.5, halfD + 0.14] },
+    { geom: getSharedBoxGeometry(0.08, 3.0, 0.08), matIdx: 5, pos: [0, 1.5, halfD + 0.14] },
+    { geom: getSharedBoxGeometry(0.08, 3.0, 0.08), matIdx: 5, pos: [w * 0.44, 1.5, halfD + 0.14] },
+    { geom: getSharedBoxGeometry(w * 0.92, 0.09, 0.34), matIdx: 5, pos: [0, 2.15, halfD + 0.12] },
   ];
   const s1Mesh = new THREE.Mesh(mergeTaggedBoxes(s1Parts), [
     zincBlueMat,
@@ -4005,14 +4510,14 @@ export function createConstructionSiteRig(
   const s2Parts: Parameters<typeof mergeTaggedBoxes>[0] = [
     ...buildFenceParts(),
     // Nearly complete plastered multi-story structure + framing roof beams.
-    { geom: new THREE.BoxGeometry(w * 0.96, h * 0.88, d * 0.92), matIdx: 2, pos: [0, h * 0.44, 0] },
-    { geom: new THREE.BoxGeometry(w * 0.98, 0.28, d * 0.96), matIdx: 3, pos: [0, h * 0.9, 0] },
+    { geom: getSharedBoxGeometry(w * 0.96, h * 0.88, d * 0.92), matIdx: 2, pos: [0, h * 0.44, 0] },
+    { geom: getSharedBoxGeometry(w * 0.98, 0.28, d * 0.96), matIdx: 3, pos: [0, h * 0.9, 0] },
     // Tall bamboo scaffolding & upper work platforms.
-    { geom: new THREE.BoxGeometry(0.08, h + 0.35, 0.08), matIdx: 5, pos: [-w * 0.46, (h + 0.35) * 0.5, halfD + 0.15] },
-    { geom: new THREE.BoxGeometry(0.08, h + 0.35, 0.08), matIdx: 5, pos: [0, (h + 0.35) * 0.5, halfD + 0.15] },
-    { geom: new THREE.BoxGeometry(0.08, h + 0.35, 0.08), matIdx: 5, pos: [w * 0.46, (h + 0.35) * 0.5, halfD + 0.15] },
-    { geom: new THREE.BoxGeometry(w * 0.95, 0.09, 0.34), matIdx: 5, pos: [0, 2.2, halfD + 0.12] },
-    { geom: new THREE.BoxGeometry(w * 0.95, 0.09, 0.34), matIdx: 5, pos: [0, Math.min(h - 0.3, 3.6), halfD + 0.12] },
+    { geom: getSharedBoxGeometry(0.08, h + 0.35, 0.08), matIdx: 5, pos: [-w * 0.46, (h + 0.35) * 0.5, halfD + 0.15] },
+    { geom: getSharedBoxGeometry(0.08, h + 0.35, 0.08), matIdx: 5, pos: [0, (h + 0.35) * 0.5, halfD + 0.15] },
+    { geom: getSharedBoxGeometry(0.08, h + 0.35, 0.08), matIdx: 5, pos: [w * 0.46, (h + 0.35) * 0.5, halfD + 0.15] },
+    { geom: getSharedBoxGeometry(w * 0.95, 0.09, 0.34), matIdx: 5, pos: [0, 2.2, halfD + 0.12] },
+    { geom: getSharedBoxGeometry(w * 0.95, 0.09, 0.34), matIdx: 5, pos: [0, Math.min(h - 0.3, 3.6), halfD + 0.12] },
   ];
   const s2Mesh = new THREE.Mesh(mergeTaggedBoxes(s2Parts), [
     zincBlueMat,
@@ -4040,19 +4545,19 @@ export function createConstructionSiteRig(
   const activeCrewGroup = new THREE.Group();
   const mixerPivot = new THREE.Group();
   mixerPivot.position.set(halfW * 0.62, 0.65, halfD * 0.52);
-  const mixerStand = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), sharedDarkMetalMat);
+  const mixerStand = new THREE.Mesh(getSharedBoxGeometry(0.55, 0.55, 0.55), sharedDarkMetalMat);
   mixerStand.position.set(halfW * 0.62, 0.28, halfD * 0.52);
   activeCrewGroup.add(mixerStand);
-  const mixerDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 0.68, 8), orangeMixerMat);
+  const mixerDrum = new THREE.Mesh(getSharedCylinderGeometry(0.32, 0.4, 0.68, 8), orangeMixerMat);
   mixerDrum.rotation.z = 0.58;
   mixerPivot.add(mixerDrum);
   activeCrewGroup.add(mixerPivot);
 
   // Bright work floodlight pole illuminating night shifts!
-  const floodPole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.9, 0.08), sharedDarkMetalMat);
+  const floodPole = new THREE.Mesh(getSharedBoxGeometry(0.08, 2.9, 0.08), sharedDarkMetalMat);
   floodPole.position.set(-halfW - 0.1, 1.45, halfD + 0.18);
   activeCrewGroup.add(floodPole);
-  const floodBulb = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.14), sharedLampWarmMat);
+  const floodBulb = new THREE.Mesh(getSharedBoxGeometry(0.34, 0.2, 0.14), sharedLampWarmMat);
   floodBulb.position.set(-halfW - 0.1, 2.95, halfD + 0.18);
   activeCrewGroup.add(floodBulb);
   const floodHalo = new THREE.Sprite(
@@ -4125,8 +4630,8 @@ export function createConstructionSiteRig(
   // Festive red-gold opening ribbon across front entrance (shown briefly after completion!).
   const openingRibbon = new THREE.Mesh(
     mergeTaggedBoxes([
-      { geom: new THREE.BoxGeometry(w * 0.85, 0.14, 0.08), matIdx: 0, pos: [0, 1.35, halfD + 0.24] },
-      { geom: new THREE.BoxGeometry(0.24, 0.24, 0.12), matIdx: 1, pos: [0, 1.35, halfD + 0.26] },
+      { geom: getSharedBoxGeometry(w * 0.85, 0.14, 0.08), matIdx: 0, pos: [0, 1.35, halfD + 0.24] },
+      { geom: getSharedBoxGeometry(0.24, 0.24, 0.12), matIdx: 1, pos: [0, 1.35, halfD + 0.26] },
     ]),
     [ribbonRedMat, ribbonGoldMat]
   );
@@ -4175,11 +4680,11 @@ export function createPotholeMesh(withCone: boolean): THREE.Mesh {
   const rimMat = new THREE.MeshLambertMaterial({ color: '#4c515c' });
   const coneMat = new THREE.MeshLambertMaterial({ color: '#e85a2a' });
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.CylinderGeometry(0.68, 0.74, 0.04, 7), matIdx: 1, pos: [0, 0.025, 0] },
-    { geom: new THREE.CylinderGeometry(0.46, 0.5, 0.045, 7), matIdx: 0, pos: [0.06, 0.03, -0.04] },
+    { geom: getSharedCylinderGeometry(0.68, 0.74, 0.04, 7), matIdx: 1, pos: [0, 0.025, 0] },
+    { geom: getSharedCylinderGeometry(0.46, 0.5, 0.045, 7), matIdx: 0, pos: [0.06, 0.03, -0.04] },
   ];
   if (withCone) {
-    parts.push({ geom: new THREE.ConeGeometry(0.18, 0.48, 5), matIdx: 2, pos: [0.76, 0.24, 0.35] });
+    parts.push({ geom: getSharedConeGeometry(0.18, 0.48, 5), matIdx: 2, pos: [0.76, 0.24, 0.35] });
   }
   const m = new THREE.Mesh(mergeTaggedBoxes(parts), [pitMat, rimMat, coneMat]);
   m.receiveShadow = true;
@@ -4196,7 +4701,7 @@ export function createSpeedBumpMesh(width = 2.6): THREE.Mesh {
   for (let i = 0; i < stripes; i++) {
     const x = -width * 0.5 + (i + 0.5) * sw;
     parts.push({
-      geom: new THREE.BoxGeometry(sw, 0.11, 0.36),
+      geom: getSharedBoxGeometry(sw, 0.11, 0.36),
       matIdx: i % 2 === 0 ? 0 : 1,
       pos: [x, 0.055, 0],
     });
@@ -4212,7 +4717,7 @@ export function createZebraCrossingMesh(width = 4.2): THREE.Mesh {
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [];
   for (let i = -2; i <= 2; i++) {
     parts.push({
-      geom: new THREE.BoxGeometry(width * 0.14, 0.015, 1.35),
+      geom: getSharedBoxGeometry(width * 0.14, 0.015, 1.35),
       matIdx: 0,
       pos: [i * (width * 0.2), 0.028, 0],
     });
@@ -4230,10 +4735,10 @@ export function createParkFountainMesh(mats: SharedMaterialLibrary): THREE.Mesh 
     metalness: 0.2,
   });
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.CylinderGeometry(1.65, 1.8, 0.45, 8), matIdx: 0, pos: [0, 0.22, 0] },
-    { geom: new THREE.CylinderGeometry(1.42, 1.42, 0.38, 8), matIdx: 1, pos: [0, 0.28, 0] },
-    { geom: new THREE.CylinderGeometry(0.32, 0.42, 1.25, 6), matIdx: 0, pos: [0, 0.78, 0] },
-    { geom: new THREE.CylinderGeometry(0.72, 0.38, 0.26, 8), matIdx: 0, pos: [0, 1.32, 0] },
+    { geom: getSharedCylinderGeometry(1.65, 1.8, 0.45, 8), matIdx: 0, pos: [0, 0.22, 0] },
+    { geom: getSharedCylinderGeometry(1.42, 1.42, 0.38, 8), matIdx: 1, pos: [0, 0.28, 0] },
+    { geom: getSharedCylinderGeometry(0.32, 0.42, 1.25, 6), matIdx: 0, pos: [0, 0.78, 0] },
+    { geom: getSharedCylinderGeometry(0.72, 0.38, 0.26, 8), matIdx: 0, pos: [0, 1.32, 0] },
   ];
   const m = new THREE.Mesh(mergeTaggedBoxes(parts), [mats.stoneTrimMat, waterMat]);
   m.castShadow = true;
@@ -4243,10 +4748,10 @@ export function createParkFountainMesh(mats: SharedMaterialLibrary): THREE.Mesh 
 
 export function createParkBenchMesh(mats: SharedMaterialLibrary): THREE.Mesh {
   const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
-    { geom: new THREE.BoxGeometry(1.45, 0.1, 0.48), matIdx: 0, pos: [0, 0.44, 0] },
-    { geom: new THREE.BoxGeometry(1.45, 0.38, 0.08), matIdx: 0, pos: [0, 0.68, -0.2] },
-    { geom: new THREE.BoxGeometry(0.1, 0.44, 0.44), matIdx: 1, pos: [-0.6, 0.22, 0] },
-    { geom: new THREE.BoxGeometry(0.1, 0.44, 0.44), matIdx: 1, pos: [0.6, 0.22, 0] },
+    { geom: getSharedBoxGeometry(1.45, 0.1, 0.48), matIdx: 0, pos: [0, 0.44, 0] },
+    { geom: getSharedBoxGeometry(1.45, 0.38, 0.08), matIdx: 0, pos: [0, 0.68, -0.2] },
+    { geom: getSharedBoxGeometry(0.1, 0.44, 0.44), matIdx: 1, pos: [-0.6, 0.22, 0] },
+    { geom: getSharedBoxGeometry(0.1, 0.44, 0.44), matIdx: 1, pos: [0.6, 0.22, 0] },
   ];
   const m = new THREE.Mesh(mergeTaggedBoxes(parts), [mats.woodPlankMat, sharedDarkMetalMat]);
   m.castShadow = true;
@@ -4280,28 +4785,28 @@ export function createIntroRoomDiorama(
 
   const roomParts: Parameters<typeof mergeTaggedBoxes>[0] = [
     // Cozy tiled bedroom floor (6.8 x 6.2)
-    { geom: new THREE.BoxGeometry(6.8, 0.24, 6.2), matIdx: 0, pos: [0, -0.12, 0] },
+    { geom: getSharedBoxGeometry(6.8, 0.24, 6.2), matIdx: 0, pos: [0, -0.12, 0] },
     // Back wall (-Z) & Left wall (-X) cutaway diorama walls
-    { geom: new THREE.BoxGeometry(6.8, 3.6, 0.24), matIdx: 1, pos: [0, 1.8, -3.0] },
-    { geom: new THREE.BoxGeometry(0.24, 3.6, 6.2), matIdx: 2, pos: [-3.3, 1.8, 0] },
+    { geom: getSharedBoxGeometry(6.8, 3.6, 0.24), matIdx: 1, pos: [0, 1.8, -3.0] },
+    { geom: getSharedBoxGeometry(0.24, 3.6, 6.2), matIdx: 2, pos: [-3.3, 1.8, 0] },
     // Wooden bed frame, mattress, blanket & pillow (left-back corner)
-    { geom: new THREE.BoxGeometry(2.1, 0.36, 3.1), matIdx: 3, pos: [-2.0, 0.18, -1.1] },
-    { geom: new THREE.BoxGeometry(1.94, 0.26, 2.9), matIdx: 4, pos: [-2.0, 0.48, -1.1] },
-    { geom: new THREE.BoxGeometry(1.98, 0.28, 2.0), matIdx: 5, pos: [-2.0, 0.52, -0.6] },
-    { geom: new THREE.BoxGeometry(1.3, 0.2, 0.6), matIdx: 4, pos: [-2.0, 0.66, -2.1] },
+    { geom: getSharedBoxGeometry(2.1, 0.36, 3.1), matIdx: 3, pos: [-2.0, 0.18, -1.1] },
+    { geom: getSharedBoxGeometry(1.94, 0.26, 2.9), matIdx: 4, pos: [-2.0, 0.48, -1.1] },
+    { geom: getSharedBoxGeometry(1.98, 0.28, 2.0), matIdx: 5, pos: [-2.0, 0.52, -0.6] },
+    { geom: getSharedBoxGeometry(1.3, 0.2, 0.6), matIdx: 4, pos: [-2.0, 0.66, -2.1] },
     // Study/planning desk (right-back corner)
-    { geom: new THREE.BoxGeometry(2.1, 0.12, 1.05), matIdx: 3, pos: [1.55, 0.96, -2.25] },
-    { geom: new THREE.BoxGeometry(0.14, 0.96, 0.95), matIdx: 3, pos: [0.6, 0.48, -2.25] },
-    { geom: new THREE.BoxGeometry(0.14, 0.96, 0.95), matIdx: 3, pos: [2.5, 0.48, -2.25] },
+    { geom: getSharedBoxGeometry(2.1, 0.12, 1.05), matIdx: 3, pos: [1.55, 0.96, -2.25] },
+    { geom: getSharedBoxGeometry(0.14, 0.96, 0.95), matIdx: 3, pos: [0.6, 0.48, -2.25] },
+    { geom: getSharedBoxGeometry(0.14, 0.96, 0.95), matIdx: 3, pos: [2.5, 0.48, -2.25] },
     // Warm desk lamp & open Buku Catatan on desk
-    { geom: new THREE.BoxGeometry(0.24, 0.48, 0.24), matIdx: 6, pos: [2.25, 1.24, -2.45] },
-    { geom: new THREE.BoxGeometry(0.54, 0.05, 0.38), matIdx: 4, pos: [1.45, 1.05, -2.1] },
+    { geom: getSharedBoxGeometry(0.24, 0.48, 0.24), matIdx: 6, pos: [2.25, 1.24, -2.45] },
+    { geom: getSharedBoxGeometry(0.54, 0.05, 0.38), matIdx: 4, pos: [1.45, 1.05, -2.1] },
     // Pinned Debt & Rent sticky notes on back wall above desk!
-    { geom: new THREE.BoxGeometry(0.44, 0.44, 0.04), matIdx: 7, pos: [1.15, 2.02, -2.86] },
-    { geom: new THREE.BoxGeometry(0.44, 0.44, 0.04), matIdx: 8, pos: [1.72, 1.94, -2.86] },
-    { geom: new THREE.BoxGeometry(0.36, 0.36, 0.04), matIdx: 7, pos: [2.22, 2.1, -2.86] },
+    { geom: getSharedBoxGeometry(0.44, 0.44, 0.04), matIdx: 7, pos: [1.15, 2.02, -2.86] },
+    { geom: getSharedBoxGeometry(0.44, 0.44, 0.04), matIdx: 8, pos: [1.72, 1.94, -2.86] },
+    { geom: getSharedBoxGeometry(0.36, 0.36, 0.04), matIdx: 7, pos: [2.22, 2.1, -2.86] },
     // Glowing morning window on left wall
-    { geom: new THREE.BoxGeometry(0.14, 1.45, 1.85), matIdx: 9, pos: [-3.16, 1.95, 0.8] },
+    { geom: getSharedBoxGeometry(0.14, 1.45, 1.85), matIdx: 9, pos: [-3.16, 1.95, 0.8] },
   ];
 
   const roomMesh = new THREE.Mesh(mergeTaggedBoxes(roomParts), [

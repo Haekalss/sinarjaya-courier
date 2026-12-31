@@ -203,7 +203,7 @@ export const PLOT_TWIST_DECK: PlotTwistEvent[] = [
     story:
       'Saat hampir lunas, HP kesayangan malah jatuh ke genangan hujan dan layarnya retak parah. Mau tidak mau ambil cicilan HP 5G baru supaya tetap bisa narik!',
     debtAdded: 400000,
-    creditor: 'Konter HP Kencana (Cicilan 5G)',
+    creditor: 'Konter HP Sinarjaya (Cicilan 5G)',
     badge: 'Pejuang Cicilan 5G',
     perkId: 'sinyal_5g',
     perkLabel: 'Sinyal 5G (+10% peluang order cepat / Gacor)',
@@ -239,7 +239,7 @@ export const PLOT_TWIST_DECK: PlotTwistEvent[] = [
     story:
       'Ada promo helm full-face retro dan jaket waterproof kelas berat yang bisa dicicil tanpa DP. Tangan langsung gatal klik beli!',
     debtAdded: 280000,
-    creditor: 'Distro Kencana (Cicilan Apparel)',
+    creditor: 'Distro Sinar (Cicilan Apparel)',
     badge: 'Gaya Tetap Nomor Satu',
     perkId: 'jaket_badai',
     perkLabel: 'Jaket Anti-Badai (Kebal penurunan stamina ekstra saat hujan)',
@@ -443,17 +443,17 @@ export const OJEK_PASSENGER_LABELS = [
   'Antar Pelajar Sekolah',
   'Ojek Warga ke Pasar',
   'Antar Karyawan ke Balai',
-  'Ojek Santai ke Kencana',
+  'Ojek Santai ke Sinarjaya',
   'Antar Pulang ke Kampung',
 ];
 
 export const GHOST_LEGEND_ENTRIES = [
   {
-    title: 'Penumpang Beringin Bukit Cemara',
+    title: 'Penumpang Beringin Bukit Sinar',
     line: 'Turunin di dekat pohon beringin kosong ujung sana aja ya...',
   },
   {
-    title: 'Nonik Pucat Tepi Kaliwangi',
+    title: 'Nonik Pucat Tepi Sinar Timur',
     line: 'Rumah saya gelap di ujung sungai... jangan nengok ke belakang ya...',
   },
   {

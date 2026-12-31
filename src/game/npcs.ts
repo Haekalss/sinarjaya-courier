@@ -7,6 +7,7 @@ import type {
   TrafficLightState,
 } from '../types';
 import type { AiNpcDirector } from './aiNpcDirector';
+import { SpatialHashGrid } from './spatialHash';
 import type { BandungAudioEngine } from './audio';
 import { getPopulationFactorForHour, RIVAL_OJOL_PROFILES } from './constants';
 import {
@@ -30,27 +31,33 @@ import type { ProceduralTexturePack } from './textures';
 import {
   getTileAtWorld,
   gridToWorld,
+  type HalteAngkotSpot,
   type PolicePost,
   type TileKind,
   type WarkopSpot,
 } from './worldMap';
 
-const LIVING_HUBS: Record<string, { gx: number; gz: number; label: string }> = {
-  alun_alun: { gx: 42.5, gz: 41.2, label: 'Taman Alun-Alun Balai' },
-  kencana_tengah: { gx: 51.2, gz: 55.5, label: 'Koridor Kencana' },
-  sekolah: { gx: 42.5, gz: 22.8, label: 'Sekolah Negeri' },
-  warung_selatan: { gx: 39.0, gz: 82.8, label: 'Warung Bu Tati' },
-  pasar_malam: { gx: 46.2, gz: 82.8, label: 'Pasar Malam Selatan' },
-  warkop_oding: { gx: 61.5, gz: 79.0, label: 'Warkop Mang Oding' },
-  warkop_cemara: { gx: 61.5, gz: 19.0, label: 'Pangkalan Ojol Cemara' },
-  kontrakan: { gx: 70.2, gz: 54.6, label: 'Gang Tikus RT 04' },
-  spbu: { gx: 16.2, gz: 23.0, label: 'SPBU Arteri Barat' },
-  bengkel: { gx: 56.2, gz: 57.5, label: 'Bengkel Kang Ujang' },
-  cemara_utara: { gx: 36.0, gz: 10.2, label: 'Bukit Cemara' },
-  arteri_barat: { gx: 16.2, gz: 55.5, label: 'Arteri Barat' },
+type HubActivity = 'shop' | 'coffee' | 'stretch' | 'social' | 'observe';
+
+const LIVING_HUBS: Record<
+  string,
+  { gx: number; gz: number; faceGx: number; faceGz: number; activity: HubActivity; label: string }
+> = {
+  alun_alun: { gx: 42.5, gz: 41.2, faceGx: 42.5, faceGz: 36.0, activity: 'observe', label: 'Taman Alun-Alun Balai' },
+  sinar_tengah: { gx: 51.2, gz: 55.5, faceGx: 49.0, faceGz: 55.5, activity: 'shop', label: 'Koridor Sinar' },
+  sekolah: { gx: 42.5, gz: 22.8, faceGx: 42.5, faceGz: 15.0, activity: 'social', label: 'Sekolah Negeri' },
+  warung_selatan: { gx: 39.0, gz: 82.8, faceGx: 39.0, faceGz: 78.0, activity: 'shop', label: 'Warung Bu Tati' },
+  pasar_malam: { gx: 46.2, gz: 82.8, faceGx: 46.2, faceGz: 78.0, activity: 'shop', label: 'Pasar Malam Selatan' },
+  warkop_oding: { gx: 61.5, gz: 79.0, faceGx: 61.5, faceGz: 75.5, activity: 'coffee', label: 'Warkop Mang Oding' },
+  warkop_utara: { gx: 61.5, gz: 19.0, faceGx: 61.5, faceGz: 15.5, activity: 'coffee', label: 'Pangkalan Ojol Utara' },
+  kontrakan: { gx: 70.2, gz: 54.6, faceGx: 74.0, faceGz: 54.6, activity: 'social', label: 'Gang Tikus RT 04' },
+  spbu: { gx: 16.2, gz: 23.0, faceGx: 22.5, faceGz: 17.5, activity: 'observe', label: 'SPBU Arteri Barat' },
+  bengkel: { gx: 56.2, gz: 57.5, faceGx: 61.5, faceGz: 53.5, activity: 'observe', label: 'Bengkel Kang Ujang' },
+  bukit_sinar: { gx: 36.0, gz: 10.2, faceGx: 36.0, faceGz: 6.0, activity: 'stretch', label: 'Bukit Sinar' },
+  arteri_barat: { gx: 16.2, gz: 55.5, faceGx: 13.5, faceGz: 55.5, activity: 'observe', label: 'Arteri Barat' },
 };
 const LIVING_HUB_KEYS = Object.keys(LIVING_HUBS);
-const SHELTER_HUB_KEYS = ['warkop_oding', 'warkop_cemara', 'warung_selatan', 'pasar_malam', 'alun_alun', 'bengkel'];
+const SHELTER_HUB_KEYS = ['warkop_oding', 'warkop_utara', 'warung_selatan', 'pasar_malam', 'alun_alun', 'bengkel'];
 
 interface PedNode {
   id: number;
@@ -167,12 +174,18 @@ interface TrafficAgent {
   fromNode: string;
   toNode: string;
   prevNode: string;
+  plannedNextNode: string | null;
+  turnSignal: 'none' | 'left' | 'right' | 'hazard';
   baseSpeed: number;
   currentSpeed: number;
   cruisePhase: number;
   weekendOnly: boolean;
   ngetemTimer: number;
   ngetemCooldown: number;
+  halteStopTimer: number;
+  halteCooldown: number;
+  activeHalteId: string | null;
+  passengersOnboard: number;
   yieldBoostTimer: number;
   bumpPauseTimer: number;
   waitTimer: number;
@@ -209,9 +222,83 @@ interface ParkedVehicleAgent {
   collider: ColliderBox;
 }
 
-interface SpbuQueueVehicle {
-  mesh: THREE.Mesh;
+interface SpbuCarAgent {
+  id: string;
+  rig: VehicleRig;
+  wpIdx: number;
+  speed: number;
+  state: 'driving' | 'refueling';
+  refuelTimer: number;
   collider: ColliderBox;
+}
+
+interface SpbuBikeAgent {
+  id: string;
+  rig: RivalScooterRig;
+  wpIdx: number;
+  speed: number;
+  state: 'driving' | 'refueling';
+  refuelTimer: number;
+  collider: ColliderBox;
+}
+
+interface SpbuAttendantAgent {
+  id: string;
+  side: 'north' | 'south';
+  rig: HumanNpcRig;
+  baseX: number;
+  baseZ: number;
+  baseYaw: number;
+  talkCooldown: number;
+  pumpingActive: boolean;
+}
+
+interface HaltePassengerAgent {
+  id: string;
+  halte: HalteAngkotSpot;
+  rig: HumanNpcRig;
+  waitX: number;
+  waitZ: number;
+  state: 'waiting' | 'boarding' | 'riding' | 'alighting' | 'respawning';
+  timer: number;
+  targetX: number;
+  targetZ: number;
+  vehicleId: string | null;
+  walkPhase: number;
+  seed: number;
+  talkCooldown: number;
+}
+
+interface CafePatronAgent {
+  id: string;
+  rig: HumanNpcRig;
+  x: number;
+  z: number;
+  yaw: number;
+  seed: number;
+  isBarista: boolean;
+  talkCooldown: number;
+}
+
+interface KopdarBikeAgent {
+  id: string;
+  mesh: THREE.Mesh;
+  x: number;
+  z: number;
+  yaw: number;
+  weekendOnly: boolean;
+  collider: ColliderBox;
+}
+
+interface KopdarBikerAgent {
+  id: string;
+  rig: HumanNpcRig;
+  x: number;
+  z: number;
+  yaw: number;
+  seed: number;
+  weekendOnly: boolean;
+  talkCooldown: number;
 }
 
 interface StreetNpcAgent {
@@ -230,7 +317,12 @@ interface StreetNpcAgent {
     | 'ibu'
     | 'pelajar'
     | 'pengamen'
-    | 'ojol_warkop';
+    | 'ojol_warkop'
+    | 'sweeper'
+    | 'bengkel_cust'
+    | 'porter'
+    | 'school_parent';
+  schedule?: 'always' | 'school_rush' | 'market' | 'evening';
   speaker: string;
   rig: HumanNpcRig;
   homeX: number;
@@ -240,6 +332,7 @@ interface StreetNpcAgent {
   t: number;
   dir: number;
   speed: number;
+  currentSpeed: number;
   popRank: number;
   actionTimer: number;
   startledTimer: number;
@@ -252,11 +345,14 @@ interface StreetNpcAgent {
   dodgeZ: number;
   goalPath: { x: number; z: number }[];
   goalHubKey: string;
+  hubActivity: HubActivity;
+  hubFaceYaw: number;
   lingerTimer: number;
   chatTimer: number;
   chatCooldown: number;
   chatPartnerYaw: number;
   crossingWaitTimer: number;
+  onRoadCrossing: boolean;
   rainSeeking: boolean;
   stuckTimer: number;
   smoothDirX: number;
@@ -287,6 +383,8 @@ interface RivalOjolAgent {
   bumpPauseTimer: number;
   knockdownTimer: number;
   honkCooldown: number;
+  pauseTimer: number;
+  pauseCooldown: number;
   racingPickup: { x: number; z: number } | null;
   collider: ColliderBox;
 }
@@ -324,6 +422,9 @@ interface CatAgent {
   dir: number;
   walkSpeed: number;
   hopTimer: number;
+  napTimer: number;
+  napCooldown: number;
+  spookRunTimer: number;
   collider: ColliderBox;
 }
 
@@ -339,6 +440,9 @@ export interface LivingWorldUpdateResult {
   jamNotification: { text: string; tone: 'warning' | 'success' } | null;
   visibleDynamic: number;
   culledDynamic: number;
+  lod0Count: number;
+  lod1Count: number;
+  lod2Count: number;
 }
 
 export class BandungLivingWorld {
@@ -348,7 +452,19 @@ export class BandungLivingWorld {
 
   private readonly traffic: TrafficAgent[] = [];
   private readonly parkedVehicles: ParkedVehicleAgent[] = [];
-  private readonly spbuQueueVisuals: SpbuQueueVehicle[] = [];
+  private readonly spbuCars: SpbuCarAgent[] = [];
+  private readonly spbuBikes: SpbuBikeAgent[] = [];
+  private readonly spbuAttendants: SpbuAttendantAgent[] = [];
+  private readonly halteSpots: HalteAngkotSpot[];
+  private readonly haltePassengers: HaltePassengerAgent[] = [];
+  private readonly cafePatrons: CafePatronAgent[] = [];
+  private readonly kopdarBikes: KopdarBikeAgent[] = [];
+  private readonly kopdarBikers: KopdarBikerAgent[] = [];
+  private halteBoardingTotal = 0;
+  private halteAlightingTotal = 0;
+  private spbuCarTrack: { x: number; z: number; isPump?: boolean }[] = [];
+  private spbuBikeTrack: { x: number; z: number; isPump?: boolean }[] = [];
+  private spbuCenter = { x: 0, z: 0 };
   private readonly npcs: StreetNpcAgent[] = [];
   private readonly cats: CatAgent[] = [];
   private readonly rivalOjols: RivalOjolAgent[] = [];
@@ -356,7 +472,8 @@ export class BandungLivingWorld {
   private readonly ghosts: GhostAgent[] = [];
   private readonly policePosts: PolicePost[];
   private readonly worldGrid: TileKind[][];
-  private readonly worldColliders: ColliderBox[];
+  private readonly staticColliderHash: SpatialHashGrid;
+  private readonly tmpStaticQuery: ColliderBox[] = [];
   private readonly aiDirector: AiNpcDirector | null;
 
   // Organic Bottleneck Traffic Jam Zones (visible stalled angkot + cones + ordered bumper-to-bumper queue + klakson!).
@@ -372,6 +489,10 @@ export class BandungLivingWorld {
   private lastJamIdx = -1;
   private jamWaveTimer = 0;
   private jamHornSpeechCooldown = 0;
+  private ambientSpeechCooldown = 0;
+  private npcFrameCounter = 0;
+  private readonly npcBuckets = new Map<number, StreetNpcAgent[]>();
+  private readonly tmpNpcNeighbors: StreetNpcAgent[] = [];
 
   // Parking traffic hold & exclusion bounds.
   private trafficHoldZone: { x: number; z: number; timer: number } | null = null;
@@ -391,11 +512,19 @@ export class BandungLivingWorld {
     spbuQueueAnchors: { x: number; z: number; yaw: number }[],
     worldGrid: TileKind[][],
     worldColliders: ColliderBox[],
-    aiDirector: AiNpcDirector | null = null
+    aiDirector: AiNpcDirector | null = null,
+    staticColliderHash?: SpatialHashGrid,
+    halteSpots: HalteAngkotSpot[] = [],
+    outdoorCafePos?: { x: number; z: number },
+    kopdarPos?: { x: number; z: number }
   ) {
     this.policePosts = policePosts;
+    this.halteSpots = halteSpots;
     this.worldGrid = worldGrid;
-    this.worldColliders = worldColliders;
+    this.staticColliderHash = staticColliderHash ?? new SpatialHashGrid(8.0);
+    if (!staticColliderHash) {
+      this.staticColliderHash.rebuild(worldColliders);
+    }
     this.aiDirector = aiDirector;
     this.carRoadGraph = buildRoadGraph(false);
     this.ojolRoadGraph = buildRoadGraph(true);
@@ -427,12 +556,216 @@ export class BandungLivingWorld {
     this.buildPedestrianGraph();
     this.spawnTraffic(mats);
     this.spawnParkedVehicles(mats, parkedSlots);
-    this.spawnSpbuQueueVehicles(mats, spbuQueueAnchors);
+    this.spawnSpbuLiveQueue(texPack, mats, spbuQueueAnchors);
+    this.spawnHaltePassengers(texPack, mats);
+    if (outdoorCafePos) this.spawnOutdoorCafePatrons(texPack, mats, outdoorCafePos);
+    if (kopdarPos) this.spawnKopdarMeetup(texPack, mats, kopdarPos);
     this.initDynamicJamSystem();
     this.spawnStreetNpcs(texPack, mats, policePosts, warkopSpots);
     this.spawnCats(texPack, mats);
     this.spawnRivalOjols(texPack, mats);
     this.spawnNightThreats(texPack, mats);
+  }
+
+  private spawnHaltePassengers(texPack: ProceduralTexturePack, mats: SharedMaterialLibrary): void {
+    const outfits = [
+      { shirt: '#3a6e9c', pants: '#252d3c', longHair: false, bag: true },
+      { shirt: '#c76152', pants: '#2e2a38', longHair: true, bag: false },
+      { shirt: '#2f7a5e', pants: '#26303d', longHair: false, bag: true },
+      { shirt: '#8a5282', pants: '#252a36', longHair: true, bag: true },
+      { shirt: '#d48636', pants: '#2c303a', longHair: false, bag: false },
+      { shirt: '#4c759e', pants: '#242c38', longHair: true, bag: true },
+      { shirt: '#b84f5c', pants: '#283040', longHair: false, bag: true },
+      { shirt: '#3d7c68', pants: '#2b2e38', longHair: true, bag: false },
+    ];
+    let pIdx = 0;
+    for (const h of this.halteSpots) {
+      // Tangent axis along the Halte bench facing the avenue (+shelterYaw forward is roadward).
+      const roadX = Math.sin(h.shelterYaw);
+      const roadZ = Math.cos(h.shelterYaw);
+      const benchX = roadZ;
+      const benchZ = -roadX;
+      for (let slot = 0; slot < 2; slot++) {
+        const of = outfits[pIdx % outfits.length];
+        const sideShift = slot === 0 ? -0.78 : 0.65;
+        const wx = h.shelterX + benchX * sideShift + roadX * 0.45;
+        const wz = h.shelterZ + benchZ * sideShift + roadZ * 0.45;
+        const rig = createHumanNpcRig(texPack, mats, {
+          shirt: of.shirt,
+          pants: of.pants,
+          skin: pIdx % 2 === 0 ? '#e5b892' : '#d8a27c',
+          hair: '#1e1917',
+          hasLongHair: of.longHair,
+          hasBackpack: of.bag,
+          hasUmbrella: true,
+          umbrellaColor: pIdx % 2 === 0 ? '#4e83b8' : '#e89b3c',
+          seed: 510 + pIdx,
+        });
+        rig.root.position.set(wx, 0, wz);
+        rig.root.rotation.y = h.shelterYaw;
+        this.group.add(rig.root);
+        this.haltePassengers.push({
+          id: `halte_pax_${h.id}_${slot}`,
+          halte: h,
+          rig,
+          waitX: wx,
+          waitZ: wz,
+          state: 'waiting',
+          timer: 0,
+          targetX: wx,
+          targetZ: wz,
+          vehicleId: null,
+          walkPhase: pIdx * 1.1,
+          seed: 510 + pIdx,
+          talkCooldown: 0,
+        });
+        pIdx++;
+      }
+    }
+  }
+
+  private spawnOutdoorCafePatrons(
+    texPack: ProceduralTexturePack,
+    mats: SharedMaterialLibrary,
+    cafePos: { x: number; z: number }
+  ): void {
+    // 1 friendly espresso Barista behind the counter + 4 outdoor patio patrons chatting over coffee!
+    const defs: {
+      ox: number;
+      oz: number;
+      yaw: number;
+      shirt: string;
+      vest?: string;
+      longHair: boolean;
+      isBarista: boolean;
+      glasses?: boolean;
+    }[] = [
+      { ox: 0.0, oz: -1.35, yaw: 0, shirt: '#f0ece0', vest: '#4a3426', longHair: false, isBarista: true },
+      { ox: -1.95, oz: 1.22, yaw: -Math.PI * 0.45, shirt: '#c7684a', longHair: true, isBarista: false },
+      { ox: -3.4, oz: 1.22, yaw: Math.PI * 0.45, shirt: '#3a6c8e', longHair: false, isBarista: false, glasses: true },
+      { ox: -0.74, oz: 1.52, yaw: Math.PI * 0.48, shirt: '#3c7a5e', longHair: true, isBarista: false },
+      { ox: 0.74, oz: 1.52, yaw: -Math.PI * 0.48, shirt: '#82548c', longHair: false, isBarista: false },
+      { ox: 1.98, oz: 1.22, yaw: Math.PI * 0.45, shirt: '#d48636', longHair: true, isBarista: false },
+    ];
+    defs.forEach((d, i) => {
+      const rig = createHumanNpcRig(texPack, mats, {
+        shirt: d.shirt,
+        vestAccent: d.vest,
+        pants: '#262d3b',
+        skin: i % 2 === 0 ? '#e6b892' : '#d59e78',
+        hair: '#1e1917',
+        hasLongHair: d.longHair,
+        hasGlasses: d.glasses,
+        hasCoffeeCup: !d.isBarista,
+        seed: 550 + i,
+      });
+      const px = cafePos.x + d.ox;
+      const pz = cafePos.z + d.oz;
+      rig.root.position.set(px, 0.18, pz);
+      rig.root.rotation.y = d.yaw;
+      this.group.add(rig.root);
+      this.cafePatrons.push({
+        id: `cafe_patron_${i}`,
+        rig,
+        x: px,
+        z: pz,
+        yaw: d.yaw,
+        seed: 550 + i,
+        isBarista: d.isBarista,
+        talkCooldown: i * 1.8,
+      });
+    });
+  }
+
+  private spawnKopdarMeetup(
+    texPack: ProceduralTexturePack,
+    mats: SharedMaterialLibrary,
+    kopdarPos: { x: number; z: number }
+  ): void {
+    // 6 custom parked motorbikes neatly angled in a biker kopdar semicircle (2 weekday eve, ALL 6 on Weekends!).
+    const bikeSlots: { ox: number; oz: number; yaw: number; pal: number; weekendOnly: boolean }[] = [
+      { ox: -2.55, oz: 0.95, yaw: 0.35, pal: 0, weekendOnly: false },
+      { ox: 2.55, oz: 0.95, yaw: -0.35, pal: 2, weekendOnly: false },
+      { ox: -1.55, oz: 1.35, yaw: 0.18, pal: 1, weekendOnly: true },
+      { ox: -0.5, oz: 1.48, yaw: 0.05, pal: 3, weekendOnly: true },
+      { ox: 0.55, oz: 1.48, yaw: -0.05, pal: 4, weekendOnly: true },
+      { ox: 1.58, oz: 1.35, yaw: -0.18, pal: 5, weekendOnly: true },
+    ];
+    bikeSlots.forEach((bs, idx) => {
+      const mesh = createParkedVehicle(mats, false, bs.pal);
+      const bx = kopdarPos.x + bs.ox;
+      const bz = kopdarPos.z + bs.oz;
+      mesh.position.set(bx, 0, bz);
+      mesh.rotation.y = bs.yaw;
+      mesh.visible = false;
+      this.group.add(mesh);
+
+      const collider: ColliderBox = {
+        minX: bx - 0.38,
+        maxX: bx + 0.38,
+        minZ: bz - 0.72,
+        maxZ: bz + 0.72,
+        kind: 'vehicle',
+        solid: false,
+        tag: 'Motor Kopdar',
+      };
+      this.dynamicColliders.push(collider);
+      this.kopdarBikes.push({
+        id: `kopdar_bike_${idx}`,
+        mesh,
+        x: bx,
+        z: bz,
+        yaw: bs.yaw,
+        weekendOnly: bs.weekendOnly,
+        collider,
+      });
+    });
+
+    // 5 expressive Anak Motor bikers in riding jackets & caps hanging out at Basecamp!
+    const bikerSlots: {
+      ox: number;
+      oz: number;
+      yaw: number;
+      shirt: string;
+      vest: string;
+      hat: string;
+      coffee: boolean;
+      weekendOnly: boolean;
+    }[] = [
+      { ox: -2.05, oz: -0.55, yaw: 0.55, shirt: '#1f2533', vest: '#e08a28', hat: '#b8342b', coffee: true, weekendOnly: false },
+      { ox: 1.95, oz: -0.55, yaw: -0.55, shirt: '#2b2226', vest: '#d94436', hat: '#1e2536', coffee: false, weekendOnly: false },
+      { ox: -0.95, oz: -0.82, yaw: 0.2, shirt: '#233b54', vest: '#f2c14e', hat: '#232836', coffee: true, weekendOnly: true },
+      { ox: 0.12, oz: -0.92, yaw: 0.0, shirt: '#3b2422', vest: '#e89b3c', hat: '#c93a2b', coffee: false, weekendOnly: true },
+      { ox: 1.08, oz: -0.78, yaw: -0.25, shirt: '#1d362d', vest: '#f0ece0', hat: '#1e2536', coffee: true, weekendOnly: true },
+    ];
+    bikerSlots.forEach((bk, idx) => {
+      const rig = createHumanNpcRig(texPack, mats, {
+        shirt: bk.shirt,
+        vestAccent: bk.vest,
+        pants: '#1c202b',
+        skin: idx % 2 === 0 ? '#d8a27c' : '#e5b892',
+        hair: '#1a1715',
+        hatColor: bk.hat,
+        hasCoffeeCup: bk.coffee,
+        seed: 580 + idx,
+      });
+      const px = kopdarPos.x + bk.ox;
+      const pz = kopdarPos.z + bk.oz;
+      rig.root.position.set(px, 0, pz);
+      rig.root.rotation.y = bk.yaw;
+      rig.root.visible = false;
+      this.group.add(rig.root);
+      this.kopdarBikers.push({
+        id: `kopdar_biker_${idx}`,
+        rig,
+        x: px,
+        z: pz,
+        yaw: bk.yaw,
+        seed: 580 + idx,
+        weekendOnly: bk.weekendOnly,
+        talkCooldown: idx * 2.2,
+      });
+    });
   }
 
   private spawnParkedVehicles(mats: SharedMaterialLibrary, slots: ParkedVehicleSpec[]): void {
@@ -462,32 +795,162 @@ export class BandungLivingWorld {
     }
   }
 
-  private spawnSpbuQueueVehicles(
+  private spawnSpbuLiveQueue(
+    texPack: ProceduralTexturePack,
     mats: SharedMaterialLibrary,
     anchors: { x: number; z: number; yaw: number }[]
   ): void {
-    anchors.forEach((a, idx) => {
-      const isCar = idx % 2 === 1;
-      const mesh = createParkedVehicle(mats, isCar, idx + 2);
-      mesh.position.set(a.x, 0, a.z);
-      mesh.rotation.y = a.yaw;
-      mesh.visible = false;
-      this.group.add(mesh);
+    const fallback = gridToWorld(22.5, 17.5);
+    const cx = anchors[0]?.x ?? fallback.x;
+    const cz = anchors[0]?.z ?? fallback.z;
+    this.spbuCenter = { x: cx, z: cz };
 
-      const hw = isCar ? 0.75 : 0.34;
-      const hl = isCar ? 1.48 : 0.7;
+    // Lane A (North Car & Angkot Drive-Through): glides under glowing SPBU canopy beside North dispenser, loops via North apron.
+    this.spbuCarTrack = [
+      { x: cx - 7.4, z: cz - 4.4 },
+      { x: cx - 6.8, z: cz - 1.98 },
+      { x: cx + 0.2, z: cz - 1.98, isPump: true },
+      { x: cx + 6.9, z: cz - 1.98 },
+      { x: cx + 7.2, z: cz - 6.4 },
+      { x: cx - 7.2, z: cz - 6.4 },
+    ];
+
+    // Lane B (South Motor & Ojol Drive-Through): queues behind West dispenser, exits South-East so player East bay stays 100% clear!
+    this.spbuBikeTrack = [
+      { x: cx - 7.4, z: cz + 4.8 },
+      { x: cx - 6.8, z: cz + 2.02 },
+      { x: cx - 1.45, z: cz + 2.02, isPump: true },
+      { x: cx + 0.55, z: cz + 5.1 },
+      { x: cx + 6.8, z: cz + 5.1 },
+      { x: cx - 6.4, z: cz + 5.8 },
+    ];
+
+    // 4 real animated cars & angkots staggered neatly along the North SPBU queue!
+    const carSeeds: { wpIdx: number; frac: number; isAngkot: boolean; palette: number; refuel?: number }[] = [
+      { wpIdx: 2, frac: 0, isAngkot: false, palette: 2, refuel: 4.2 },
+      { wpIdx: 1, frac: 0.48, isAngkot: true, palette: 0 },
+      { wpIdx: 0, frac: 0.35, isAngkot: false, palette: 4 },
+      { wpIdx: 5, frac: 0.55, isAngkot: true, palette: 3 },
+    ];
+    carSeeds.forEach((seed, idx) => {
+      const rig = createVehicleRig(mats, seed.isAngkot, seed.palette);
+      const a = this.spbuCarTrack[seed.wpIdx];
+      const b = this.spbuCarTrack[(seed.wpIdx + 1) % this.spbuCarTrack.length];
+      const prev = this.spbuCarTrack[(seed.wpIdx + this.spbuCarTrack.length - 1) % this.spbuCarTrack.length];
+      const sx = seed.refuel ? a.x : THREE.MathUtils.lerp(a.x, b.x, seed.frac);
+      const sz = seed.refuel ? a.z : THREE.MathUtils.lerp(a.z, b.z, seed.frac);
+      const yaw = seed.refuel
+        ? Math.atan2(a.x - prev.x, a.z - prev.z)
+        : Math.atan2(b.x - a.x, b.z - a.z);
+      rig.root.position.set(sx, 0, sz);
+      rig.root.rotation.y = yaw;
+      rig.root.visible = false;
+      this.group.add(rig.root);
+
       const collider: ColliderBox = {
-        minX: a.x - hl,
-        maxX: a.x + hl,
-        minZ: a.z - hw,
-        maxZ: a.z + hw,
+        minX: sx - 1.5,
+        maxX: sx + 1.5,
+        minZ: sz - 0.85,
+        maxZ: sz + 0.85,
         kind: 'vehicle',
         solid: false,
-        tag: 'Antrean SPBU',
+        tag: seed.isAngkot ? 'Angkot Antre SPBU' : 'Mobil Antre SPBU',
       };
       this.dynamicColliders.push(collider);
-      this.spbuQueueVisuals.push({ mesh, collider });
+      this.spbuCars.push({
+        id: `spbu_car_${idx}`,
+        rig,
+        wpIdx: seed.refuel ? 2 : (seed.wpIdx + 1) % this.spbuCarTrack.length,
+        speed: 0,
+        state: seed.refuel ? 'refueling' : 'driving',
+        refuelTimer: seed.refuel ?? 0,
+        collider,
+      });
     });
+
+    // 6 real animated motorbikes WITH helmeted everyday riders & rival ojols queueing in South lane!
+    const bikePalettes = [
+      { jacket: '#2ea853', helmet: '#1f7a3d', bike: '#222c38' },
+      { jacket: '#3a6696', helmet: '#d9d4c7', bike: '#9e3832' },
+      { jacket: '#e06d24', helmet: '#e89b3c', bike: '#2b3342' },
+      { jacket: '#7c4e7a', helmet: '#2a2e38', bike: '#3b7562' },
+      { jacket: '#2b8a78', helmet: '#f0ece0', bike: '#2d4b73' },
+      { jacket: '#b85442', helmet: '#232833', bike: '#cfc2a5' },
+    ];
+    const bikeSeeds: { wpIdx: number; frac: number; refuel?: number }[] = [
+      { wpIdx: 2, frac: 0, refuel: 3.6 },
+      { wpIdx: 1, frac: 0.62 },
+      { wpIdx: 1, frac: 0.22 },
+      { wpIdx: 0, frac: 0.45 },
+      { wpIdx: 5, frac: 0.4 },
+      { wpIdx: 4, frac: 0.35 },
+    ];
+    bikeSeeds.forEach((seed, idx) => {
+      const rig = createRivalScooterRig(texPack, mats, bikePalettes[idx % bikePalettes.length], false);
+      const a = this.spbuBikeTrack[seed.wpIdx];
+      const b = this.spbuBikeTrack[(seed.wpIdx + 1) % this.spbuBikeTrack.length];
+      const prev = this.spbuBikeTrack[(seed.wpIdx + this.spbuBikeTrack.length - 1) % this.spbuBikeTrack.length];
+      const sx = seed.refuel ? a.x : THREE.MathUtils.lerp(a.x, b.x, seed.frac);
+      const sz = seed.refuel ? a.z : THREE.MathUtils.lerp(a.z, b.z, seed.frac);
+      const yaw = seed.refuel
+        ? Math.atan2(a.x - prev.x, a.z - prev.z)
+        : Math.atan2(b.x - a.x, b.z - a.z);
+      rig.root.position.set(sx, 0, sz);
+      rig.root.rotation.y = yaw;
+      rig.root.visible = false;
+      this.group.add(rig.root);
+
+      const collider: ColliderBox = {
+        minX: sx - 0.52,
+        maxX: sx + 0.52,
+        minZ: sz - 0.52,
+        maxZ: sz + 0.52,
+        kind: 'vehicle',
+        solid: false,
+        tag: 'Motor Antre SPBU',
+      };
+      this.dynamicColliders.push(collider);
+      this.spbuBikes.push({
+        id: `spbu_bike_${idx}`,
+        rig,
+        wpIdx: seed.refuel ? 2 : (seed.wpIdx + 1) % this.spbuBikeTrack.length,
+        speed: 0,
+        state: seed.refuel ? 'refueling' : 'driving',
+        refuelTimer: seed.refuel ?? 0,
+        collider,
+      });
+    });
+
+    // 2 animated Petugas SPBU in iconic Indonesian red-white uniform + fuel nozzle!
+    const attDefs: { id: string; side: 'north' | 'south'; x: number; z: number; yaw: number; seed: number }[] = [
+      { id: 'spbu_att_north', side: 'north', x: cx + 0.2, z: cz - 1.05, yaw: Math.PI, seed: 410 },
+      { id: 'spbu_att_south', side: 'south', x: cx - 1.25, z: cz + 1.08, yaw: 0, seed: 415 },
+    ];
+    for (const ad of attDefs) {
+      const rig = createHumanNpcRig(texPack, mats, {
+        shirt: '#c92a24',
+        vestAccent: '#f4ede0',
+        pants: '#1f2836',
+        skin: ad.side === 'north' ? '#d9a47c' : '#e5b892',
+        hair: '#1c1816',
+        hatColor: '#b5211b',
+        hasNozzle: true,
+        seed: ad.seed,
+      });
+      rig.root.position.set(ad.x, 0, ad.z);
+      rig.root.rotation.y = ad.yaw;
+      this.group.add(rig.root);
+      this.spbuAttendants.push({
+        id: ad.id,
+        side: ad.side,
+        rig,
+        baseX: ad.x,
+        baseZ: ad.z,
+        baseYaw: ad.yaw,
+        talkCooldown: 2.0,
+        pumpingActive: false,
+      });
+    }
   }
 
   public findNearbyParkingAttendant(
@@ -932,12 +1395,21 @@ export class BandungLivingWorld {
     x: number,
     z: number,
     pad: number,
-    parkedPlayerBox: ColliderBox | null
+    parkedPlayerBox: ColliderBox | null,
+    activePlayerBox: ColliderBox | null = null
   ): boolean {
     if (this.isInsideFlyoverZone(x, z)) return true;
-    for (const box of this.worldColliders) {
+    const nearby = this.staticColliderHash.queryPoint(x, z, pad + 0.2, this.tmpStaticQuery);
+    for (let i = 0; i < nearby.length; i++) {
+      const box = nearby[i];
       if (!box.solid) continue;
       if (x > box.minX - pad && x < box.maxX + pad && z > box.minZ - pad && z < box.maxZ + pad) {
+        return true;
+      }
+    }
+    if (activePlayerBox && activePlayerBox.solid) {
+      const b = activePlayerBox;
+      if (x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) {
         return true;
       }
     }
@@ -949,6 +1421,7 @@ export class BandungLivingWorld {
     }
     for (const pv of this.parkedVehicles) {
       if (!pv.collider.solid) continue;
+      if (Math.abs(x - pv.spec.x) > 3.2 || Math.abs(z - pv.spec.z) > 3.2) continue;
       const b = pv.collider;
       if (x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) {
         return true;
@@ -958,7 +1431,9 @@ export class BandungLivingWorld {
   }
 
   private isVehicleBlockedByBuilding(x: number, z: number, pad = 1.05): boolean {
-    for (const box of this.worldColliders) {
+    const nearby = this.staticColliderHash.queryPoint(x, z, pad + 0.2, this.tmpStaticQuery);
+    for (let i = 0; i < nearby.length; i++) {
+      const box = nearby[i];
       if (!box.solid || box.kind !== 'building') continue;
       if (x > box.minX - pad && x < box.maxX + pad && z > box.minZ - pad && z < box.maxZ + pad) {
         return true;
@@ -1172,83 +1647,104 @@ export class BandungLivingWorld {
     };
   }
 
+  private rebuildNpcSpatialBuckets(): void {
+    for (const arr of this.npcBuckets.values()) arr.length = 0;
+    for (let i = 0; i < this.npcs.length; i++) {
+      const npc = this.npcs[i];
+      if (!npc.collider.solid || npc.knockdownTimer > 0) continue;
+      const cx = Math.floor(npc.rig.root.position.x * 0.25);
+      const cz = Math.floor(npc.rig.root.position.z * 0.25);
+      const key = ((cx + 256) << 10) | (cz + 256);
+      let bucket = this.npcBuckets.get(key);
+      if (!bucket) {
+        bucket = [];
+        this.npcBuckets.set(key, bucket);
+      }
+      bucket.push(npc);
+    }
+  }
+
+  private queryNearbyNpcs(x: number, z: number): StreetNpcAgent[] {
+    const out = this.tmpNpcNeighbors;
+    out.length = 0;
+    const cx = Math.floor(x * 0.25);
+    const cz = Math.floor(z * 0.25);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const key = ((cx + dx + 256) << 10) | (cz + dz + 256);
+        const bucket = this.npcBuckets.get(key);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) out.push(bucket[i]);
+      }
+    }
+    return out;
+  }
+
+  private pushOutOfBox(pos: THREE.Vector3, box: ColliderBox, pad: number): boolean {
+    const cx = Math.max(box.minX, Math.min(pos.x, box.maxX));
+    const cz = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
+    const dx = pos.x - cx;
+    const dz = pos.z - cz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq >= pad * pad) return false;
+    const dist = Math.sqrt(dSq);
+    if (dist > 0.0005) {
+      const push = pad - dist + 0.025;
+      pos.x += (dx / dist) * push;
+      pos.z += (dz / dist) * push;
+    } else {
+      const left = Math.abs(pos.x - box.minX);
+      const right = Math.abs(box.maxX - pos.x);
+      const top = Math.abs(pos.z - box.minZ);
+      const bot = Math.abs(box.maxZ - pos.z);
+      const m = Math.min(left, right, top, bot);
+      if (m === left) pos.x = box.minX - pad - 0.025;
+      else if (m === right) pos.x = box.maxX + pad + 0.025;
+      else if (m === top) pos.z = box.minZ - pad - 0.025;
+      else pos.z = box.maxZ + pad + 0.025;
+    }
+    return true;
+  }
+
   private resolveNpcWorldCollision(
     pos: THREE.Vector3,
     pad: number,
-    parkedPlayerBox: ColliderBox | null
+    parkedPlayerBox: ColliderBox | null,
+    activePlayerBox: ColliderBox | null = null
   ): boolean {
     let collided = false;
-    for (let pass = 0; pass < 3; pass++) {
-      for (const box of this.worldColliders) {
+    for (let pass = 0; pass < 2; pass++) {
+      const nearby = this.staticColliderHash.queryPoint(pos.x, pos.z, pad + 0.35, this.tmpStaticQuery);
+      for (let i = 0; i < nearby.length; i++) {
+        const box = nearby[i];
         if (!box.solid) continue;
-        const cx = Math.max(box.minX, Math.min(pos.x, box.maxX));
-        const cz = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
-        const dx = pos.x - cx;
-        const dz = pos.z - cz;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < pad * pad) {
-          collided = true;
-          const dist = Math.sqrt(dSq);
-          if (dist > 0.0005) {
-            const push = pad - dist + 0.03;
-            pos.x += (dx / dist) * push;
-            pos.z += (dz / dist) * push;
-          } else {
-            const left = Math.abs(pos.x - box.minX);
-            const right = Math.abs(box.maxX - pos.x);
-            const top = Math.abs(pos.z - box.minZ);
-            const bot = Math.abs(box.maxZ - pos.z);
-            const m = Math.min(left, right, top, bot);
-            if (m === left) pos.x = box.minX - pad - 0.03;
-            else if (m === right) pos.x = box.maxX + pad + 0.03;
-            else if (m === top) pos.z = box.minZ - pad - 0.03;
-            else pos.z = box.maxZ + pad + 0.03;
-          }
-        }
+        if (this.pushOutOfBox(pos, box, pad)) collided = true;
+      }
+      if (activePlayerBox && activePlayerBox.solid) {
+        if (this.pushOutOfBox(pos, activePlayerBox, pad + 0.08)) collided = true;
       }
       if (parkedPlayerBox && parkedPlayerBox.solid) {
-        const b = parkedPlayerBox;
-        const cx = Math.max(b.minX, Math.min(pos.x, b.maxX));
-        const cz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
-        const dx = pos.x - cx;
-        const dz = pos.z - cz;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < pad * pad) {
-          collided = true;
-          const dist = Math.max(0.001, Math.sqrt(dSq));
-          pos.x += (dx / dist) * (pad - dist + 0.03);
-          pos.z += (dz / dist) * (pad - dist + 0.03);
-        }
+        if (this.pushOutOfBox(pos, parkedPlayerBox, pad + 0.05)) collided = true;
       }
-      for (const pv of this.parkedVehicles) {
+      for (let i = 0; i < this.parkedVehicles.length; i++) {
+        const pv = this.parkedVehicles[i];
         if (!pv.collider.solid) continue;
-        const b = pv.collider;
-        const cx = Math.max(b.minX, Math.min(pos.x, b.maxX));
-        const cz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
-        const dx = pos.x - cx;
-        const dz = pos.z - cz;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < pad * pad) {
-          collided = true;
-          const dist = Math.max(0.001, Math.sqrt(dSq));
-          pos.x += (dx / dist) * (pad - dist + 0.03);
-          pos.z += (dz / dist) * (pad - dist + 0.03);
-        }
+        if (Math.abs(pos.x - pv.spec.x) > 3.2 || Math.abs(pos.z - pv.spec.z) > 3.2) continue;
+        if (this.pushOutOfBox(pos, pv.collider, pad)) collided = true;
       }
-      for (const v of this.traffic) {
+      for (let i = 0; i < this.traffic.length; i++) {
+        const v = this.traffic[i];
         if (!v.collider.solid) continue;
-        const b = v.collider;
-        const cx = Math.max(b.minX, Math.min(pos.x, b.maxX));
-        const cz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
-        const dx = pos.x - cx;
-        const dz = pos.z - cz;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < pad * pad) {
-          collided = true;
-          const dist = Math.max(0.001, Math.sqrt(dSq));
-          pos.x += (dx / dist) * (pad - dist + 0.03);
-          pos.z += (dz / dist) * (pad - dist + 0.03);
-        }
+        const vp = v.rig.root.position;
+        if (Math.abs(pos.x - vp.x) > 3.4 || Math.abs(pos.z - vp.z) > 3.4) continue;
+        if (this.pushOutOfBox(pos, v.collider, pad)) collided = true;
+      }
+      for (let i = 0; i < this.rivalOjols.length; i++) {
+        const o = this.rivalOjols[i];
+        if (!o.collider.solid || o.knockdownTimer > 0) continue;
+        const op = o.rig.root.position;
+        if (Math.abs(pos.x - op.x) > 2.2 || Math.abs(pos.z - op.z) > 2.2) continue;
+        if (this.pushOutOfBox(pos, o.collider, pad)) collided = true;
       }
     }
     return collided;
@@ -1287,10 +1783,11 @@ export class BandungLivingWorld {
     return null;
   }
 
-  // Pre-validated obstacle-free Sidewalk & Crosswalk Graph so pedestrians NEVER walk into building walls!
   private isStaticObstacleAt(x: number, z: number, pad: number): boolean {
     if (this.isInsideFlyoverZone(x, z)) return true;
-    for (const box of this.worldColliders) {
+    const nearby = this.staticColliderHash.queryPoint(x, z, pad + 0.2, this.tmpStaticQuery);
+    for (let i = 0; i < nearby.length; i++) {
+      const box = nearby[i];
       if (!box.solid) continue;
       if (x > box.minX - pad && x < box.maxX + pad && z > box.minZ - pad && z < box.maxZ + pad) {
         return true;
@@ -1500,12 +1997,12 @@ export class BandungLivingWorld {
     } else if (!LIVING_HUBS[chosenHub] || chosenHub === npc.goalHubKey) {
       const pool =
         hour < 10.5
-          ? ['sekolah', 'warkop_cemara', 'kencana_tengah', 'spbu', 'alun_alun']
+          ? ['sekolah', 'warkop_utara', 'sinar_tengah', 'spbu', 'alun_alun']
           : hour < 15.5
-            ? ['warung_selatan', 'alun_alun', 'kencana_tengah', 'bengkel', 'warkop_oding']
+            ? ['warung_selatan', 'alun_alun', 'sinar_tengah', 'bengkel', 'warkop_oding']
             : hour < 20.5
-              ? ['pasar_malam', 'alun_alun', 'warkop_oding', 'cemara_utara', 'warung_selatan']
-              : ['kontrakan', 'warkop_oding', 'arteri_barat', 'kencana_tengah'];
+              ? ['pasar_malam', 'alun_alun', 'warkop_oding', 'bukit_sinar', 'warung_selatan']
+              : ['kontrakan', 'warkop_oding', 'arteri_barat', 'sinar_tengah'];
       chosenHub = pool[Math.floor(Math.random() * pool.length)];
       npc.rainSeeking = false;
     } else {
@@ -1513,14 +2010,48 @@ export class BandungLivingWorld {
     }
 
     npc.goalHubKey = chosenHub;
+    const hubDef = LIVING_HUBS[chosenHub] ?? LIVING_HUBS.alun_alun;
+    npc.hubActivity = npc.kind === 'jogger' ? 'stretch' : hubDef.activity;
+    const hubPos = gridToWorld(hubDef.gx, hubDef.gz);
+    const facePos = gridToWorld(hubDef.faceGx, hubDef.faceGz);
+    npc.hubFaceYaw = Math.atan2(facePos.x - hubPos.x, facePos.z - hubPos.z);
+
+    const activityLines: Record<HubActivity, string[]> = {
+      shop: [
+        'Bu, bungkus satu porsi sama es teh ya!',
+        'Gorengannya masih anget kan Mang?',
+        'Pedas sedang aja ya Bu, makasih!',
+      ],
+      coffee: [
+        'Kopi item satu gelas Mang, santai dulu!',
+        'Ngadem sebentar sambil cek HP di Warkop.',
+      ],
+      stretch: [
+        'Peregangan dulu bentar biar gak kram!',
+        'Segar banget udara Sinarjaya hari ini!',
+      ],
+      social: [
+        'Ramai banget hari ini di sekitar sini ya!',
+        'Ketemu tetangga, ngobrol sebentar ah.',
+      ],
+      observe: [
+        'Suasana kota Sinarjaya makin rapi aja nih.',
+        'Lagi nunggu jemputan di pinggir jalan.',
+      ],
+    };
     if (seed) {
       if (npc.kind === 'walker' || npc.kind === 'pkl_buyer' || npc.kind === 'ibu' || npc.kind === 'kantor') {
         npc.speaker = seed.name;
       }
       npc.banterLine = forceShelter
         ? 'Hujan deras nih, berteduh dulu ah di kanopi!'
-        : seed.banter;
+        : Math.random() < 0.55
+          ? activityLines[npc.hubActivity][Math.floor(Math.random() * activityLines[npc.hubActivity].length)]
+          : seed.banter;
       npc.dodgeLine = seed.dodgeLine;
+    } else if (!forceShelter) {
+      npc.banterLine =
+        activityLines[npc.hubActivity][Math.floor(Math.random() * activityLines[npc.hubActivity].length)];
     }
     npc.goalPath = this.buildSidewalkPath(npc.rig.root.position.x, npc.rig.root.position.z, chosenHub);
     npc.stuckTimer = 0;
@@ -1586,7 +2117,7 @@ export class BandungLivingWorld {
     // 24 persistent real Angkots & Cars roaming cleanly across the 4x5 main avenue grid (ZERO cars inside SPBU!).
     const seedEdges: [string, string, boolean, number, boolean, number][] = [
       ['n_1_0', 'n_1_1', true, 3.05, false, 0],
-      ['n_1_1', 'n_1_2', false, 3.55, false, 1],
+      ['n_1_1', 'n_1_2', true, 3.0, false, 1],
       ['n_1_2', 'n_1_3', true, 2.95, false, 2],
       ['n_1_4', 'n_1_3', false, 3.45, false, 3],
       ['n_0_1', 'n_0_2', false, 3.7, false, 4],
@@ -1597,12 +2128,13 @@ export class BandungLivingWorld {
       ['n_2_4', 'rb_S', false, 3.3, false, 6],
       ['n_3_0', 'n_3_1', true, 2.9, false, 3],
       ['n_3_1', 'n_3_2', false, 3.25, false, 4],
+      ['n_3_2', 'n_3_1', true, 2.95, false, 0],
       ['n_3_3', 'n_3_2', true, 2.9, false, 1],
       ['n_3_4', 'n_3_3', false, 3.2, false, 5],
       ['n_1_0', 'n_2_0', false, 3.5, false, 4],
       ['n_3_0', 'n_2_0', true, 3.0, false, 1],
       ['n_1_1', 'n_2_1', true, 2.95, false, 0],
-      ['n_2_1', 'n_3_1', false, 3.3, false, 6],
+      ['n_2_1', 'n_3_1', true, 3.0, false, 6],
       ['n_3_1', 'n_2_1', false, 3.25, false, 2],
       ['n_1_3', 'rb_W', false, 3.2, false, 3],
       ['n_3_3', 'rb_E', true, 2.9, false, 2],
@@ -1643,12 +2175,18 @@ export class BandungLivingWorld {
         fromNode: fromId,
         toNode: toId,
         prevNode: fromId,
+        plannedNextNode: null,
+        turnSignal: 'none',
         baseSpeed: speed,
         currentSpeed: speed * 0.65,
         cruisePhase: idx * 1.17,
         weekendOnly,
         ngetemTimer: 0,
-        ngetemCooldown: 8 + (idx % 6) * 3.8,
+        ngetemCooldown: 38 + (idx % 6) * 7.5,
+        halteStopTimer: 0,
+        halteCooldown: 1.5 + (idx % 3) * 1.2,
+        activeHalteId: null,
+        passengersOnboard: isAngkot ? 1 + (idx % 3) : 0,
         yieldBoostTimer: 0,
         bumpPauseTimer: 0,
         waitTimer: 0,
@@ -1679,7 +2217,8 @@ export class BandungLivingWorld {
       speed: number,
       yaw = 0,
       pad = 0.34,
-      cartWheels?: THREE.Group[]
+      cartWheels?: THREE.Group[],
+      schedule: StreetNpcAgent['schedule'] = 'always'
     ) => {
       rig.root.position.set(home.x, 0, home.z);
       rig.root.rotation.y = yaw;
@@ -1699,6 +2238,7 @@ export class BandungLivingWorld {
       this.npcs.push({
         id,
         kind,
+        schedule,
         speaker,
         rig,
         homeX: home.x,
@@ -1708,8 +2248,9 @@ export class BandungLivingWorld {
         t: Math.random() * 0.6,
         dir: 1,
         speed,
+        currentSpeed: 0,
         popRank:
-          kind === 'polisi' || kind === 'ojol_warkop' || kind === 'satpam'
+          kind === 'polisi' || kind === 'ojol_warkop' || kind === 'satpam' || kind === 'sweeper' || kind === 'bengkel_cust'
             ? 0
             : (this.npcs.length * 0.37) % 1,
         actionTimer: 1.5 + Math.random() * 2,
@@ -1723,11 +2264,14 @@ export class BandungLivingWorld {
         dodgeZ: 0,
         goalPath: [{ x: end.x, z: end.z }],
         goalHubKey: LIVING_HUB_KEYS[this.npcs.length % LIVING_HUB_KEYS.length],
+        hubActivity: 'observe',
+        hubFaceYaw: yaw,
         lingerTimer: Math.random() * 2.5,
         chatTimer: 0,
         chatCooldown: 6 + Math.random() * 14,
         chatPartnerYaw: 0,
         crossingWaitTimer: 0,
+        onRoadCrossing: false,
         rainSeeking: false,
         stuckTimer: 0,
         smoothDirX: Math.sin(yaw),
@@ -1922,6 +2466,7 @@ export class BandungLivingWorld {
 
     // 9. Ojol Nongkrong / Warkop Hangout Companions sipping coffee at both Pangkalan Ojol!
     warkopSpots.forEach((ws, idx) => {
+      if (ws.id === 'kopi_senja') return;
       const offsets: [number, number, string, string][] = [
         [-1.3, -1.6, '#2ea853', 'Kang Ojol Ngetem'],
         [1.1, -1.5, '#e06d24', 'Bang Ojol Warkop'],
@@ -2060,6 +2605,151 @@ export class BandungLivingWorld {
       });
       registerNpc(`dist_npc_${i}`, 'pkl_buyer', ex.name, rig, ex.a, ex.b, 0.95 + (i % 3) * 0.12);
     });
+
+    // 14. Petugas Kebersihan (Tukang Sapu Jalanan) with animated sapu lidi + Pelanggan Bengkel!
+    [
+      { a: pt(37.4, 41.2), b: pt(47.2, 41.2), id: 'sweeper_alun' },
+      { a: pt(51.2, 50.5), b: pt(51.2, 60.5), id: 'sweeper_koridor' },
+    ].forEach((sw, i) => {
+      const rig = createHumanNpcRig(texPack, mats, {
+        shirt: '#e06b22',
+        vestAccent: '#d6f538',
+        pants: '#253142',
+        skin: i === 0 ? '#d8a27c' : '#c98e68',
+        hair: '#1e1917',
+        hatColor: '#1f589c',
+        hasBroom: true,
+        seed: 420 + i,
+      });
+      registerNpc(sw.id, 'sweeper', 'Petugas Kebersihan', rig, sw.a, sw.b, 0.62, i === 0 ? Math.PI / 2 : 0);
+    });
+
+    const bengkelCustRig = createHumanNpcRig(texPack, mats, {
+      shirt: '#3e6e94',
+      pants: '#29303e',
+      skin: '#e2b28d',
+      hair: '#221a16',
+      hatColor: '#2d3748',
+      seed: 430,
+    });
+    registerNpc(
+      'bengkel_cust_1',
+      'bengkel_cust',
+      'Pelanggan Bengkel',
+      bengkelCustRig,
+      pt(59.4, 56.2),
+      pt(59.4, 56.2),
+      0,
+      Math.PI * 0.72
+    );
+
+    // 15. Suasana Sekolah Negeri Sinarjaya (ramai pagi masuk & siang jam pulang sekolah!).
+    [
+      { a: pt(37.5, 22.8), b: pt(46.5, 22.8), shirt: '#eef2f7', pants: '#233a5c', longHair: false, name: 'Siswa Sinarjaya' },
+      { a: pt(47.2, 22.8), b: pt(38.0, 22.8), shirt: '#eef2f7', pants: '#233a5c', longHair: true, name: 'Siswi Sinarjaya' },
+      { a: pt(40.5, 21.8), b: pt(45.5, 21.8), shirt: '#eef2f7', pants: '#4d586b', longHair: false, name: 'Pelajar SMA' },
+      { a: pt(44.2, 22.2), b: pt(36.8, 22.8), shirt: '#eef2f7', pants: '#4d586b', longHair: true, name: 'Pelajar SMA' },
+    ].forEach((sc, i) => {
+      const rig = createHumanNpcRig(texPack, mats, {
+        shirt: sc.shirt,
+        pants: sc.pants,
+        skin: i % 2 === 0 ? '#ecc09e' : '#dba680',
+        hair: '#1c1816',
+        hasBackpack: true,
+        hasLongHair: sc.longHair,
+        hasUmbrella: true,
+        umbrellaColor: i % 2 === 0 ? '#3b73b8' : '#e08b36',
+        seed: 440 + i,
+      });
+      registerNpc(`school_kid_${i}`, 'pelajar', sc.name, rig, sc.a, sc.b, 1.32, 0, 0.34, undefined, 'school_rush');
+      const added = this.npcs[this.npcs.length - 1];
+      added.goalHubKey = 'sekolah';
+      added.goalPath = this.buildSidewalkPath(added.rig.root.position.x, added.rig.root.position.z, 'sekolah');
+    });
+
+    const parentRig = createHumanNpcRig(texPack, mats, {
+      shirt: '#b85b7a',
+      pants: '#2d2938',
+      skin: '#e5b792',
+      hair: '#1f1a18',
+      hasLongHair: true,
+      hasUmbrella: true,
+      umbrellaColor: '#b85b7a',
+      seed: 448,
+    });
+    registerNpc(
+      'school_parent_1',
+      'school_parent',
+      'Ibu Penjemput',
+      parentRig,
+      pt(44.8, 22.6),
+      pt(44.8, 22.6),
+      0,
+      Math.PI,
+      0.34,
+      undefined,
+      'school_rush'
+    );
+
+    // 16. Suasana Pasar Selatan (Kuli Panggul bawa peti kayu + Ibu-ibu & pembeli ramai di sekitar Pasar!).
+    [
+      { a: pt(37.5, 81.2), b: pt(48.5, 81.2), id: 'porter_pasar_1', shirt: '#5b6c52' },
+      { a: pt(46.8, 82.8), b: pt(38.2, 82.8), id: 'porter_pasar_2', shirt: '#7a523c' },
+    ].forEach((pr, i) => {
+      const rig = createHumanNpcRig(texPack, mats, {
+        shirt: pr.shirt,
+        pants: '#2c313d',
+        skin: '#c98e68',
+        hair: '#1e1a18',
+        hatColor: '#3a4252',
+        hasCrate: true,
+        seed: 452 + i,
+      });
+      registerNpc(pr.id, 'porter', 'Kuli Panggul Pasar', rig, pr.a, pr.b, 0.86, 0, 0.42, undefined, 'market');
+    });
+
+    [
+      { a: pt(38.4, 83.2), b: pt(47.2, 83.2), shirt: '#c7644a', name: 'Pembeli Pasar' },
+      { a: pt(45.5, 81.6), b: pt(39.0, 81.6), shirt: '#3f8266', name: 'Ibu Belanja' },
+      { a: pt(42.0, 83.2), b: pt(49.2, 83.2), shirt: '#7a5496', name: 'Warga Jajan' },
+    ].forEach((mk, i) => {
+      const rig = createHumanNpcRig(texPack, mats, {
+        shirt: mk.shirt,
+        pants: '#283040',
+        skin: i % 2 === 0 ? '#e6b892' : '#d59e78',
+        hair: '#1d1816',
+        hasBasket: i < 2,
+        hasLongHair: i !== 2,
+        hasUmbrella: true,
+        umbrellaColor: ['#d47448', '#3c8c6b', '#875ca8'][i],
+        seed: 460 + i,
+      });
+      registerNpc(`market_shopper_${i}`, 'ibu', mk.name, rig, mk.a, mk.b, 0.94, 0, 0.34, undefined, 'market');
+      const added = this.npcs[this.npcs.length - 1];
+      added.goalHubKey = i % 2 === 0 ? 'pasar_malam' : 'warung_selatan';
+      added.goalPath = this.buildSidewalkPath(added.rig.root.position.x, added.rig.root.position.z, added.goalHubKey);
+    });
+
+    // 17. Suasana Sore & Malam Hangat di Taman Alun-Alun!
+    [
+      { a: pt(38.8, 39.2), b: pt(46.5, 39.2), shirt: '#d4843e', name: 'Warga Sore Alun-Alun' },
+      { a: pt(46.0, 35.8), b: pt(38.5, 35.8), shirt: '#497a9e', name: 'Warga Malam Alun-Alun' },
+    ].forEach((ev, i) => {
+      const rig = createHumanNpcRig(texPack, mats, {
+        shirt: ev.shirt,
+        pants: '#252d3c',
+        skin: i === 0 ? '#ecc09e' : '#d8a27c',
+        hair: '#1c1816',
+        hasLongHair: i === 1,
+        hasUmbrella: true,
+        umbrellaColor: i === 0 ? '#e89b3c' : '#4e83b8',
+        seed: 470 + i,
+      });
+      registerNpc(`evening_alun_${i}`, 'walker', ev.name, rig, ev.a, ev.b, 1.0, 0, 0.34, undefined, 'evening');
+      const added = this.npcs[this.npcs.length - 1];
+      added.goalHubKey = 'alun_alun';
+      added.goalPath = this.buildSidewalkPath(added.rig.root.position.x, added.rig.root.position.z, 'alun_alun');
+    });
   }
 
   private spawnCats(texPack: ProceduralTexturePack, mats: SharedMaterialLibrary): void {
@@ -2100,6 +2790,9 @@ export class BandungLivingWorld {
         dir: 1,
         walkSpeed: c.spd,
         hopTimer: 0,
+        napTimer: 0,
+        napCooldown: 10 + idx * 5,
+        spookRunTimer: 0,
         collider,
       });
     });
@@ -2152,6 +2845,8 @@ export class BandungLivingWorld {
         bumpPauseTimer: 0,
         knockdownTimer: 0,
         honkCooldown: 2 + idx * 1.1,
+        pauseTimer: 0,
+        pauseCooldown: 16 + idx * 7,
         racingPickup: null,
         collider,
       });
@@ -2364,17 +3059,87 @@ export class BandungLivingWorld {
     return frustum.intersectsBox(this.tmpBox);
   }
 
+  // Distance-gated shadow caster toggle cached in userData so traversal only runs on LOD boundary crossings.
+  private setEntityShadowState(root: THREE.Object3D, enabled: boolean): void {
+    if (root.userData._shadowOn === enabled) return;
+    root.userData._shadowOn = enabled;
+    root.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) m.castShadow = enabled;
+    });
+  }
+
+  public getAtmosphereStats(): {
+    cafePatronsActive: number;
+    kopdarBikesActive: number;
+    kopdarBikersActive: number;
+    haltePassengersWaiting: number;
+    halteBoardingTotal: number;
+    halteAlightingTotal: number;
+  } {
+    let cafePatronsActive = 0;
+    for (const cp of this.cafePatrons) {
+      if (cp.rig.root.visible) cafePatronsActive++;
+    }
+    let kopdarBikesActive = 0;
+    for (const kb of this.kopdarBikes) {
+      if (kb.collider.solid) kopdarBikesActive++;
+    }
+    let kopdarBikersActive = 0;
+    for (const bk of this.kopdarBikers) {
+      if (bk.rig.root.visible) kopdarBikersActive++;
+    }
+    let haltePassengersWaiting = 0;
+    for (const hp of this.haltePassengers) {
+      if (hp.state === 'waiting') haltePassengersWaiting++;
+    }
+    return {
+      cafePatronsActive,
+      kopdarBikesActive,
+      kopdarBikersActive,
+      haltePassengersWaiting,
+      halteBoardingTotal: this.halteBoardingTotal,
+      halteAlightingTotal: this.halteAlightingTotal,
+    };
+  }
+
+  public stageAngkotAtHalteForInspection(halteId = 'halte_alun'): boolean {
+    const h = this.halteSpots.find((s) => s.id === halteId) ?? this.halteSpots[0];
+    if (!h) return false;
+    const angkot = this.traffic.find((v) => v.rig.isAngkot && v.collider.solid);
+    if (!angkot) return false;
+    const edgeMap: Record<string, [string, string]> = {
+      halte_sekolah: ['n_2_1', 'n_3_1'],
+      halte_alun: ['n_3_2', 'n_3_1'],
+      halte_arteri: ['n_1_1', 'n_1_2'],
+      halte_pasar: ['n_3_4', 'n_2_4'],
+    };
+    const pair = edgeMap[h.id] ?? ['n_3_2', 'n_3_1'];
+    angkot.fromNode = pair[0];
+    angkot.toNode = pair[1];
+    angkot.prevNode = pair[0];
+    angkot.plannedNextNode = null;
+    angkot.halteCooldown = 0;
+    angkot.halteStopTimer = 0;
+    angkot.passengersOnboard = Math.max(2, angkot.passengersOnboard);
+    angkot.rig.root.position.set(h.stopX - h.dirX * 5.2, 0, h.stopZ - h.dirZ * 5.2);
+    angkot.rig.root.rotation.y = Math.atan2(h.dirX, h.dirZ);
+    angkot.currentSpeed = 2.4;
+    return true;
+  }
+
   private updateDynamicJam(
     dt: number,
     playerX: number,
     playerZ: number,
-    isWeekend: boolean
+    isWeekend: boolean,
+    currentHour: number
   ): {
     activeJam: ActiveJamInfo | null;
     jamNotification: { text: string; tone: 'warning' | 'success' } | null;
     nearbyJamBoost: number;
   } {
-    // Organic bottleneck congestion on REAL persistent traffic: ZERO cars teleport in or vanish!
+    // Organic cause-and-effect congestion: time-of-day weighted causes + strict >= 34m anti-popup guard!
     let jamNotification: { text: string; tone: 'warning' | 'success' } | null = null;
     this.jamTimer -= dt;
 
@@ -2384,17 +3149,36 @@ export class BandungLivingWorld {
           .map((c, idx) => ({ c, idx }))
           .filter(({ c, idx }) => {
             if (idx === this.lastJamIdx) return false;
+            const distToHead = Math.hypot(playerX - c.headX, playerZ - c.headZ);
+            if (distToHead < 34) return false;
             const inside =
-              playerX > c.minX - 2 &&
-              playerX < c.maxX + 2 &&
-              playerZ > c.minZ - 2 &&
-              playerZ < c.maxZ + 2;
+              playerX > c.minX - 4 &&
+              playerX < c.maxX + 4 &&
+              playerZ > c.minZ - 4 &&
+              playerZ < c.maxZ + 4;
             return !inside;
           });
+        if (candidates.length === 0) {
+          this.jamTimer = 5.0;
+          this.clearJamBottleneck();
+          return { activeJam: null, jamNotification: null, nearbyJamBoost: 0 };
+        }
+
+        // Prefer time-of-day authentic congestion causes (School rush -> Sekolah, Market hours -> Pasar, Evening rush -> Koridor Sinar).
+        const preferredIdx =
+          (currentHour >= 7.0 && currentHour <= 9.25) || (currentHour >= 12.0 && currentHour <= 14.25)
+            ? 3 // Jl. Balai Utara & Sekolah
+            : (currentHour >= 10.0 && currentHour < 12.0) || (currentHour >= 16.0 && currentHour <= 19.5)
+              ? Math.random() < 0.65
+                ? 4 // Jl. Pasar Sinar Selatan
+                : 1 // Arteri Melati Selatan bongkar muat
+              : currentHour >= 17.0 && currentHour <= 21.0
+                ? 2 // Koridor Sinar Tengah jam pulang kerja
+                : -1;
+
         const chosen =
-          candidates.length > 0
-            ? candidates[Math.floor(Math.random() * candidates.length)]
-            : { c: this.jamCorridors[0], idx: 0 };
+          candidates.find((x) => x.idx === preferredIdx) ??
+          candidates[Math.floor(Math.random() * candidates.length)];
 
         this.activeJamIdx = chosen.idx;
         this.lastJamIdx = chosen.idx;
@@ -2403,7 +3187,7 @@ export class BandungLivingWorld {
         this.jamTimer = isWeekend ? 38 + Math.random() * 14 : 30 + Math.random() * 12;
         this.activateJamBottleneck(chosen.c);
         jamNotification = {
-          text: `Macet padat merayap di ${chosen.c.name} (${chosen.c.cause}).`,
+          text: `Padat merayap di ${chosen.c.name} (${chosen.c.cause}).`,
           tone: 'warning',
         };
       }
@@ -2419,13 +3203,13 @@ export class BandungLivingWorld {
       this.jamTimer = 8.0;
       this.clearJamBottleneck();
       jamNotification = {
-        text: `Angkot mogok sudah dievakuasi! Arus di ${cor.name} mulai lancar kembali!`,
+        text: `Antrean di ${cor.name} mulai terurai! Arus kembali lancar.`,
         tone: 'success',
       };
     } else if (this.jamPhase === 'clearing' && this.jamTimer <= 0) {
       this.jamPhase = 'clear';
       this.activeJamIdx = -1;
-      this.jamTimer = isWeekend ? 14 + Math.random() * 8 : 20 + Math.random() * 12;
+      this.jamTimer = isWeekend ? 16 + Math.random() * 8 : 22 + Math.random() * 12;
       this.clearJamBottleneck();
       return { activeJam: null, jamNotification: null, nearbyJamBoost: 0 };
     }
@@ -2461,9 +3245,11 @@ export class BandungLivingWorld {
       playerZ: number;
       playerSpeed: number;
       playerElevation: number;
+      activePlayerBox?: ColliderBox | null;
       parkedPlayerBox: ColliderBox | null;
       currentHour: number;
       spbuQueueCount: number;
+      spbuRefueling?: boolean;
       isWeekend: boolean;
       allowAngkotNgetem: boolean;
       isLateNight: boolean;
@@ -2479,6 +3265,9 @@ export class BandungLivingWorld {
       this.activeSpeeches[i].ttl -= dt;
       if (this.activeSpeeches[i].ttl <= 0) this.activeSpeeches.splice(i, 1);
     }
+    if (this.ambientSpeechCooldown > 0) this.ambientSpeechCooldown -= dt;
+    this.npcFrameCounter = (this.npcFrameCounter + 1) % 60;
+    const activePlayerBox = params.activePlayerBox ?? null;
     if (this.trafficHoldZone) {
       this.trafficHoldZone.timer -= dt;
       if (this.trafficHoldZone.timer <= 0) this.trafficHoldZone = null;
@@ -2492,6 +3281,12 @@ export class BandungLivingWorld {
     let ghostSpookedName: string | null = null;
     let visibleDynamic = 0;
     let culledDynamic = 0;
+    let lod0Count = 0;
+    let lod1Count = 0;
+    let lod2Count = 0;
+    const maxDynamicDistSq = 48 * 48;
+    const lod0DistSq = 22 * 22;
+    const lod1DistSq = 36 * 36;
 
     // 0a. Dynamic roadside parked vehicles (peak lunch/evening/PKL hours, thin out late night!).
     const hour = params.currentHour;
@@ -2506,39 +3301,345 @@ export class BandungLivingWorld {
         pv.mesh.visible = false;
         continue;
       }
-      const inView = this.inCameraFrustum(params.frustum, pv.spec.x, pv.spec.z, 2.0, 2.0, 2.0);
+      const pvDistSq =
+        (pv.spec.x - params.playerX) * (pv.spec.x - params.playerX) +
+        (pv.spec.z - params.playerZ) * (pv.spec.z - params.playerZ);
+      const inView =
+        pvDistSq <= maxDynamicDistSq &&
+        this.inCameraFrustum(params.frustum, pv.spec.x, pv.spec.z, 2.0, 2.0, 2.0);
       pv.mesh.visible = inView;
-      if (inView) visibleDynamic++;
-      else culledDynamic++;
+      if (inView) {
+        visibleDynamic++;
+        const lod = pvDistSq < lod0DistSq ? 0 : pvDistSq < lod1DistSq ? 1 : 2;
+        if (lod === 0) lod0Count++;
+        else if (lod === 1) lod1Count++;
+        else lod2Count++;
+        this.setEntityShadowState(pv.mesh, lod === 0);
+      } else {
+        culledDynamic++;
+      }
     }
 
-    // 0b. Dynamic SPBU queue vehicles inside forecourt.
-    this.spbuQueueVisuals.forEach((sv, idx) => {
-      const active = idx < params.spbuQueueCount;
-      sv.collider.solid = active;
+    // 0b. Live Dual-Lane SPBU Queue (moving cars/angkots + helmeted motorbikes + 2 animated Petugas SPBU!).
+    const spbuBlinkOn = Math.floor(elapsed * 2.5) % 2 === 0;
+    const activeCarLimit =
+      params.spbuQueueCount <= 2 ? 1 : params.spbuQueueCount <= 4 ? 2 : params.spbuQueueCount <= 7 ? 3 : 4;
+    const activeBikeLimit =
+      params.spbuQueueCount <= 2 ? 1 : params.spbuQueueCount <= 4 ? 2 : params.spbuQueueCount <= 7 ? 4 : 6;
+
+    let northPumpOccupied = false;
+    let southNpcPumpOccupied = false;
+    let northPumpPos: { x: number; z: number } | null = null;
+    let southPumpPos: { x: number; z: number } | null = null;
+
+    // Lane A: Cars & Angkots rolling through North SPBU bay!
+    for (let i = 0; i < this.spbuCars.length; i++) {
+      const car = this.spbuCars[i];
+      const active = i < activeCarLimit;
+      car.collider.solid = active;
       if (!active) {
-        sv.mesh.visible = false;
-        return;
+        car.rig.root.visible = false;
+        continue;
       }
-      const inView = this.inCameraFrustum(
-        params.frustum,
-        sv.mesh.position.x,
-        sv.mesh.position.z,
-        2.0,
-        2.0,
-        2.0
-      );
-      sv.mesh.visible = inView;
-      if (inView) visibleDynamic++;
-      else culledDynamic++;
-    });
+
+      const pos = car.rig.root.position;
+      const wp = this.spbuCarTrack[car.wpIdx];
+      const dx = wp.x - pos.x;
+      const dz = wp.z - pos.z;
+      const dist = Math.hypot(dx, dz);
+      const dirX = dist > 0.01 ? dx / dist : Math.sin(car.rig.root.rotation.y);
+      const dirZ = dist > 0.01 ? dz / dist : Math.cos(car.rig.root.rotation.y);
+      const rightX = -dirZ;
+      const rightZ = dirX;
+
+      if (car.state === 'refueling') {
+        northPumpOccupied = true;
+        northPumpPos = { x: pos.x, z: pos.z };
+        car.speed = 0;
+        car.refuelTimer -= dt;
+        car.rig.setBraking(true);
+        car.rig.setTurnSignal('none', false);
+        if (car.refuelTimer <= 0) {
+          car.state = 'driving';
+          car.wpIdx = (car.wpIdx + 1) % this.spbuCarTrack.length;
+        }
+      } else {
+        if (dist < 0.72) {
+          if (wp.isPump) {
+            car.state = 'refueling';
+            car.refuelTimer = 5.4 + (i % 3) * 1.05;
+            car.speed = 0;
+            northPumpOccupied = true;
+            northPumpPos = { x: pos.x, z: pos.z };
+          } else {
+            car.wpIdx = (car.wpIdx + 1) % this.spbuCarTrack.length;
+          }
+        }
+
+        let blocked = false;
+        for (let j = 0; j < activeCarLimit; j++) {
+          if (j === i) continue;
+          const other = this.spbuCars[j];
+          const rx = other.rig.root.position.x - pos.x;
+          const rz = other.rig.root.position.z - pos.z;
+          const fwd = rx * dirX + rz * dirZ;
+          const lat = Math.abs(rx * rightX + rz * rightZ);
+          if (fwd > 0.2 && fwd < 4.55 && lat < 1.65) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked && params.playerElevation < 1.0) {
+          const prx = params.playerX - pos.x;
+          const prz = params.playerZ - pos.z;
+          const pFwd = prx * dirX + prz * dirZ;
+          const pLat = Math.abs(prx * rightX + prz * rightZ);
+          if (pFwd > 0.2 && pFwd < 4.1 && pLat < 1.5) blocked = true;
+        }
+
+        const wantSpd = blocked || car.state === 'refueling' ? 0 : wp.isPump && dist < 2.2 ? 1.25 : 2.35;
+        car.speed += (wantSpd - car.speed) * Math.min(1, dt * (wantSpd < car.speed ? 10 : 3.4));
+        if (car.speed > 0.02) {
+          pos.x += dirX * car.speed * dt;
+          pos.z += dirZ * car.speed * dt;
+          const desiredYaw = Math.atan2(dirX, dirZ);
+          let yDiff = desiredYaw - car.rig.root.rotation.y;
+          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+          car.rig.root.rotation.y += yDiff * Math.min(1, dt * 5.8);
+          car.rig.setTurnSignal(
+            Math.abs(yDiff) > 0.22 ? (yDiff > 0 ? 'left' : 'right') : 'none',
+            spbuBlinkOn
+          );
+        } else {
+          car.rig.setTurnSignal('none', false);
+        }
+        car.rig.setBraking(blocked || wantSpd < 0.4);
+      }
+
+      const facingZ = Math.abs(Math.cos(car.rig.root.rotation.y)) > 0.5;
+      const rxC = facingZ ? car.rig.halfWidth : car.rig.halfLength;
+      const rzC = facingZ ? car.rig.halfLength : car.rig.halfWidth;
+      car.collider.minX = pos.x - rxC;
+      car.collider.maxX = pos.x + rxC;
+      car.collider.minZ = pos.z - rzC;
+      car.collider.maxZ = pos.z + rzC;
+
+      const distSq = (pos.x - params.playerX) ** 2 + (pos.z - params.playerZ) ** 2;
+      const inView =
+        distSq <= maxDynamicDistSq && this.inCameraFrustum(params.frustum, pos.x, pos.z, 2.2, 2.4, 2.2);
+      car.rig.root.visible = inView;
+      if (inView) {
+        visibleDynamic++;
+        const lod = distSq < lod0DistSq ? 0 : distSq < lod1DistSq ? 1 : 2;
+        if (lod === 0) lod0Count++;
+        else if (lod === 1) lod1Count++;
+        else lod2Count++;
+        this.setEntityShadowState(car.rig.root, lod === 0);
+        car.rig.bodyPivot.position.y = Math.sin(elapsed * 22 + i * 1.7) * 0.01;
+        for (const wpWheel of car.rig.wheelPivots) wpWheel.rotation.x += car.speed * dt * 3.1;
+      } else {
+        culledDynamic++;
+      }
+    }
+
+    // Lane B: Motorbikes WITH helmeted riders rolling through South-West SPBU dispenser (player East bay always open!).
+    for (let i = 0; i < this.spbuBikes.length; i++) {
+      const bike = this.spbuBikes[i];
+      const active = i < activeBikeLimit;
+      bike.collider.solid = active;
+      if (!active) {
+        bike.rig.root.visible = false;
+        continue;
+      }
+
+      const pos = bike.rig.root.position;
+      const wp = this.spbuBikeTrack[bike.wpIdx];
+      const dx = wp.x - pos.x;
+      const dz = wp.z - pos.z;
+      const dist = Math.hypot(dx, dz);
+      const dirX = dist > 0.01 ? dx / dist : Math.sin(bike.rig.root.rotation.y);
+      const dirZ = dist > 0.01 ? dz / dist : Math.cos(bike.rig.root.rotation.y);
+      const rightX = -dirZ;
+      const rightZ = dirX;
+
+      if (bike.state === 'refueling') {
+        southNpcPumpOccupied = true;
+        southPumpPos = { x: pos.x, z: pos.z };
+        bike.speed = 0;
+        // Advance queue visibly brisker while player is refueling right next door!
+        bike.refuelTimer -= dt * (params.spbuRefueling ? 1.55 : 1.0);
+        if (bike.refuelTimer <= 0) {
+          bike.state = 'driving';
+          bike.wpIdx = (bike.wpIdx + 1) % this.spbuBikeTrack.length;
+        }
+      } else {
+        if (dist < 0.62) {
+          if (wp.isPump) {
+            bike.state = 'refueling';
+            bike.refuelTimer = 3.8 + (i % 3) * 0.85;
+            bike.speed = 0;
+            southNpcPumpOccupied = true;
+            southPumpPos = { x: pos.x, z: pos.z };
+          } else {
+            bike.wpIdx = (bike.wpIdx + 1) % this.spbuBikeTrack.length;
+          }
+        }
+
+        let blocked = false;
+        for (let j = 0; j < activeBikeLimit; j++) {
+          if (j === i) continue;
+          const other = this.spbuBikes[j];
+          const rx = other.rig.root.position.x - pos.x;
+          const rz = other.rig.root.position.z - pos.z;
+          const fwd = rx * dirX + rz * dirZ;
+          const lat = Math.abs(rx * rightX + rz * rightZ);
+          if (fwd > 0.15 && fwd < 2.15 && lat < 0.95) {
+            blocked = true;
+            break;
+          }
+        }
+        if (!blocked && params.playerElevation < 1.0) {
+          const prx = params.playerX - pos.x;
+          const prz = params.playerZ - pos.z;
+          const pFwd = prx * dirX + prz * dirZ;
+          const pLat = Math.abs(prx * rightX + prz * rightZ);
+          if (pFwd > 0.15 && pFwd < 2.45 && pLat < 1.1) blocked = true;
+        }
+
+        const wantSpd = blocked || bike.state === 'refueling' ? 0 : wp.isPump && dist < 1.8 ? 1.15 : 2.3;
+        bike.speed += (wantSpd - bike.speed) * Math.min(1, dt * (wantSpd < bike.speed ? 11 : 4.2));
+        if (bike.speed > 0.02) {
+          pos.x += dirX * bike.speed * dt;
+          pos.z += dirZ * bike.speed * dt;
+          const desiredYaw = Math.atan2(dirX, dirZ);
+          let yDiff = desiredYaw - bike.rig.root.rotation.y;
+          while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+          while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+          bike.rig.root.rotation.y += yDiff * Math.min(1, dt * 7.2);
+          bike.rig.chassisPivot.rotation.z +=
+            (THREE.MathUtils.clamp(-yDiff * 0.2, -0.18, 0.18) - bike.rig.chassisPivot.rotation.z) *
+            Math.min(1, dt * 8);
+        } else {
+          bike.rig.chassisPivot.rotation.z *= 0.86;
+        }
+      }
+
+      bike.collider.minX = pos.x - 0.44;
+      bike.collider.maxX = pos.x + 0.44;
+      bike.collider.minZ = pos.z - 0.58;
+      bike.collider.maxZ = pos.z + 0.58;
+
+      const distSq = (pos.x - params.playerX) ** 2 + (pos.z - params.playerZ) ** 2;
+      const inView =
+        distSq <= maxDynamicDistSq && this.inCameraFrustum(params.frustum, pos.x, pos.z, 1.5, 2.2, 1.5);
+      bike.rig.root.visible = inView;
+      if (inView) {
+        visibleDynamic++;
+        const lod = distSq < lod0DistSq ? 0 : distSq < lod1DistSq ? 1 : 2;
+        if (lod === 0) lod0Count++;
+        else if (lod === 1) lod1Count++;
+        else lod2Count++;
+        this.setEntityShadowState(bike.rig.root, lod === 0);
+        bike.rig.frontWheelPivot.rotation.x += bike.speed * dt * 4.0;
+        bike.rig.rearWheelPivot.rotation.x += bike.speed * dt * 4.0;
+        bike.rig.chassisPivot.position.y =
+          bike.speed > 0.15 ? Math.sin(elapsed * 20 + i) * 0.011 : Math.sin(elapsed * 3.1 + i) * 0.008;
+        if (lod === 0) {
+          const look =
+            bike.speed < 0.2 ? Math.sin(elapsed * 0.9 + i * 1.4) * 0.36 : 0;
+          bike.rig.expression?.update(dt, elapsed, look);
+        }
+      } else {
+        culledDynamic++;
+      }
+    }
+
+    // 2 Animated Petugas SPBU (pumping nozzle, beckoning queue forward, stepping over to serve player!).
+    const spbuLines = [
+      'Dimulai dari nol ya Pak!',
+      'Pertalite penuh atau setengah Mas?',
+      'Maju yang belakang, jalur kosong!',
+      'Sudah penuh, hati-hati di jalan ya!',
+    ];
+    for (const att of this.spbuAttendants) {
+      if (att.talkCooldown > 0) att.talkCooldown -= dt;
+      const pos = att.rig.root.position;
+      const servingPlayer = att.side === 'south' && Boolean(params.spbuRefueling);
+      const targetX = servingPlayer ? this.spbuCenter.x + 1.15 : att.baseX;
+      const stepDx = targetX - pos.x;
+      if (Math.abs(stepDx) > 0.04) {
+        pos.x += Math.sign(stepDx) * Math.min(Math.abs(stepDx), 2.1 * dt);
+      }
+
+      const pumpTarget =
+        att.side === 'north'
+          ? northPumpPos
+          : servingPlayer
+            ? { x: params.playerX, z: params.playerZ }
+            : southPumpPos;
+      att.pumpingActive = att.side === 'north' ? northPumpOccupied : servingPlayer || southNpcPumpOccupied;
+
+      const wantYaw = pumpTarget
+        ? Math.atan2(pumpTarget.x - pos.x, pumpTarget.z - pos.z)
+        : att.baseYaw;
+      let yDiff = wantYaw - att.rig.root.rotation.y;
+      while (yDiff > Math.PI) yDiff -= Math.PI * 2;
+      while (yDiff < -Math.PI) yDiff += Math.PI * 2;
+      att.rig.root.rotation.y += yDiff * Math.min(1, dt * 7);
+
+      const distPlayerAtt = Math.hypot(pos.x - params.playerX, pos.z - params.playerZ);
+      if (
+        (servingPlayer || (distPlayerAtt < 6.0 && params.playerSpeed < 2.0 && this.ambientSpeechCooldown <= 0)) &&
+        att.talkCooldown <= 0 &&
+        att.pumpingActive
+      ) {
+        att.talkCooldown = servingPlayer ? 12.0 : 32.0;
+        if (!servingPlayer) this.ambientSpeechCooldown = 7.5;
+        const line = servingPlayer
+          ? 'Dimulai dari nol ya Kang! Tunggu sebentar ya!'
+          : spbuLines[Math.floor(Math.random() * spbuLines.length)];
+        this.addSpeech(att.id, 'Petugas SPBU', line, 'happy', pos.x, 1.9, pos.z, 2.8, servingPlayer ? 2 : 1);
+      }
+
+      const attDistSq = distPlayerAtt * distPlayerAtt;
+      const inView =
+        attDistSq <= maxDynamicDistSq && this.inCameraFrustum(params.frustum, pos.x, pos.z, 1.2, 2.2, 1.2);
+      att.rig.root.visible = inView;
+      if (inView) {
+        visibleDynamic++;
+        const lod = attDistSq < lod0DistSq ? 0 : 1;
+        if (lod === 0) lod0Count++;
+        else lod1Count++;
+        this.setEntityShadowState(att.rig.root, lod === 0);
+        if (att.pumpingActive) {
+          // Leaning slightly forward holding/pumping the red SPBU fuel nozzle!
+          att.rig.torsoPivot.rotation.x = 0.14;
+          att.rig.rightArmPivot.rotation.x = -1.05 + Math.sin(elapsed * 4.5 + (att.side === 'north' ? 0 : 2)) * 0.14;
+          att.rig.rightArmPivot.rotation.z = -0.12;
+          att.rig.leftArmPivot.rotation.x = -0.35 + Math.sin(elapsed * 2.2) * 0.08;
+        } else {
+          // Beckoning vehicles forward into the pump lane!
+          att.rig.torsoPivot.rotation.x = 0.02;
+          att.rig.rightArmPivot.rotation.x = -0.45;
+          att.rig.rightArmPivot.rotation.z = -0.05;
+          att.rig.leftArmPivot.rotation.x = -1.95 + Math.sin(elapsed * 6.5) * 0.35;
+        }
+        att.rig.bodyPivot.position.y = Math.sin(elapsed * 2.2 + pos.x) * 0.01;
+        if (lod === 0) {
+          att.rig.expression.update(dt, elapsed, Math.sin(elapsed * 0.8 + pos.x) * 0.25);
+        }
+      } else {
+        culledDynamic++;
+      }
+    }
 
     // 0c. Organic Bottleneck Traffic Jam Wave (visible stalled angkot + orderly queue + lively klakson chorus!).
     if (this.jamHornSpeechCooldown > 0) this.jamHornSpeechCooldown -= dt;
     const jamRes =
       hour >= 22.2
         ? { activeJam: null, jamNotification: null, nearbyJamBoost: 0 }
-        : this.updateDynamicJam(dt, params.playerX, params.playerZ, params.isWeekend);
+        : this.updateDynamicJam(dt, params.playerX, params.playerZ, params.isWeekend, hour);
     if (hour >= 22.2 && this.activeJamIdx >= 0) {
       this.activeJamIdx = -1;
       this.jamPhase = 'clear';
@@ -2601,11 +3702,28 @@ export class BandungLivingWorld {
       const along = (pos.x - fromNode.x) * segFwdX + (pos.z - fromNode.z) * segFwdZ;
       const remain = segLen - along;
 
+      if (remain < 9.5 && !v.plannedNextNode) {
+        v.plannedNextNode = this.pickNextRoadNode(this.carRoadGraph, v.fromNode, v.toNode, jamBiasPt);
+        const nextNode = this.carRoadGraph.get(v.plannedNextNode);
+        if (nextNode) {
+          const oDx = nextNode.x - toNode.x;
+          const oDz = nextNode.z - toNode.z;
+          const oLen = Math.max(0.01, Math.hypot(oDx, oDz));
+          const cross = segFwdX * (oDz / oLen) - segFwdZ * (oDx / oLen);
+          v.turnSignal = cross < -0.28 ? 'left' : cross > 0.28 ? 'right' : 'none';
+        } else {
+          v.turnSignal = 'none';
+        }
+      }
+
       if (remain < 1.85) {
-        const nextId = this.pickNextRoadNode(this.carRoadGraph, v.fromNode, v.toNode, jamBiasPt);
+        const nextId =
+          v.plannedNextNode ?? this.pickNextRoadNode(this.carRoadGraph, v.fromNode, v.toNode, jamBiasPt);
         v.prevNode = v.fromNode;
         v.fromNode = v.toNode;
         v.toNode = nextId;
+        v.plannedNextNode = null;
+        v.turnSignal = 'none';
       }
 
       // Strictly track the lane axis (use gentler inner offset on Bunderan roundabout ring!).
@@ -2620,22 +3738,121 @@ export class BandungLivingWorld {
       const dirX = dist > 0.001 ? dx / dist : segFwdX;
       const dirZ = dist > 0.001 ? dz / dist : segFwdZ;
 
-      if (v.rig.isAngkot && params.allowAngkotNgetem) {
-        if (v.ngetemTimer > 0) v.ngetemTimer -= dt;
-        else {
-          v.ngetemCooldown -= dt;
-          if (v.ngetemCooldown <= 0 && remain > 8 && !jamRes.activeJam) {
-            v.ngetemTimer = 3.5 + Math.random() * 2.5;
-            v.ngetemCooldown = 16 + Math.random() * 14;
+      if (v.rig.isAngkot) {
+        if (v.halteCooldown > 0) v.halteCooldown -= dt;
+        if (v.halteStopTimer > 0) {
+          v.halteStopTimer -= dt;
+          if (v.halteStopTimer <= 0) {
+            v.activeHalteId = null;
+          }
+        }
+        if (params.allowAngkotNgetem && v.halteStopTimer <= 0) {
+          if (v.ngetemTimer > 0) v.ngetemTimer -= dt;
+          else {
+            v.ngetemCooldown -= dt;
+            if (v.ngetemCooldown <= 0 && remain > 8 && !jamRes.activeJam) {
+              v.ngetemTimer = 3.0 + Math.random() * 2.0;
+              v.ngetemCooldown = 48 + Math.random() * 28;
+            }
           }
         }
       }
+
+      // Real Halte Angkot Transit Logic: signal left, brake smoothly at Halte curb, drop off & board real NPCs, then signal right!
+      let approachingHalte = false;
+      if (v.rig.isAngkot && v.halteStopTimer <= 0 && v.halteCooldown <= 0 && hour < 22.8) {
+        for (const h of this.halteSpots) {
+          const dirDot = segFwdX * h.dirX + segFwdZ * h.dirZ;
+          if (dirDot < 0.72) continue;
+          const rdx = h.stopX - pos.x;
+          const rdz = h.stopZ - pos.z;
+          const fwdToStop = rdx * segFwdX + rdz * segFwdZ;
+          const latToStop = Math.abs(rdx * laneLeftX + rdz * laneLeftZ);
+          if (latToStop > 2.35) continue;
+
+          const hasWaiting = this.haltePassengers.some(
+            (hp) => hp.halte.id === h.id && hp.state === 'waiting'
+          );
+          if (!hasWaiting && v.passengersOnboard <= 0) continue;
+
+          if (fwdToStop > 1.5 && fwdToStop < 9.5) {
+            approachingHalte = true;
+            break;
+          }
+          if (fwdToStop >= -1.2 && fwdToStop <= 1.5) {
+            v.halteStopTimer = 4.4;
+            v.halteCooldown = 16.0;
+            v.activeHalteId = h.id;
+            const doorX = pos.x + laneLeftX * 1.05;
+            const doorZ = pos.z + laneLeftZ * 1.05;
+
+            // 1) Board a waiting passenger from this Halte into the Angkot!
+            const waiter = this.haltePassengers.find(
+              (hp) => hp.halte.id === h.id && hp.state === 'waiting'
+            );
+            if (waiter) {
+              waiter.state = 'boarding';
+              waiter.vehicleId = v.id;
+              waiter.targetX = doorX;
+              waiter.targetZ = doorZ;
+              waiter.timer = 3.2;
+              const dPlayer = Math.hypot(pos.x - params.playerX, pos.z - params.playerZ);
+              if (dPlayer < 13 && this.ambientSpeechCooldown <= 0) {
+                this.ambientSpeechCooldown = 6.0;
+                this.addSpeech(
+                  `board_${waiter.id}`,
+                  'Penumpang Angkot',
+                  'Kiri Bang! Ikut naik ya!',
+                  'happy',
+                  waiter.rig.root.position.x,
+                  1.85,
+                  waiter.rig.root.position.z,
+                  2.6,
+                  1
+                );
+              }
+            }
+
+            // 2) Alight an onboard passenger out the left side door onto the Halte sidewalk!
+            if (v.passengersOnboard > 0) {
+              const rider = this.haltePassengers.find((hp) => hp.state === 'riding');
+              if (rider) {
+                rider.halte = h;
+                rider.state = 'alighting';
+                rider.vehicleId = null;
+                rider.rig.root.position.set(doorX, 0, doorZ);
+                rider.targetX = h.shelterX + h.dirX * 1.65;
+                rider.targetZ = h.shelterZ + h.dirZ * 1.65;
+                rider.timer = 4.0;
+                v.passengersOnboard = Math.max(0, v.passengersOnboard - 1);
+                this.halteAlightingTotal++;
+                const dPlayer = Math.hypot(pos.x - params.playerX, pos.z - params.playerZ);
+                if (dPlayer < 13 && this.ambientSpeechCooldown <= 0) {
+                  this.ambientSpeechCooldown = 6.0;
+                  this.addSpeech(
+                    `alight_${rider.id}`,
+                    'Penumpang Turun',
+                    'Kiri Bang! Makasih ya!',
+                    'neutral',
+                    doorX,
+                    1.85,
+                    doorZ,
+                    2.6,
+                    1
+                  );
+                }
+              }
+            }
+            break;
+          }
+        }
+      }
+
       if (v.yieldBoostTimer > 0) v.yieldBoostTimer -= dt;
       if (v.bumpPauseTimer > 0) v.bumpPauseTimer -= dt;
       if (v.honkCooldown > 0) v.honkCooldown -= dt;
       if (v.deadlockSkipTimer > 0) v.deadlockSkipTimer -= dt;
       v.rig.updateHonkVisual(dt);
-      v.rig.setHazardBlink(v.ngetemTimer > 0, hazardBlinkOn);
 
       const inJamCorridor = Boolean(
         jamRes.activeJam &&
@@ -2645,6 +3862,19 @@ export class BandungLivingWorld {
           pos.z >= jamRes.activeJam.minZ - 1.5 &&
           pos.z <= jamRes.activeJam.maxZ + 1.5
       );
+      const activeSignal =
+        v.halteStopTimer > 1.1
+          ? 'left'
+          : v.halteStopTimer > 0
+            ? 'right'
+            : approachingHalte
+              ? 'left'
+              : v.ngetemTimer > 0
+                ? 'hazard'
+                : v.turnSignal !== 'none' && remain < 9.5
+                  ? v.turnSignal
+                  : 'none';
+      v.rig.setTurnSignal(activeSignal, hazardBlinkOn);
 
       let blocked = false;
       let blockedBySameLane = false;
@@ -2798,8 +4028,9 @@ export class BandungLivingWorld {
       if (inJamCorridor) {
         desiredSpeed = jamWaveCrawl ? 1.25 : 0.14;
       }
+      if (approachingHalte) desiredSpeed = Math.min(desiredSpeed, 1.65);
       if (v.yieldBoostTimer > 0) desiredSpeed *= 1.32;
-      if (v.ngetemTimer > 0 || v.bumpPauseTimer > 0 || blocked) desiredSpeed = 0;
+      if (v.halteStopTimer > 0 || v.ngetemTimer > 0 || v.bumpPauseTimer > 0 || blocked) desiredSpeed = 0;
 
       // Lively Klakson Chorus! Stopped/crawling vehicles at red lights or parking jams honk audibly & visibly!
       const distToPlayer = Math.hypot(pos.x - params.playerX, pos.z - params.playerZ);
@@ -2929,14 +4160,23 @@ export class BandungLivingWorld {
         (pos.z - params.playerZ) * (pos.z - params.playerZ);
       if (pDistSq < 19 * 19) nearbyVehicles += v.currentSpeed < 0.85 ? 1.35 : 0.7;
 
-      const inView = this.inCameraFrustum(params.frustum, pos.x, pos.z, 2.2, 2.4, 2.2);
+      const inView =
+        pDistSq <= maxDynamicDistSq &&
+        this.inCameraFrustum(params.frustum, pos.x, pos.z, 2.2, 2.4, 2.2);
       v.rig.root.visible = inView;
       if (inView) {
         visibleDynamic++;
-        v.rig.bodyPivot.position.y = Math.sin(elapsed * 24 + pos.x) * 0.011;
-        v.rig.bodyPivot.rotation.x = v.bodyPitch;
-        v.rig.bodyPivot.rotation.z = v.bodyRoll;
-        for (const wp of v.rig.wheelPivots) wp.rotation.x += v.currentSpeed * dt * 3.1;
+        const lod = pDistSq < lod0DistSq ? 0 : pDistSq < lod1DistSq ? 1 : 2;
+        if (lod === 0) lod0Count++;
+        else if (lod === 1) lod1Count++;
+        else lod2Count++;
+        this.setEntityShadowState(v.rig.root, lod === 0);
+        if (lod < 2) {
+          v.rig.bodyPivot.position.y = Math.sin(elapsed * 24 + pos.x) * 0.011;
+          v.rig.bodyPivot.rotation.x = v.bodyPitch;
+          v.rig.bodyPivot.rotation.z = v.bodyRoll;
+          for (const wp of v.rig.wheelPivots) wp.rotation.x += v.currentSpeed * dt * 3.1;
+        }
       } else {
         culledDynamic++;
       }
@@ -2984,11 +4224,40 @@ export class BandungLivingWorld {
           pos.z,
           3.4
         );
+      }
+      if (ojol.pauseCooldown > 0) ojol.pauseCooldown -= dt;
+      if (ojol.pauseTimer > 0) {
+        ojol.pauseTimer -= dt;
+        if (ojol.racingPickup) ojol.pauseTimer = 0;
+        else spd = 0;
       } else if (!ojol.racingPickup && dist < 1.35) {
         const nextId = this.pickNextRoadNode(this.ojolRoadGraph, ojol.fromNode, ojol.toNode);
         ojol.prevNode = ojol.fromNode;
         ojol.fromNode = ojol.toNode;
         ojol.toNode = nextId;
+        // Realistic everyday Ojol pickup / checking app stop near hubs!
+        if (ojol.pauseCooldown <= 0 && Math.random() < 0.34) {
+          ojol.pauseTimer = 3.6 + Math.random() * 2.2;
+          ojol.pauseCooldown = 26 + Math.random() * 18;
+          if (Math.hypot(pos.x - params.playerX, pos.z - params.playerZ) < 11) {
+            const lines = [
+              'Ambil pesanan pelanggan bentar ya Kang!',
+              'Cek aplikasi dulu, moga dapet order gacor!',
+              'Nunggu resto bungkus pesenan nih...',
+            ];
+            this.addSpeech(
+              `pause_${ojol.id}`,
+              `${ojol.name} (${ojol.brand})`,
+              lines[Math.floor(Math.random() * lines.length)],
+              'neutral',
+              pos.x,
+              2.0,
+              pos.z,
+              3.0,
+              1
+            );
+          }
+        }
       }
 
       if (ojol.knockdownTimer > 0) {
@@ -3006,15 +4275,17 @@ export class BandungLivingWorld {
         spd = 0;
       }
       if (ojol.honkCooldown > 0) ojol.honkCooldown -= dt;
-      // Rival Ojols track lane centerline smoothly and brake cleanly behind cars, bottleneck, & other ojols!
+      // Rival Ojols track lane centerline smoothly and brake cleanly behind/beside cars, bottleneck, & other ojols!
       if (spd > 0 && dist > 0.05) {
         const lDirX = dx / dist;
         const lDirZ = dz / dist;
+        const lRightX = -lDirZ;
+        const lRightZ = lDirX;
         const lx = pos.x + lDirX * 2.95;
         const lz = pos.z + lDirZ * 2.95;
         let blockedByTraffic = false;
         if (this.jamBottleneckCollider.solid && activeCorridor) {
-          if (Math.hypot(activeCorridor.headX - lx, activeCorridor.headZ - lz) < 2.6) {
+          if (Math.hypot(activeCorridor.headX - lx, activeCorridor.headZ - lz) < 2.8) {
             spd = 0;
             blockedByTraffic = true;
           }
@@ -3022,7 +4293,11 @@ export class BandungLivingWorld {
         if (spd > 0) {
           for (const car of this.traffic) {
             if (!car.collider.solid) continue;
-            if (Math.hypot(car.rig.root.position.x - lx, car.rig.root.position.z - lz) < 2.55) {
+            const crx = car.rig.root.position.x - pos.x;
+            const crz = car.rig.root.position.z - pos.z;
+            const cFwd = crx * lDirX + crz * lDirZ;
+            const cLat = Math.abs(crx * lRightX + crz * lRightZ);
+            if (cFwd > -0.35 && cFwd < 3.65 && cLat < 1.55) {
               spd = 0;
               blockedByTraffic = true;
               break;
@@ -3032,7 +4307,11 @@ export class BandungLivingWorld {
         if (spd > 0) {
           for (const otherO of this.rivalOjols) {
             if (otherO === ojol || !otherO.collider.solid) continue;
-            if (Math.hypot(otherO.rig.root.position.x - lx, otherO.rig.root.position.z - lz) < 1.95) {
+            const orx = otherO.rig.root.position.x - pos.x;
+            const orz = otherO.rig.root.position.z - pos.z;
+            const oFwd = orx * lDirX + orz * lDirZ;
+            const oLat = Math.abs(orx * lRightX + orz * lRightZ);
+            if (oFwd > 0.1 && oFwd < 2.4 && oLat < 1.1) {
               spd = 0;
               break;
             }
@@ -3119,17 +4398,31 @@ export class BandungLivingWorld {
       ojol.collider.minZ = pos.z - 0.65;
       ojol.collider.maxZ = pos.z + 0.65;
 
-      const inView = this.inCameraFrustum(params.frustum, pos.x, pos.z, 1.5, 2.2, 1.5);
+      const oDistSq =
+        (pos.x - params.playerX) * (pos.x - params.playerX) +
+        (pos.z - params.playerZ) * (pos.z - params.playerZ);
+      const inView =
+        oDistSq <= maxDynamicDistSq &&
+        this.inCameraFrustum(params.frustum, pos.x, pos.z, 1.5, 2.2, 1.5);
       ojol.rig.root.visible = inView;
       if (inView) {
         visibleDynamic++;
-        ojol.rig.frontWheelPivot.rotation.x += spd * dt * 4.0;
-        ojol.rig.rearWheelPivot.rotation.x += spd * dt * 4.0;
-        ojol.rig.chassisPivot.position.y =
-          spd > 0.2 ? Math.sin(elapsed * 22 + pos.x) * 0.012 : Math.sin(elapsed * 3.2 + pos.z) * 0.008;
-        const ojolLook =
-          spd < 0.25 ? Math.sin(elapsed * 0.95 + pos.x) * 0.34 : THREE.MathUtils.clamp(ojol.rig.chassisPivot.rotation.z * -2.2, -0.45, 0.45);
-        ojol.rig.expression?.update(dt, elapsed, ojolLook);
+        const lod = oDistSq < lod0DistSq ? 0 : oDistSq < lod1DistSq ? 1 : 2;
+        if (lod === 0) lod0Count++;
+        else if (lod === 1) lod1Count++;
+        else lod2Count++;
+        this.setEntityShadowState(ojol.rig.root, lod === 0);
+        if (lod < 2) {
+          ojol.rig.frontWheelPivot.rotation.x += spd * dt * 4.0;
+          ojol.rig.rearWheelPivot.rotation.x += spd * dt * 4.0;
+          ojol.rig.chassisPivot.position.y =
+            spd > 0.2 ? Math.sin(elapsed * 22 + pos.x) * 0.012 : Math.sin(elapsed * 3.2 + pos.z) * 0.008;
+        }
+        if (lod === 0) {
+          const ojolLook =
+            spd < 0.25 ? Math.sin(elapsed * 0.95 + pos.x) * 0.34 : THREE.MathUtils.clamp(ojol.rig.chassisPivot.rotation.z * -2.2, -0.45, 0.45);
+          ojol.rig.expression?.update(dt, elapsed, ojolLook);
+        }
       } else {
         culledDynamic++;
       }
@@ -3297,19 +4590,61 @@ export class BandungLivingWorld {
       }
     }
 
-    // 5. Living City NPCs: time-scaled population (thinning out late at night!), dodge steps, & mutual knockdown!
+    // 5. Living City NPCs: spatial O(N) anti-overlap separation, predictive passing, & time-scheduled school/market life!
+    this.rebuildNpcSpatialBuckets();
     const rainOpen = params.rainIntensity > 0.14;
     const popFactor = getPopulationFactorForHour(hour);
-    for (const npc of this.npcs) {
-      // Scale active crowd smoothly by time of day (always keep Polantas, Satpam daytime, & Warkop ojols).
-      const hourActive =
-        npc.kind === 'polisi' ||
-        npc.kind === 'ojol_warkop' ||
-        (npc.kind === 'satpam' && hour >= 7.0 && hour <= 16.5) ||
-        npc.popRank <= popFactor;
+    const farTickParity = this.npcFrameCounter % 2;
+    for (let npcIdx = 0; npcIdx < this.npcs.length; npcIdx++) {
+      const npc = this.npcs[npcIdx];
+      // Time-scheduled crowd density: school rush (06:45-09:15 & 12:00-15:30), market bustle, & evening plaza!
+      let hourActive = false;
+      if (npc.schedule === 'school_rush') {
+        hourActive = (hour >= 6.75 && hour <= 9.25) || (hour >= 12.0 && hour <= 15.5);
+      } else if (npc.schedule === 'market') {
+        hourActive = (hour >= 6.5 && hour <= 14.5) || (hour >= 16.0 && hour <= 21.8);
+      } else if (npc.schedule === 'evening') {
+        hourActive = hour >= 16.0 && hour <= 22.5;
+      } else {
+        hourActive =
+          npc.kind === 'polisi' ||
+          npc.kind === 'ojol_warkop' ||
+          (npc.kind === 'satpam' && hour >= 7.0 && hour <= 16.5) ||
+          (npc.kind === 'sweeper' && hour >= 6.0 && hour <= 18.5) ||
+          (npc.kind === 'bengkel_cust' && hour >= 8.0 && hour <= 20.5) ||
+          npc.popRank <= popFactor;
+      }
       if (!hourActive) {
         npc.rig.root.visible = false;
         npc.collider.solid = false;
+        continue;
+      }
+
+      const pos = npc.rig.root.position;
+      const distPlayerSq = (pos.x - params.playerX) ** 2 + (pos.z - params.playerZ) ** 2;
+      // Distance AI throttling: off-screen NPCs beyond 44m skip heavy multi-probe/separation/anim on alternate frames!
+      if (distPlayerSq > 44 * 44) {
+        npc.rig.root.visible = false;
+        culledDynamic++;
+        if (npcIdx % 2 !== farTickParity) continue;
+        if (npc.goalPath.length > 0 && npc.lingerTimer <= 0 && npc.speed > 0) {
+          const wp = npc.goalPath[0];
+          const fdx = wp.x - pos.x;
+          const fdz = wp.z - pos.z;
+          const fd = Math.hypot(fdx, fdz);
+          if (fd < 1.2) {
+            npc.goalPath.shift();
+          } else {
+            const step = Math.min(fd, npc.speed * dt * 2);
+            pos.x += (fdx / fd) * step;
+            pos.z += (fdz / fd) * step;
+          }
+          const fPad = npc.kind === 'cilok' ? 0.52 : 0.34;
+          npc.collider.minX = pos.x - fPad;
+          npc.collider.maxX = pos.x + fPad;
+          npc.collider.minZ = pos.z - fPad;
+          npc.collider.maxZ = pos.z + fPad;
+        }
         continue;
       }
 
@@ -3321,7 +4656,6 @@ export class BandungLivingWorld {
       if (npc.chatCooldown > 0) npc.chatCooldown -= dt;
       if (npc.crossingWaitTimer > 0) npc.crossingWaitTimer -= dt;
 
-      const pos = npc.rig.root.position;
       let movingSpeed = 0;
 
       // Mutual knockdown recovery animation (falls flat onto sidewalk then scrambles back up!).
@@ -3336,7 +4670,7 @@ export class BandungLivingWorld {
         npc.collider.solid = true;
       }
 
-      const distPlayer = Math.hypot(pos.x - params.playerX, pos.z - params.playerZ);
+      const distPlayer = Math.sqrt(distPlayerSq);
 
       // Smart Rain-Shelter Seeking: when rain falls hard, hurry toward the nearest sheltered canopy!
       const isAutonomousWalker =
@@ -3374,7 +4708,7 @@ export class BandungLivingWorld {
         npc.startledTimer = 1.8;
         npc.rig.expression.triggerState('angry', 2.4);
         if (npc.talkCooldown <= 0) {
-          npc.talkCooldown = 8.0;
+          npc.talkCooldown = 14.0;
           this.addSpeech(
             `dodge_${npc.id}`,
             npc.speaker,
@@ -3383,13 +4717,14 @@ export class BandungLivingWorld {
             pos.x,
             1.8,
             pos.z,
-            2.6,
+            2.4,
             2
           );
         }
       }
 
       const npcPad = npc.kind === 'cilok' ? 0.56 : 0.42;
+      const nearbyPeers = this.queryNearbyNpcs(pos.x, pos.z);
 
       if (npc.knockdownTimer <= 0 && npc.dodgeTimer > 0) {
         const nextX = pos.x + npc.dodgeX * dt * 2.1;
@@ -3398,7 +4733,7 @@ export class BandungLivingWorld {
           pos.x = nextX;
           pos.z = nextZ;
         }
-        this.resolveNpcWorldCollision(pos, npcPad, params.parkedPlayerBox);
+        this.resolveNpcWorldCollision(pos, npcPad, params.parkedPlayerBox, activePlayerBox);
         const dYaw = Math.atan2(npc.dodgeX, npc.dodgeZ);
         let dDiff = dYaw - npc.rig.root.rotation.y;
         while (dDiff > Math.PI) dDiff -= Math.PI * 2;
@@ -3413,27 +4748,29 @@ export class BandungLivingWorld {
         npc.rig.root.rotation.y += diff * Math.min(1, dt * 6);
         npc.rig.rightArmPivot.rotation.x = -0.55 + Math.sin(elapsed * 5.2 + pos.x) * 0.25;
       } else if (npc.knockdownTimer <= 0 && npc.bumpPauseTimer <= 0 && isAutonomousWalker) {
-        // Proactive social greeting when two walkers cross paths cleanly on sidewalk!
-        if (npc.chatCooldown <= 0 && !this.isBusyVehicleRoad(pos.x, pos.z) && distPlayer < 22) {
-          for (const other of this.npcs) {
+        // Proactive social greeting when two walkers cross paths cleanly on sidewalk (O(1) spatial query!).
+        if (npc.chatCooldown <= 0 && !this.isBusyVehicleRoad(pos.x, pos.z) && distPlayer < 20) {
+          for (let pi = 0; pi < nearbyPeers.length; pi++) {
+            const other = nearbyPeers[pi];
             if (other === npc || !other.collider.solid || other.knockdownTimer > 0 || other.chatTimer > 0 || other.chatCooldown > 0) {
               continue;
             }
-            if (other.kind === 'polisi' || other.kind === 'parkir') continue;
+            if (other.kind === 'polisi' || other.kind === 'parkir' || other.kind === 'sweeper' || other.kind === 'porter') continue;
             const dMeet = Math.hypot(other.rig.root.position.x - pos.x, other.rig.root.position.z - pos.z);
-            if (dMeet > 0.9 && dMeet < 2.35 && !this.isBusyVehicleRoad(other.rig.root.position.x, other.rig.root.position.z)) {
+            if (dMeet > 0.95 && dMeet < 2.25 && !this.isBusyVehicleRoad(other.rig.root.position.x, other.rig.root.position.z)) {
               const dur = 2.4 + Math.random() * 1.4;
               npc.chatTimer = dur;
-              npc.chatCooldown = 26 + Math.random() * 16;
+              npc.chatCooldown = 30 + Math.random() * 18;
               npc.chatPartnerYaw = Math.atan2(other.rig.root.position.x - pos.x, other.rig.root.position.z - pos.z);
               other.chatTimer = dur;
-              other.chatCooldown = 26 + Math.random() * 16;
+              other.chatCooldown = 30 + Math.random() * 18;
               other.chatPartnerYaw = Math.atan2(pos.x - other.rig.root.position.x, pos.z - other.rig.root.position.z);
               npc.rig.expression.triggerState('happy', dur);
               other.rig.expression.triggerState('happy', dur);
-              if (distPlayer < 10.5 && npc.talkCooldown <= 0) {
-                npc.talkCooldown = 14.0;
-                this.addSpeech(`chat_${npc.id}`, npc.speaker, npc.banterLine, 'neutral', pos.x, 1.82, pos.z, 3.0, 1);
+              if (distPlayer < 4.8 && params.playerSpeed < 2.2 && npc.talkCooldown <= 0 && this.ambientSpeechCooldown <= 0) {
+                npc.talkCooldown = 34.0;
+                this.ambientSpeechCooldown = 7.5;
+                this.addSpeech(`chat_${npc.id}`, npc.speaker, npc.banterLine, 'neutral', pos.x, 1.82, pos.z, 2.8, 1);
               }
               break;
             }
@@ -3442,11 +4779,25 @@ export class BandungLivingWorld {
 
         if (npc.lingerTimer > 0) {
           npc.lingerTimer -= dt;
+          npc.onRoadCrossing = false;
+          npc.currentSpeed += (0 - npc.currentSpeed) * Math.min(1, dt * 8);
+          let faceDiff = npc.hubFaceYaw - npc.rig.root.rotation.y;
+          while (faceDiff > Math.PI) faceDiff -= Math.PI * 2;
+          while (faceDiff < -Math.PI) faceDiff += Math.PI * 2;
+          npc.rig.root.rotation.y += faceDiff * Math.min(1, dt * 4.5);
+
           if (npc.lingerTimer <= 0) {
             this.assignNewNpcGoal(npc, hour, params.rainIntensity > 0.35);
-          } else if (distPlayer < 6.4 && npc.talkCooldown <= 0 && Math.random() < dt * 0.25) {
-            npc.talkCooldown = 18.0;
-            this.addSpeech(`life_${npc.id}`, npc.speaker, npc.banterLine, 'neutral', pos.x, 1.78, pos.z, 3.4, 1);
+          } else if (
+            distPlayer < 4.4 &&
+            params.playerSpeed < 2.0 &&
+            npc.talkCooldown <= 0 &&
+            this.ambientSpeechCooldown <= 0 &&
+            Math.random() < dt * 0.16
+          ) {
+            npc.talkCooldown = 36.0;
+            this.ambientSpeechCooldown = 8.0;
+            this.addSpeech(`life_${npc.id}`, npc.speaker, npc.banterLine, 'neutral', pos.x, 1.78, pos.z, 2.8, 1);
           }
         } else {
           if (npc.goalPath.length === 0) {
@@ -3460,38 +4811,66 @@ export class BandungLivingWorld {
           if (dist < 1.05) {
             npc.goalPath.shift();
             npc.stuckTimer = 0;
+            npc.onRoadCrossing = false;
             if (npc.goalPath.length === 0) {
-              npc.lingerTimer = npc.rainSeeking ? 6.0 + Math.random() * 4.0 : 3.2 + Math.random() * 4.8;
+              npc.lingerTimer = npc.rainSeeking ? 6.0 + Math.random() * 4.0 : 3.4 + Math.random() * 4.8;
             }
           } else {
             const rainUrgency = npc.rainSeeking ? 1.32 : 1.0;
-            const activeSpd = (npc.startledTimer > 0 ? npc.speed * 1.55 : npc.speed) * rainUrgency;
+            const arriveEase = npc.goalPath.length === 1 && dist < 2.2 ? Math.max(0.45, dist / 2.2) : 1.0;
+            const targetSpd = (npc.startledTimer > 0 ? npc.speed * 1.55 : npc.speed) * rainUrgency * arriveEase;
             const goalDirX = dx / dist;
             const goalDirZ = dz / dist;
             let desiredDirX = goalDirX;
             let desiredDirZ = goalDirZ;
 
-            // Smooth personal-space separation with gentle passing bias (ZERO clumping or head-on bumping!).
+            // Predictive Anti-Collision Passing + Personal-Space Separation via O(1) spatial cell query!
             let sepX = 0;
             let sepZ = 0;
-            for (const other of this.npcs) {
+            const leftX = goalDirZ;
+            const leftZ = -goalDirX;
+            for (let pi = 0; pi < nearbyPeers.length; pi++) {
+              const other = nearbyPeers[pi];
               if (other === npc || !other.collider.solid) continue;
-              const ox = pos.x - other.rig.root.position.x;
-              const oz = pos.z - other.rig.root.position.z;
-              const dSq = ox * ox + oz * oz;
-              if (dSq > 0.0004 && dSq < 1.25 * 1.25) {
-                const d = Math.sqrt(dSq);
-                const push = ((1.25 - d) / 1.25) * 0.85;
-                sepX += (ox / d) * push;
-                sepZ += (oz / d) * push;
+              const relX = other.rig.root.position.x - pos.x;
+              const relZ = other.rig.root.position.z - pos.z;
+              const dSq = relX * relX + relZ * relZ;
+              if (dSq < 0.0004 || dSq > 2.75 * 2.75) continue;
+              const d = Math.sqrt(dSq);
+              // Predictive early sidestep before colliding head-on or catching up from behind!
+              const fwd = relX * goalDirX + relZ * goalDirZ;
+              const lat = relX * leftX + relZ * leftZ;
+              if (fwd > 0.1 && fwd < 2.65 && Math.abs(lat) < 0.98) {
+                const passSign = lat >= 0 ? -1 : 1;
+                const urgency = (2.65 - fwd) / 2.65;
+                sepX += leftX * passSign * urgency * 1.35;
+                sepZ += leftZ * passSign * urgency * 1.35;
+              }
+              if (d < 1.25) {
+                const push = ((1.25 - d) / 1.25) * 1.25;
+                sepX -= (relX / d) * push;
+                sepZ -= (relZ / d) * push;
               }
             }
             if (sepX !== 0 || sepZ !== 0) {
-              desiredDirX += sepX * 0.65;
-              desiredDirZ += sepZ * 0.65;
+              desiredDirX += sepX * 0.85;
+              desiredDirZ += sepZ * 0.85;
             }
 
-            if (params.playerElevation < 0.8 && params.playerSpeed > 1.8 && distPlayer < 5.2 && distPlayer >= 2.55) {
+            // Smoothly walk AROUND stationary or moving player so NPCs NEVER walk into or nudge a parked courier!
+            if (params.playerElevation < 0.85 && distPlayer < 2.85) {
+              const toPx = params.playerX - pos.x;
+              const toPz = params.playerZ - pos.z;
+              const pFwd = toPx * goalDirX + toPz * goalDirZ;
+              if (pFwd > -0.35 || distPlayer < 1.65) {
+                const awayX = -toPx / Math.max(0.1, distPlayer);
+                const awayZ = -toPz / Math.max(0.1, distPlayer);
+                const latP = toPx * leftX + toPz * leftZ;
+                const sideSign = latP >= 0 ? -1 : 1;
+                desiredDirX = desiredDirX * 0.35 + (awayX * 0.65 + leftX * sideSign * 0.75);
+                desiredDirZ = desiredDirZ * 0.35 + (awayZ * 0.65 + leftZ * sideSign * 0.75);
+              }
+            } else if (params.playerElevation < 0.8 && params.playerSpeed > 1.8 && distPlayer < 5.2 && distPlayer >= 2.85) {
               const awayX = (pos.x - params.playerX) / Math.max(0.1, distPlayer);
               const awayZ = (pos.z - params.playerZ) / Math.max(0.1, distPlayer);
               desiredDirX = desiredDirX * 0.45 + awayX * 0.85;
@@ -3502,16 +4881,16 @@ export class BandungLivingWorld {
             desiredDirX /= dNorm;
             desiredDirZ /= dNorm;
 
-            // Multi-angle obstacle steering (±35 deg, ±70 deg) so walkers curve cleanly around stalls/poles/cars!
-            const probeDist = 1.15;
-            if (this.isPointBlockedForNpc(pos.x + desiredDirX * probeDist, pos.z + desiredDirZ * probeDist, npcPad, params.parkedPlayerBox)) {
+            // Multi-angle obstacle steering (±35 deg, ±70 deg) including stationary player scooter!
+            const probeDist = 1.2;
+            if (this.isPointBlockedForNpc(pos.x + desiredDirX * probeDist, pos.z + desiredDirZ * probeDist, npcPad, params.parkedPlayerBox, activePlayerBox)) {
               const angles = [0.62 * npc.laneSide, -0.62 * npc.laneSide, 1.22 * npc.laneSide, -1.22 * npc.laneSide];
               for (const ang of angles) {
                 const cA = Math.cos(ang);
                 const sA = Math.sin(ang);
                 const tx = desiredDirX * cA - desiredDirZ * sA;
                 const tz = desiredDirX * sA + desiredDirZ * cA;
-                if (!this.isPointBlockedForNpc(pos.x + tx * probeDist, pos.z + tz * probeDist, npcPad, params.parkedPlayerBox)) {
+                if (!this.isPointBlockedForNpc(pos.x + tx * probeDist, pos.z + tz * probeDist, npcPad, params.parkedPlayerBox, activePlayerBox)) {
                   desiredDirX = tx;
                   desiredDirZ = tz;
                   break;
@@ -3520,14 +4899,14 @@ export class BandungLivingWorld {
             }
 
             // Exponentially smooth direction vector -> eliminates sudden frame-to-frame twitching & spinning!
-            const smoothRate = Math.min(1, dt * 7.5);
+            const smoothRate = Math.min(1, dt * 8.0);
             npc.smoothDirX += (desiredDirX - npc.smoothDirX) * smoothRate;
             npc.smoothDirZ += (desiredDirZ - npc.smoothDirZ) * smoothRate;
             const smLen = Math.max(0.01, Math.hypot(npc.smoothDirX, npc.smoothDirZ));
             const dirX = npc.smoothDirX / smLen;
             const dirZ = npc.smoothDirZ / smLen;
 
-            // Smart Curb-Wait Road Crossing: stop & look toward oncoming traffic before stepping onto asphalt/cobble!
+            // Smart Curb-Wait Road Crossing: stop & look left-right toward oncoming traffic before stepping onto road!
             const onRoadNow = this.isBusyVehicleRoad(pos.x, pos.z);
             const nextStepX = pos.x + dirX * 1.15;
             const nextStepZ = pos.z + dirZ * 1.15;
@@ -3544,31 +4923,54 @@ export class BandungLivingWorld {
               : null;
 
             if (threatYaw !== null) {
-              npc.crossingWaitTimer = 0.5;
+              npc.crossingWaitTimer = 0.55;
+              npc.onRoadCrossing = false;
+              npc.currentSpeed += (0 - npc.currentSpeed) * Math.min(1, dt * 10);
               let diff = threatYaw - npc.rig.root.rotation.y;
               while (diff > Math.PI) diff -= Math.PI * 2;
               while (diff < -Math.PI) diff += Math.PI * 2;
               npc.rig.root.rotation.y += diff * Math.min(1, dt * 6);
             } else {
               const crossBoost = onRoadNow ? 1.28 : 1.0;
+              npc.onRoadCrossing = onRoadNow;
+              npc.currentSpeed += (targetSpd * crossBoost - npc.currentSpeed) * Math.min(1, dt * 6.5);
               const prevX = pos.x;
               const prevZ = pos.z;
-              const candX = pos.x + dirX * activeSpd * crossBoost * dt;
-              const candZ = pos.z + dirZ * activeSpd * crossBoost * dt;
+              const candX = pos.x + dirX * npc.currentSpeed * dt;
+              const candZ = pos.z + dirZ * npc.currentSpeed * dt;
 
               if (!this.isInsideFlyoverZone(candX, candZ)) {
                 pos.x = candX;
                 pos.z = candZ;
               }
 
-              const hitWall = this.resolveNpcWorldCollision(pos, npcPad, params.parkedPlayerBox);
-              if (this.isPointBlockedForNpc(pos.x, pos.z, npcPad * 0.72, params.parkedPlayerBox)) {
+              const hitWall = this.resolveNpcWorldCollision(pos, npcPad, params.parkedPlayerBox, activePlayerBox);
+              // Hard Post-Move NPC-to-NPC Separation: guarantees ZERO pedestrians ever phase through each other!
+              for (let pi = 0; pi < nearbyPeers.length; pi++) {
+                const other = nearbyPeers[pi];
+                if (other === npc || !other.collider.solid || other.knockdownTimer > 0) continue;
+                const ox = pos.x - other.rig.root.position.x;
+                const oz = pos.z - other.rig.root.position.z;
+                const minSep = npc.kind === 'cilok' || other.kind === 'cilok' ? 0.96 : 0.78;
+                const dSq = ox * ox + oz * oz;
+                if (dSq < minSep * minSep) {
+                  const d = Math.sqrt(dSq);
+                  const nx = d > 0.001 ? ox / d : npc.laneSide;
+                  const nz = d > 0.001 ? oz / d : 0;
+                  const overlap = minSep - d + 0.01;
+                  const otherFixed = other.speed === 0 || other.lingerTimer > 0 || other.chatTimer > 0;
+                  pos.x += nx * overlap * (otherFixed ? 1.0 : 0.6);
+                  pos.z += nz * overlap * (otherFixed ? 1.0 : 0.6);
+                }
+              }
+
+              if (this.isPointBlockedForNpc(pos.x, pos.z, npcPad * 0.72, params.parkedPlayerBox, activePlayerBox)) {
                 pos.x = prevX;
                 pos.z = prevZ;
                 npc.stuckTimer += dt * 2.2;
               }
               const moved = Math.hypot(pos.x - prevX, pos.z - prevZ);
-              if (hitWall && moved < activeSpd * dt * 0.35) {
+              if (hitWall && moved < npc.currentSpeed * dt * 0.35) {
                 npc.stuckTimer += dt;
                 if (npc.stuckTimer > 0.75) {
                   this.assignNewNpcGoal(npc, hour, params.rainIntensity > 0.35);
@@ -3583,17 +4985,50 @@ export class BandungLivingWorld {
                 while (diff > Math.PI) diff -= Math.PI * 2;
                 while (diff < -Math.PI) diff += Math.PI * 2;
                 npc.rig.root.rotation.y += diff * Math.min(1, dt * 7.5);
-                movingSpeed = activeSpd * crossBoost;
+                movingSpeed = npc.currentSpeed;
               }
             }
           }
+        }
+      } else if (npc.knockdownTimer <= 0 && (npc.kind === 'sweeper' || npc.kind === 'porter')) {
+        // Petugas Kebersihan & Kuli Panggul Pasar smoothly patrol back & forth while yielding around stopped player!
+        const segLen = Math.max(0.5, Math.hypot(npc.endX - npc.homeX, npc.endZ - npc.homeZ));
+        const blockingPlayer =
+          params.playerElevation < 0.85 &&
+          distPlayer < 1.55 &&
+          (params.playerX - pos.x) * (npc.endX - npc.homeX) * npc.dir +
+            (params.playerZ - pos.z) * (npc.endZ - npc.homeZ) * npc.dir >
+            0;
+        if (!blockingPlayer) {
+          npc.t += (npc.dir * npc.speed * dt) / segLen;
+          if (npc.t >= 1) {
+            npc.t = 1;
+            npc.dir = -1;
+          } else if (npc.t <= 0) {
+            npc.t = 0;
+            npc.dir = 1;
+          }
+        }
+        const prevX = pos.x;
+        const prevZ = pos.z;
+        pos.x = THREE.MathUtils.lerp(npc.homeX, npc.endX, npc.t);
+        pos.z = THREE.MathUtils.lerp(npc.homeZ, npc.endZ, npc.t);
+        this.resolveNpcWorldCollision(pos, npcPad, params.parkedPlayerBox, activePlayerBox);
+        const mv = Math.hypot(pos.x - prevX, pos.z - prevZ);
+        if (mv > 0.001) {
+          const tYaw = Math.atan2(pos.x - prevX, pos.z - prevZ);
+          let diff = tYaw - npc.rig.root.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          npc.rig.root.rotation.y += diff * Math.min(1, dt * 6);
+          movingSpeed = npc.speed;
         }
       } else if (npc.knockdownTimer <= 0 && npc.kind === 'turis') {
         const targetX = npc.startledTimer > 0 ? npc.endX : npc.homeX;
         const targetZ = npc.startledTimer > 0 ? npc.endZ : npc.homeZ;
         pos.x += (targetX - pos.x) * Math.min(1, dt * 3.5);
         pos.z += (targetZ - pos.z) * Math.min(1, dt * 3.5);
-        this.resolveNpcWorldCollision(pos, npcPad, params.parkedPlayerBox);
+        this.resolveNpcWorldCollision(pos, npcPad, params.parkedPlayerBox, activePlayerBox);
       }
 
       const pad = npc.kind === 'cilok' ? 0.52 : 0.34;
@@ -3601,36 +5036,77 @@ export class BandungLivingWorld {
       npc.collider.maxX = pos.x + pad;
       npc.collider.minZ = pos.z - pad;
       npc.collider.maxZ = pos.z + pad;
-      if (npc.kind === 'parkir' && distPlayer < 5.6 && npc.talkCooldown <= 0) {
-        npc.talkCooldown = 10.0;
-        params.audio.playParkirWhistle();
-        this.addSpeech(npc.id, npc.speaker, 'Terus... terus... OP! 2000 Kang!', 'parkir', pos.x, 1.75, pos.z, 3.1);
-      } else if (npc.kind === 'cilok' && distPlayer < 5.2 && npc.talkCooldown <= 0) {
-        npc.talkCooldown = 12.0;
-        this.addSpeech(npc.id, npc.speaker, 'Cilok bumbu kacang! Ting ting!', 'neutral', pos.x, 1.9, pos.z, 2.8);
-      } else if (npc.kind === 'turis' && distPlayer < 4.5 && npc.talkCooldown <= 0) {
-        npc.talkCooldown = 11.0;
-        this.addSpeech(npc.id, npc.speaker, 'Minggir dong motornya masuk frame!', 'neutral', pos.x, 1.75, pos.z, 2.9);
-      } else if (npc.kind === 'ojol_warkop' && distPlayer < 5.8 && npc.talkCooldown <= 0) {
-        npc.talkCooldown = 15.0;
-        this.addSpeech(npc.id, npc.speaker, 'Ngopi dulu Kang, tekan G di Warkop!', 'happy', pos.x, 1.85, pos.z, 3.2);
+
+      // Quiet, selective passive chatter: ONLY when player slows down / stops right beside the NPC, throttled globally!
+      if (params.playerSpeed < 2.25 && distPlayer < 4.5 && npc.talkCooldown <= 0 && this.ambientSpeechCooldown <= 0) {
+        if (npc.kind === 'parkir') {
+          npc.talkCooldown = 36.0;
+          this.ambientSpeechCooldown = 7.5;
+          params.audio.playParkirWhistle();
+          this.addSpeech(npc.id, npc.speaker, 'Terus... terus... OP! 2000 Kang!', 'parkir', pos.x, 1.75, pos.z, 2.7, 1);
+        } else if (npc.kind === 'cilok') {
+          npc.talkCooldown = 40.0;
+          this.ambientSpeechCooldown = 8.0;
+          this.addSpeech(npc.id, npc.speaker, 'Cilok bumbu kacang! Ting ting!', 'neutral', pos.x, 1.9, pos.z, 2.5, 1);
+        } else if (npc.kind === 'turis') {
+          npc.talkCooldown = 42.0;
+          this.ambientSpeechCooldown = 8.0;
+          this.addSpeech(npc.id, npc.speaker, 'Wah bagus banget sudut fotonya!', 'neutral', pos.x, 1.75, pos.z, 2.5, 1);
+        } else if (npc.kind === 'ojol_warkop') {
+          npc.talkCooldown = 42.0;
+          this.ambientSpeechCooldown = 8.0;
+          this.addSpeech(npc.id, npc.speaker, 'Ngopi dulu Kang, tekan G di Warkop!', 'happy', pos.x, 1.85, pos.z, 2.7, 1);
+        } else if (npc.kind === 'sweeper') {
+          npc.talkCooldown = 45.0;
+          this.ambientSpeechCooldown = 8.5;
+          this.addSpeech(npc.id, npc.speaker, 'Pagi Kang, trotoar sudah bersih!', 'happy', pos.x, 1.85, pos.z, 2.5, 1);
+        } else if (npc.kind === 'bengkel_cust') {
+          npc.talkCooldown = 44.0;
+          this.ambientSpeechCooldown = 8.5;
+          this.addSpeech(npc.id, npc.speaker, 'Ganti oli sama cek rem sekalian ya Kang!', 'neutral', pos.x, 1.85, pos.z, 2.7, 1);
+        } else if (npc.kind === 'porter') {
+          npc.talkCooldown = 44.0;
+          this.ambientSpeechCooldown = 8.5;
+          this.addSpeech(npc.id, npc.speaker, 'Permisi Kang, bawa sayur segar buat Pasar!', 'neutral', pos.x, 1.85, pos.z, 2.6, 1);
+        } else if (npc.kind === 'school_parent') {
+          npc.talkCooldown = 44.0;
+          this.ambientSpeechCooldown = 8.5;
+          this.addSpeech(npc.id, npc.speaker, 'Lagi nunggu anak pulang sekolah nih.', 'neutral', pos.x, 1.85, pos.z, 2.6, 1);
+        }
       }
 
-      const inView = this.inCameraFrustum(params.frustum, pos.x, pos.z, 1.3, 2.4, 1.3);
+      const npcDistSq = distPlayer * distPlayer;
+      const inView =
+        npcDistSq <= maxDynamicDistSq &&
+        this.inCameraFrustum(params.frustum, pos.x, pos.z, 1.3, 2.4, 1.3);
       npc.rig.root.visible = inView;
       if (!inView) {
         culledDynamic++;
         continue;
       }
       visibleDynamic++;
+      const npcLod = npcDistSq < lod0DistSq ? 0 : npcDistSq < lod1DistSq ? 1 : 2;
+      if (npcLod === 0) lod0Count++;
+      else if (npcLod === 1) lod1Count++;
+      else lod2Count++;
+      this.setEntityShadowState(npc.rig.root, npcLod === 0);
 
-      let lookYaw = Math.sin(elapsed * 0.72 + npc.idleSeed) * 0.22;
-      if (distPlayer < 7.5 && npc.kind !== 'hp') {
-        lookYaw = Math.atan2(params.playerX - pos.x, params.playerZ - pos.z) - npc.rig.root.rotation.y;
-        while (lookYaw > Math.PI) lookYaw -= Math.PI * 2;
-        while (lookYaw < -Math.PI) lookYaw += Math.PI * 2;
+      if (npcLod === 2) {
+        continue;
       }
-      npc.rig.expression.update(dt, elapsed, lookYaw);
+
+      if (npcLod === 0) {
+        let lookYaw = Math.sin(elapsed * 0.72 + npc.idleSeed) * 0.22;
+        if (npc.crossingWaitTimer > 0) {
+          // Authentic left-right traffic check at the road curb before crossing!
+          lookYaw = Math.sin(elapsed * 5.4 + npc.idleSeed) * 0.68;
+        } else if (distPlayer < 7.5 && npc.kind !== 'hp') {
+          lookYaw = Math.atan2(params.playerX - pos.x, params.playerZ - pos.z) - npc.rig.root.rotation.y;
+          while (lookYaw > Math.PI) lookYaw -= Math.PI * 2;
+          while (lookYaw < -Math.PI) lookYaw += Math.PI * 2;
+        }
+        npc.rig.expression.update(dt, elapsed, lookYaw);
+      }
 
       // Fluid distance-integrated full-body walk, natural opposite arm swing, torso twist, & expressive idle/chat!
       const wantsBlend = movingSpeed > 0.05 ? Math.min(1.25, movingSpeed / Math.max(0.9, npc.speed)) : 0;
@@ -3670,13 +5146,25 @@ export class BandungLivingWorld {
       npc.rig.torsoPivot.rotation.y += (wantTorsoYaw - npc.rig.torsoPivot.rotation.y) * Math.min(1, dt * 9);
       npc.rig.torsoPivot.rotation.z += (wantTorsoRoll - npc.rig.torsoPivot.rotation.z) * Math.min(1, dt * 9);
 
-      // Opposite arm swing for all free-handed pedestrians + natural role & chatting gestures!
-      const armsLockedByProp = npc.kind === 'hp' || npc.kind === 'turis' || npc.kind === 'cilok';
+      // Opposite arm swing for all free-handed pedestrians + natural role, crossing & hub activity gestures!
+      const armsLockedByProp =
+        npc.kind === 'hp' || npc.kind === 'turis' || npc.kind === 'cilok' || npc.kind === 'porter';
       if (npc.kind === 'parkir' || npc.kind === 'polisi') {
         npc.rig.rightArmPivot.rotation.x = -2.25;
         npc.rig.rightArmPivot.rotation.z =
           Math.sin(elapsed * (npc.kind === 'polisi' ? 6.5 : 10.5)) * 0.42;
         npc.rig.leftArmPivot.rotation.x = Math.sin(elapsed * 1.8 + npc.idleSeed) * 0.08;
+      } else if (npc.kind === 'sweeper') {
+        // Rhythmic Indonesian street sweeping motion with sapu lidi!
+        npc.rig.torsoPivot.rotation.x = 0.16;
+        npc.rig.torsoPivot.rotation.y = Math.sin(elapsed * 4.8 + npc.idleSeed) * 0.24;
+        npc.rig.rightArmPivot.rotation.x = -0.82 + Math.sin(elapsed * 4.8 + npc.idleSeed) * 0.28;
+        npc.rig.rightArmPivot.rotation.z = -0.18 + Math.cos(elapsed * 4.8 + npc.idleSeed) * 0.34;
+        npc.rig.leftArmPivot.rotation.x = -0.55 - Math.sin(elapsed * 4.8 + npc.idleSeed) * 0.16;
+      } else if (npc.kind === 'bengkel_cust') {
+        npc.rig.rightArmPivot.rotation.x = -0.7 + Math.sin(elapsed * 3.8 + npc.idleSeed) * 0.28;
+        npc.rig.leftArmPivot.rotation.x = -0.25 + Math.cos(elapsed * 2.2) * 0.12;
+        npc.rig.headPivot.rotation.x = Math.sin(elapsed * 3.2) * 0.09;
       } else if (npc.kind === 'hp') {
         npc.rig.headPivot.rotation.x = 0.38 + Math.sin(elapsed * 2.2 + npc.idleSeed) * 0.04;
       } else if (npc.kind === 'pengamen') {
@@ -3693,6 +5181,7 @@ export class BandungLivingWorld {
           mat.opacity = Math.max(0, mat.opacity - dt * 5.2);
         }
       } else if (!armsLockedByProp) {
+        const lingeringAtHub = npc.lingerTimer > 0 && blend < 0.25 && npc.knockdownTimer <= 0;
         if (npc.dodgeTimer > 0) {
           // Startled raised arms while dodging out of scooter's path!
           npc.rig.leftArmPivot.rotation.x += (-1.35 - npc.rig.leftArmPivot.rotation.x) * Math.min(1, dt * 14);
@@ -3704,17 +5193,31 @@ export class BandungLivingWorld {
           npc.rig.leftArmPivot.rotation.x += (g1 - npc.rig.leftArmPivot.rotation.x) * Math.min(1, dt * 10);
           npc.rig.rightArmPivot.rotation.x += (g2 - npc.rig.rightArmPivot.rotation.x) * Math.min(1, dt * 10);
           npc.rig.headPivot.rotation.x = Math.sin(elapsed * 4.2 + npc.idleSeed) * 0.1;
+        } else if (lingeringAtHub && npc.hubActivity === 'shop') {
+          // Ordering / paying at Warung, Pasar Malam, or Sinarmart!
+          const pointX = -0.95 + Math.sin(elapsed * 3.8 + npc.idleSeed) * 0.22;
+          npc.rig.rightArmPivot.rotation.x += (pointX - npc.rig.rightArmPivot.rotation.x) * Math.min(1, dt * 9);
+          npc.rig.leftArmPivot.rotation.x += (-0.24 - npc.rig.leftArmPivot.rotation.x) * Math.min(1, dt * 9);
+          npc.rig.headPivot.rotation.x = Math.sin(elapsed * 3.4 + npc.idleSeed) * 0.11;
+        } else if (lingeringAtHub && npc.hubActivity === 'stretch') {
+          // Jogger arm-overhead stretch & gentle bounce during plaza break!
+          const stretchLift = -2.2 + Math.sin(elapsed * 2.8 + npc.idleSeed) * 0.35;
+          npc.rig.leftArmPivot.rotation.x += (stretchLift - npc.rig.leftArmPivot.rotation.x) * Math.min(1, dt * 7);
+          npc.rig.rightArmPivot.rotation.x += (stretchLift - npc.rig.rightArmPivot.rotation.x) * Math.min(1, dt * 7);
+          npc.rig.bodyPivot.position.y += Math.abs(Math.sin(elapsed * 2.8 + npc.idleSeed)) * 0.03;
         } else {
           const armSwing = isJog ? 0.95 : 0.78;
           const leftWant = rainOpen && npc.rig.umbrellaPivot
             ? -0.78
             : -stride * armSwing + Math.sin(elapsed * 1.7 + npc.idleSeed) * 0.04 * (1 - Math.min(1, blend));
-          const rightWant =
-            stride * armSwing - Math.sin(elapsed * 1.7 + npc.idleSeed) * 0.04 * (1 - Math.min(1, blend));
+          // Iconic Indonesian "Tangan Nyeberang" raised polite stop-hand while briskly crossing asphalt!
+          const rightWant = npc.onRoadCrossing
+            ? -1.42
+            : stride * armSwing - Math.sin(elapsed * 1.7 + npc.idleSeed) * 0.04 * (1 - Math.min(1, blend));
           npc.rig.leftArmPivot.rotation.x += (leftWant - npc.rig.leftArmPivot.rotation.x) * Math.min(1, dt * 12);
           npc.rig.rightArmPivot.rotation.x += (rightWant - npc.rig.rightArmPivot.rotation.x) * Math.min(1, dt * 12);
           npc.rig.leftArmPivot.rotation.z = 0.05 + blend * 0.04;
-          npc.rig.rightArmPivot.rotation.z = -0.05 - blend * 0.04;
+          npc.rig.rightArmPivot.rotation.z = npc.onRoadCrossing ? -0.26 : -0.05 - blend * 0.04;
           npc.rig.headPivot.rotation.x *= 0.88;
         }
       }
@@ -3728,12 +5231,28 @@ export class BandungLivingWorld {
       }
     }
 
-    // 6. Kampung Cats (some gently strolling along sidewalks).
+    // 6. Kampung Cats (strolling, taking brief sidewalk naps, & briskly trotting aside if a fast scooter approaches!).
     for (const cat of this.cats) {
       const pos = cat.rig.root.position;
-      if (cat.walkSpeed > 0) {
+      const distPlayerCat = Math.hypot(pos.x - params.playerX, pos.z - params.playerZ);
+      if (cat.spookRunTimer > 0) cat.spookRunTimer -= dt;
+      if (cat.napCooldown > 0) cat.napCooldown -= dt;
+      if (cat.napTimer > 0) cat.napTimer -= dt;
+
+      if (distPlayerCat < 3.6 && params.playerSpeed > 2.2 && cat.spookRunTimer <= 0) {
+        cat.napTimer = 0;
+        cat.spookRunTimer = 2.0;
+        cat.hopTimer = Math.max(cat.hopTimer, 0.32);
+      } else if (cat.walkSpeed > 0 && cat.napTimer <= 0 && cat.napCooldown <= 0 && cat.spookRunTimer <= 0) {
+        cat.napTimer = 4.2 + Math.random() * 3.5;
+        cat.napCooldown = 16 + Math.random() * 12;
+      }
+
+      const catMoving = cat.walkSpeed > 0 && cat.napTimer <= 0;
+      if (catMoving) {
         const segLen = Math.max(0.1, Math.hypot(cat.endX - cat.homeX, cat.endZ - cat.homeZ));
-        cat.t += (cat.dir * cat.walkSpeed * dt) / segLen;
+        const spdMult = cat.spookRunTimer > 0 ? 2.15 : 1.0;
+        cat.t += (cat.dir * cat.walkSpeed * spdMult * dt) / segLen;
         if (cat.t >= 1) {
           cat.t = 1;
           cat.dir = -1;
@@ -3772,15 +5291,242 @@ export class BandungLivingWorld {
         cat.hopTimer = Math.max(0, cat.hopTimer - dt);
         const hopPhase = cat.hopTimer / 0.55;
         cat.rig.root.position.y = cat.baseY + Math.sin(hopPhase * Math.PI) * 0.58;
-      } else if (cat.walkSpeed > 0) {
-        cat.rig.root.position.y = cat.baseY + Math.abs(Math.sin(elapsed * 8.5 + pos.x)) * 0.045;
-        cat.rig.torsoPivot.rotation.x = Math.sin(elapsed * 8.5 + pos.x) * 0.08;
+      } else if (catMoving) {
+        const trotFreq = cat.spookRunTimer > 0 ? 14.0 : 8.5;
+        cat.rig.root.position.y = cat.baseY + Math.abs(Math.sin(elapsed * trotFreq + pos.x)) * 0.048;
+        cat.rig.torsoPivot.rotation.x = Math.sin(elapsed * trotFreq + pos.x) * 0.09;
       } else {
-        cat.rig.root.position.y = cat.baseY;
+        // Relaxed seated/napping crouch on sidewalk!
+        const crouchY = cat.napTimer > 0 ? -0.045 : 0;
+        cat.rig.root.position.y += (cat.baseY + crouchY - cat.rig.root.position.y) * Math.min(1, dt * 6);
         cat.rig.torsoPivot.rotation.x *= 0.85;
       }
-      cat.rig.tailPivot.rotation.z = Math.sin(elapsed * 4.5 + pos.x) * 0.42;
+      cat.rig.tailPivot.rotation.z = Math.sin(elapsed * (cat.napTimer > 0 ? 2.4 : 4.8) + pos.x) * 0.42;
       cat.rig.expression.update(dt, elapsed, Math.sin(elapsed * 1.1 + pos.z) * 0.25);
+    }
+
+    // 7. Real Halte Angkot Commuters (waiting at shelter, walking to board Angkot, & alighting onto sidewalk!).
+    const rainOpenHalte = params.rainIntensity > 0.25;
+    for (const hp of this.haltePassengers) {
+      if (hp.talkCooldown > 0) hp.talkCooldown -= dt;
+      const pos = hp.rig.root.position;
+      if (hp.state === 'riding') {
+        hp.rig.root.visible = false;
+        hp.timer -= dt;
+        if (hp.timer <= 0) {
+          // If no Angkot needed an alighting passenger yet, gently recycle commuter back to their Halte!
+          hp.state = 'waiting';
+          pos.set(hp.waitX, 0, hp.waitZ);
+          hp.rig.root.rotation.y = hp.halte.shelterYaw;
+        }
+        continue;
+      }
+      if (hp.state === 'respawning') {
+        hp.rig.root.visible = false;
+        hp.timer -= dt;
+        if (hp.timer <= 0) {
+          hp.state = 'waiting';
+          pos.set(hp.waitX, 0, hp.waitZ);
+          hp.rig.root.rotation.y = hp.halte.shelterYaw;
+        }
+        continue;
+      }
+
+      let walkSpd = 0;
+      if (hp.state === 'boarding') {
+        hp.timer -= dt;
+        const dx = hp.targetX - pos.x;
+        const dz = hp.targetZ - pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.35 || hp.timer <= 0) {
+          const veh = this.traffic.find((t) => t.id === hp.vehicleId);
+          if (veh) veh.passengersOnboard = Math.min(5, veh.passengersOnboard + 1);
+          this.halteBoardingTotal++;
+          hp.state = 'riding';
+          hp.vehicleId = null;
+          hp.timer = 22 + Math.random() * 12;
+          hp.rig.root.visible = false;
+          continue;
+        }
+        walkSpd = 1.45;
+        pos.x += (dx / d) * walkSpd * dt;
+        pos.z += (dz / d) * walkSpd * dt;
+        hp.rig.root.rotation.y = Math.atan2(dx, dz);
+      } else if (hp.state === 'alighting') {
+        hp.timer -= dt;
+        const dx = hp.targetX - pos.x;
+        const dz = hp.targetZ - pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.35 || hp.timer <= 0) {
+          hp.state = 'respawning';
+          hp.timer = 14 + Math.random() * 10;
+          hp.rig.root.visible = false;
+          continue;
+        }
+        walkSpd = 1.25;
+        pos.x += (dx / d) * walkSpd * dt;
+        pos.z += (dz / d) * walkSpd * dt;
+        hp.rig.root.rotation.y = Math.atan2(dx, dz);
+      } else {
+        // Waiting patiently at Halte shelter looking toward oncoming lane!
+        const wantYaw = hp.halte.shelterYaw + Math.sin(elapsed * 0.55 + hp.seed) * 0.28;
+        hp.rig.root.rotation.y += (wantYaw - hp.rig.root.rotation.y) * Math.min(1, dt * 4);
+      }
+
+      const dSq = (pos.x - params.playerX) ** 2 + (pos.z - params.playerZ) ** 2;
+      const inView =
+        hour < 22.8 &&
+        dSq <= maxDynamicDistSq &&
+        this.inCameraFrustum(params.frustum, pos.x, pos.z, 1.0, 2.1, 1.0);
+      hp.rig.root.visible = inView;
+      if (!inView) {
+        culledDynamic++;
+        continue;
+      }
+      visibleDynamic++;
+      const lod = dSq < lod0DistSq ? 0 : 1;
+      this.setEntityShadowState(hp.rig.root, lod === 0);
+      if (walkSpd > 0.1) {
+        hp.walkPhase += walkSpd * dt * 3.4;
+        const stride = Math.sin(hp.walkPhase) * 0.58;
+        hp.rig.leftLegPivot.rotation.x = stride;
+        hp.rig.rightLegPivot.rotation.x = -stride;
+        hp.rig.leftArmPivot.rotation.x = -stride * 0.7;
+        hp.rig.rightArmPivot.rotation.x = stride * 0.7;
+        hp.rig.bodyPivot.position.y = Math.abs(Math.sin(hp.walkPhase)) * 0.05;
+      } else {
+        hp.rig.leftLegPivot.rotation.x *= 0.85;
+        hp.rig.rightLegPivot.rotation.x *= 0.85;
+        hp.rig.leftArmPivot.rotation.x = Math.sin(elapsed * 1.4 + hp.seed) * 0.06;
+        hp.rig.rightArmPivot.rotation.x = -0.25 + Math.sin(elapsed * 2.0 + hp.seed) * 0.08;
+        hp.rig.bodyPivot.position.y = Math.sin(elapsed * 2.1 + hp.seed) * 0.01;
+      }
+      if (hp.rig.umbrellaPivot) {
+        const sc = rainOpenHalte ? 1 : 0.001;
+        hp.rig.umbrellaPivot.scale.set(sc, sc, sc);
+        hp.rig.umbrellaPivot.visible = rainOpenHalte;
+      }
+      if (lod === 0) hp.rig.expression.update(dt, elapsed, Math.sin(elapsed * 0.7 + hp.seed) * 0.3);
+    }
+
+    // 8. Kopi Senja Outdoor Cafe Patrons & Espresso Barista (lively afternoon -> warm evening hangout!).
+    const cafeOpen = hour >= 9.5 && hour <= 23.4;
+    const cafeLines = [
+      'Kopi susu gula aren di Kopi Senja juara sih!',
+      'Enak banget nongkrong sore di bawah lampu gantung!',
+      'Es kopi satu lagi ya Mas Barista!',
+      'Abis narik capek, mampir ngopi bentar mantap nih.',
+    ];
+    for (const cp of this.cafePatrons) {
+      if (cp.talkCooldown > 0) cp.talkCooldown -= dt;
+      if (!cafeOpen) {
+        cp.rig.root.visible = false;
+        continue;
+      }
+      const dSq = (cp.x - params.playerX) ** 2 + (cp.z - params.playerZ) ** 2;
+      const inView =
+        dSq <= maxDynamicDistSq && this.inCameraFrustum(params.frustum, cp.x, cp.z, 1.0, 2.2, 1.0);
+      cp.rig.root.visible = inView;
+      if (!inView) {
+        culledDynamic++;
+        continue;
+      }
+      visibleDynamic++;
+      const lod = dSq < lod0DistSq ? 0 : 1;
+      this.setEntityShadowState(cp.rig.root, lod === 0);
+      if (cp.isBarista) {
+        cp.rig.rightArmPivot.rotation.x = -0.82 + Math.sin(elapsed * 3.8 + cp.seed) * 0.25;
+        cp.rig.leftArmPivot.rotation.x = -0.45 + Math.cos(elapsed * 2.5 + cp.seed) * 0.14;
+      } else {
+        // Sipping coffee & chatting warmly across the umbrella tables!
+        cp.rig.rightArmPivot.rotation.x = -0.78 + Math.sin(elapsed * 2.4 + cp.seed) * 0.22;
+        cp.rig.leftArmPivot.rotation.x = -0.25 + Math.cos(elapsed * 3.1 + cp.seed) * 0.15;
+        cp.rig.headPivot.rotation.x = Math.sin(elapsed * 2.6 + cp.seed) * 0.08;
+      }
+      cp.rig.torsoPivot.rotation.z = Math.sin(elapsed * 1.4 + cp.seed) * 0.035;
+      cp.rig.bodyPivot.position.y = Math.sin(elapsed * 2.0 + cp.seed) * 0.01;
+      if (lod === 0) cp.rig.expression.update(dt, elapsed, Math.sin(elapsed * 0.9 + cp.seed) * 0.35);
+
+      if (
+        !cp.isBarista &&
+        dSq < 6.8 * 6.8 &&
+        params.playerSpeed < 1.8 &&
+        cp.talkCooldown <= 0 &&
+        this.ambientSpeechCooldown <= 0
+      ) {
+        cp.talkCooldown = 36;
+        this.ambientSpeechCooldown = 9.0;
+        const line = cafeLines[Math.floor(Math.random() * cafeLines.length)];
+        this.addSpeech(cp.id, 'Pengunjung Kopi Senja', line, 'happy', cp.x, 1.95, cp.z, 2.8, 1);
+      }
+    }
+
+    // 9. Basecamp Kopdar Anak Motor (2 casual bikes weekday evenings -> FULL 6-bike + 5-biker meetup every Weekend!).
+    const kopdarWeekdayEve = !params.isWeekend && hour >= 16.5 && hour <= 22.0;
+    const kopdarWeekendActive = params.isWeekend && hour >= 8.0 && hour <= 22.75;
+    for (const kb of this.kopdarBikes) {
+      const active = kopdarWeekendActive || (kopdarWeekdayEve && !kb.weekendOnly);
+      kb.collider.solid = active;
+      if (!active) {
+        kb.mesh.visible = false;
+        continue;
+      }
+      const dSq = (kb.x - params.playerX) ** 2 + (kb.z - params.playerZ) ** 2;
+      const inView =
+        dSq <= maxDynamicDistSq && this.inCameraFrustum(params.frustum, kb.x, kb.z, 1.3, 1.8, 1.3);
+      kb.mesh.visible = inView;
+      if (inView) {
+        visibleDynamic++;
+        this.setEntityShadowState(kb.mesh, dSq < lod0DistSq);
+      } else {
+        culledDynamic++;
+      }
+    }
+
+    const kopdarLines = [
+      'Sunmori ke Bukit Sinar bareng yuk bro!',
+      'Cek sound knalpot racing baru nih, halus banget!',
+      'Akhir pekan wajib kumpul di Basecamp Kopdar!',
+      'Kurir Sinarjaya juga boleh merapat ngopi bro!',
+    ];
+    for (const bk of this.kopdarBikers) {
+      if (bk.talkCooldown > 0) bk.talkCooldown -= dt;
+      const active = kopdarWeekendActive || (kopdarWeekdayEve && !bk.weekendOnly);
+      if (!active) {
+        bk.rig.root.visible = false;
+        continue;
+      }
+      const dSq = (bk.x - params.playerX) ** 2 + (bk.z - params.playerZ) ** 2;
+      const inView =
+        dSq <= maxDynamicDistSq && this.inCameraFrustum(params.frustum, bk.x, bk.z, 1.0, 2.2, 1.0);
+      bk.rig.root.visible = inView;
+      if (!inView) {
+        culledDynamic++;
+        continue;
+      }
+      visibleDynamic++;
+      const lod = dSq < lod0DistSq ? 0 : 1;
+      this.setEntityShadowState(bk.rig.root, lod === 0);
+      bk.rig.rightArmPivot.rotation.x = -0.68 + Math.sin(elapsed * 3.4 + bk.seed) * 0.28;
+      bk.rig.leftArmPivot.rotation.x = -0.3 + Math.cos(elapsed * 2.3 + bk.seed) * 0.16;
+      bk.rig.torsoPivot.rotation.y = Math.sin(elapsed * 1.5 + bk.seed) * 0.14;
+      bk.rig.headPivot.rotation.x = Math.sin(elapsed * 3.2 + bk.seed) * 0.08;
+      bk.rig.bodyPivot.position.y = Math.sin(elapsed * 2.2 + bk.seed) * 0.01;
+      if (lod === 0) bk.rig.expression.update(dt, elapsed, Math.sin(elapsed * 0.8 + bk.seed) * 0.36);
+
+      if (
+        dSq < 7.2 * 7.2 &&
+        params.playerSpeed < 2.0 &&
+        bk.talkCooldown <= 0 &&
+        this.ambientSpeechCooldown <= 0
+      ) {
+        bk.talkCooldown = 34;
+        this.ambientSpeechCooldown = 8.5;
+        const line = params.isWeekend
+          ? kopdarLines[Math.floor(Math.random() * kopdarLines.length)]
+          : 'Abis kerja ngopi bentar di basecamp, santai dulu bro.';
+        this.addSpeech(bk.id, 'Anak Motor Kopdar', line, 'happy', bk.x, 1.95, bk.z, 3.0, 1);
+      }
     }
 
     const weekendBoost = params.isWeekend ? 0.32 : 0;
@@ -3809,6 +5555,9 @@ export class BandungLivingWorld {
       jamNotification: jamRes.jamNotification,
       visibleDynamic,
       culledDynamic,
+      lod0Count,
+      lod1Count,
+      lod2Count,
     };
   }
 }

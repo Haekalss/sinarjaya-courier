@@ -2,12 +2,34 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#161e2e" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>Sinarjaya Courier HD-2D</title>
+    <title>Sinarjaya Courier HD-2D | Simulasi Kurir &amp; Ojek 3D di Browser</title>
+    <meta
+      name="description"
+      content="Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi HD-2D Kota Sinarjaya. Gratis langsung main di browser desktop, HP, dan tablet tanpa instalasi."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Sinarjaya Courier HD-2D" />
+    <meta property="og:title" content="Sinarjaya Courier HD-2D | Simulasi Kurir 3D Gratis di Browser" />
+    <meta
+      property="og:description"
+      content="Narik paket, ikut GPS ala Google Maps, upgrade 6 sparepart knalpot di bengkel, dan jelajahi Kota Sinarjaya dalam mode Isometrik &amp; First-Person."
+    />
+    <meta property="og:url" content="https://sinarjaya-courier.vercel.app/" />
+    <meta property="og:image" content="https://sinarjaya-courier.vercel.app/og-sinarjaya.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Sinarjaya Courier HD-2D | Simulasi Kurir 3D di Browser" />
+    <meta
+      name="twitter:description"
+      content="Gratis, ringan, langsung main di browser. Auto-Landscape HP &amp; Tablet, pengalaman terbaik di Desktop."
+    />
+    <meta name="twitter:image" content="https://sinarjaya-courier.vercel.app/og-sinarjaya.png" />
     <link
       rel="icon"
       type="image/svg+xml"
@@ -50,37 +72,39 @@
           </div>
         </section>
 
-        <!-- Screen 1: Classic Clean Game Main Menu (Home Screen) -->
+        <!-- Screen 1: Open Asymmetric Diorama-First Main Menu -->
         <section id="title-screen" class="overlay-screen main-menu-screen" hidden aria-label="Menu Utama">
           <div class="main-menu-panel">
-            <div class="street-plaque">
-              <span class="street-plaque-code">KOTA SINARJAYA</span>
-              <span class="street-plaque-name">HD-2D COURIER</span>
-            </div>
             <h1 class="menu-title">Sinarjaya Courier</h1>
             <p id="menu-subtitle" class="menu-subtitle">
-              Narik paket &amp; ojek harian di Kota Sinarjaya.
+              Narik paket dan ojek harian di Kota Sinarjaya.
             </p>
 
             <div id="menu-profile-bar" class="menu-profile-bar" hidden>
-              <strong id="menu-profile-name">Bima</strong>
-              <span class="dash-sep" aria-hidden="true">|</span>
-              <span id="title-day-value">Senin, Minggu 1</span>
-              <span class="dash-sep" aria-hidden="true">|</span>
-              <strong id="title-cash-value" class="accent-text">Rp35.000</strong>
+              <div class="menu-profile-head">
+                <strong id="menu-profile-name">Bima</strong>
+                <span id="title-rating-value" class="hud-rating-pill tier-gacor">4.6 Gacor</span>
+              </div>
+              <div class="menu-profile-meta">
+                <span id="title-day-value">Senin, Minggu 1</span>
+                <span class="dash-sep" aria-hidden="true">|</span>
+                <strong id="title-cash-value" class="accent-text">Rp35.000</strong>
+              </div>
             </div>
 
             <nav class="menu-nav" aria-label="Pilihan Menu Utama">
               <button type="button" id="btn-menu-play" class="btn btn-primary btn-lg menu-btn">
-                Mulai Game
+                Mulai Narik
               </button>
-              <button type="button" id="btn-menu-howto" class="btn btn-ghost menu-btn">
-                Cara Bermain
-              </button>
-              <button type="button" id="btn-title-settings" class="btn btn-ghost menu-btn">
-                Pengaturan
-              </button>
-              <button type="button" id="btn-menu-newgame" class="btn btn-danger-outline menu-btn" hidden>
+              <div class="menu-secondary-row">
+                <button type="button" id="btn-menu-howto" class="btn btn-ghost menu-btn">
+                  Cara Bermain
+                </button>
+                <button type="button" id="btn-title-settings" class="btn btn-ghost menu-btn">
+                  Pengaturan
+                </button>
+              </div>
+              <button type="button" id="btn-menu-newgame" class="btn btn-danger-outline btn-sm menu-btn" hidden>
                 Profil Baru
               </button>
             </nav>
@@ -241,7 +265,7 @@
                   <span id="hud-clock" class="hud-stat-text">08:00</span>
                   <span class="hud-dot" aria-hidden="true">|</span>
                   <strong id="hud-cash" class="hud-stat-cash">Rp35.000</strong>
-                  <span class="hud-dot" aria-hidden="true">|</span>
+                  <span class="hud-dot hud-rating-sep" aria-hidden="true">|</span>
                   <span id="hud-rating" class="hud-rating-pill">4.6 Gacor</span>
                 </div>
 
@@ -291,6 +315,7 @@
                   title="Buku Catatan (C)"
                 >
                   <span id="icon-notebook-slot" class="icon-slot" aria-hidden="true"></span>
+                  <kbd class="hud-kbd-hint" aria-hidden="true">C</kbd>
                 </button>
                 <button
                   type="button"
@@ -301,6 +326,7 @@
                   aria-pressed="false"
                 >
                   <span id="icon-camera-slot" class="icon-slot" aria-hidden="true"></span>
+                  <kbd class="hud-kbd-hint" aria-hidden="true">V</kbd>
                 </button>
                 <button
                   type="button"
@@ -320,13 +346,14 @@
                   title="Pengaturan (Esc)"
                 >
                   <span id="icon-pause-slot" class="icon-slot" aria-hidden="true"></span>
+                  <kbd class="hud-kbd-hint" aria-hidden="true">Esc</kbd>
                 </button>
               </nav>
             </header>
 
             <div class="hud-second-row">
               <!-- Active Order Strip (swaps seamlessly with Incoming Order Offer Card) -->
-              <section id="order-panel" class="order-strip" aria-label="Tujuan pesanan aktif">
+              <section id="order-panel" class="order-strip is-standby" aria-label="Tujuan pesanan aktif">
                 <div class="order-strip-head">
                   <span id="order-type-label" class="order-strip-badge">SIAP</span>
                   <strong id="order-spot" class="order-strip-spot">Menunggu pesanan...</strong>
@@ -406,7 +433,12 @@
             </div>
           </div>
 
-          <!-- Bottom stack: SPBU queue bar, Tukang Parkir prompt, subtle toast, quiet key-hints -->
+          <!-- Top-center non-blocking toast dock (never collides with FPP speedometer or bottom touch controls) -->
+          <div class="hud-toast-dock" aria-live="polite">
+            <div id="hud-banner" class="hud-toast" hidden role="status"></div>
+          </div>
+
+          <!-- Bottom stack: SPBU queue bar, Tukang Parkir prompt, quiet key-hints -->
           <div class="hud-bottom-stack">
             <div id="spbu-queue-bar" class="spbu-queue-bar" hidden role="status" aria-live="polite">
               <span id="spbu-queue-text" class="spbu-queue-text">Mengantre di SPBU...</span>
@@ -426,8 +458,6 @@
                 </button>
               </div>
             </div>
-
-            <div id="hud-banner" class="hud-toast" hidden role="status" aria-live="polite"></div>
 
             <div id="desktop-action-bar" class="quiet-action-bar" aria-label="Aksi cepat kurir">
               <button type="button" id="btn-desktop-mount" class="quiet-btn">
@@ -506,7 +536,7 @@
           </div>
         </div>
 
-        <!-- Full City Map & Interactive Legend Modal (Click Minimap or Press M) -->
+        <!-- Full City Map & Interactive GPS Pin Modal (Click Minimap or Press M) -->
         <section
           id="map-modal"
           class="overlay-screen"
@@ -516,25 +546,31 @@
           aria-labelledby="map-modal-title"
         >
           <div class="dialog-card modal-card modal-wide">
-            <div class="street-plaque">
-              <span class="street-plaque-code">PETA KOTA</span>
-              <span class="street-plaque-name">NAVIGASI KOTA SINARJAYA</span>
+            <div class="modal-header-split">
+              <div>
+                <h2 id="map-modal-title" class="modal-heading">Peta &amp; Pin GPS Kota Sinarjaya</h2>
+                <p id="fullmap-guide-copy" class="modal-copy">
+                  Klik titik mana saja di peta atau pilih fasilitas di samping untuk memasang rute GPS otomatis.
+                </p>
+              </div>
+              <div id="fullmap-pin-bar" class="map-pin-bar" hidden>
+                <span id="fullmap-pin-label" class="map-pin-label">Pin aktif</span>
+                <button type="button" id="btn-map-clear-pin" class="btn btn-ghost btn-xs">
+                  Hapus Pin
+                </button>
+              </div>
             </div>
-            <h2 id="map-modal-title" class="modal-heading">Peta &amp; Panduan Ikon</h2>
-            <p class="modal-copy">
-              Peta kecil otomatis berputar ikut arah motor (panah selalu menghadap atas): belok kiri di peta = <kbd>A</kbd>, belok kanan = <kbd>D</kbd>.
-            </p>
             <div class="modal-scroll-body">
               <div class="fullmap-layout">
-                <canvas id="fullmap-canvas" class="fullmap-canvas" width="384" height="384" aria-label="Peta penuh Kota Sinarjaya"></canvas>
-                <div class="map-legend-grid" aria-label="Legenda ikon peta">
-                  <div class="legend-item"><span class="legend-dot dot-jajan">J</span><span>Lapak Jajan (G)</span></div>
-                  <div class="legend-item"><span class="legend-dot dot-spbu">S</span><span>SPBU Bensin (G)</span></div>
-                  <div class="legend-item"><span class="legend-dot dot-bengkel">B</span><span>Bengkel &amp; Sparepart (B)</span></div>
-                  <div class="legend-item"><span class="legend-dot dot-warung">W</span><span>Warung Makan (G)</span></div>
-                  <div class="legend-item"><span class="legend-dot dot-warkop">K</span><span>Warkop Kopi (G)</span></div>
-                  <div class="legend-item"><span class="legend-dot dot-mini">M</span><span>Sinarmart 24J (G)</span></div>
-                  <div class="legend-item"><span class="legend-dot dot-home">H</span><span>Kontrakan / Tidur (H)</span></div>
+                <canvas id="fullmap-canvas" class="fullmap-canvas" width="384" height="384" aria-label="Peta penuh Kota Sinarjaya, klik untuk pasang pin GPS"></canvas>
+                <div class="map-legend-grid" aria-label="Tujuan cepat dan legenda ikon peta">
+                  <button type="button" class="legend-item legend-btn" data-pin-type="spbu"><span class="legend-dot dot-spbu">S</span><span>SPBU Bensin</span></button>
+                  <button type="button" class="legend-item legend-btn" data-pin-type="bengkel"><span class="legend-dot dot-bengkel">B</span><span>Bengkel &amp; Sparepart</span></button>
+                  <button type="button" class="legend-item legend-btn" data-pin-type="vendor_stall"><span class="legend-dot dot-jajan">J</span><span>Lapak Jajan Aktif</span></button>
+                  <button type="button" class="legend-item legend-btn" data-pin-type="warung"><span class="legend-dot dot-warung">W</span><span>Warung Makan</span></button>
+                  <button type="button" class="legend-item legend-btn" data-pin-type="warkop"><span class="legend-dot dot-warkop">K</span><span>Warkop Kopi</span></button>
+                  <button type="button" class="legend-item legend-btn" data-pin-type="minimarket"><span class="legend-dot dot-mini">M</span><span>Sinarmart 24J</span></button>
+                  <button type="button" class="legend-item legend-btn" data-pin-type="home"><span class="legend-dot dot-home">H</span><span>Kontrakan / Tidur</span></button>
                   <div class="legend-item"><span class="legend-dot dot-polisi">P</span><span>Pos Polantas</span></div>
                   <div class="legend-item"><span class="legend-dot dot-build">C</span><span>Proyek Gedung</span></div>
                   <div class="legend-item"><span class="legend-dot dot-jam">!</span><span>Jalur Padat / Macet</span></div>
@@ -584,7 +620,7 @@
           </div>
         </section>
 
-        <!-- Buku Catatan Hidup (Accessible Anywhere via C / H / Book Icon) -->
+        <!-- Buku Catatan Hidup (2 clean tabs: Keuangan & Sewa | Lencana & Misteri) -->
         <section
           id="home-modal"
           class="overlay-screen"
@@ -594,13 +630,9 @@
           aria-labelledby="home-modal-title"
         >
           <div class="dialog-card modal-card modal-wide">
-            <div class="street-plaque">
-              <span id="home-chapter-code" class="street-plaque-code">CATATAN KURIR</span>
-              <span class="street-plaque-name">BUKU CATATAN HIDUP &amp; TAGIHAN</span>
-            </div>
-
             <div class="modal-header-split">
               <div>
+                <span id="home-chapter-code" class="modal-kicker">MINGGU 1 - SENIN</span>
                 <h2 id="home-modal-title" class="modal-heading">Buku Catatan Hidup Kurir</h2>
                 <p id="home-rating-desc" class="modal-copy">
                   Status Akun: Gacor (4.6 / 5.0). Sewa kontrakan jatuh tempo Minggu malam.
@@ -612,56 +644,83 @@
               </div>
             </div>
 
-            <div class="modal-scroll-body">
-              <div class="home-finance-grid">
-                <article class="finance-card">
-                  <div class="upgrade-top">
-                    <h3 class="upgrade-name">Sewa Kontrakan Mingguan</h3>
-                    <span class="upgrade-level">Target Rp150.000</span>
-                  </div>
-                  <p id="home-rent-text" class="upgrade-desc">Terbayar Rp0 / Rp150.000</p>
-                  <div class="order-progress-track finance-track" aria-hidden="true">
-                    <div id="home-rent-fill" class="order-progress-fill fill-stamina"></div>
-                  </div>
-                  <div class="finance-btn-row">
-                    <button type="button" id="btn-rent-50k" class="btn btn-secondary btn-sm">
-                      Cicil Rp50.000
-                    </button>
-                    <button type="button" id="btn-rent-full" class="btn btn-primary btn-sm">
-                      Lunasi Sewa
-                    </button>
-                  </div>
-                </article>
+            <div class="modal-tabs" role="tablist" aria-label="Bagian Buku Catatan">
+              <button
+                type="button"
+                id="tab-home-finance"
+                class="seg-btn"
+                role="tab"
+                aria-selected="true"
+                aria-controls="panel-home-finance"
+              >
+                Keuangan &amp; Sewa
+              </button>
+              <button
+                type="button"
+                id="tab-home-badges"
+                class="seg-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="panel-home-badges"
+              >
+                Lencana &amp; Misteri
+              </button>
+            </div>
 
-                <article class="finance-card">
-                  <div class="upgrade-top">
-                    <h3 class="upgrade-name">Rincian Hutang &amp; Cicilan</h3>
-                    <span id="home-debt-badge" class="upgrade-level">Total Rp350.000</span>
-                  </div>
-                  <p id="home-debt-text" class="upgrade-desc">Sisa Rp350.000</p>
-                  <div class="order-progress-track finance-track" aria-hidden="true">
-                    <div id="home-debt-fill" class="order-progress-fill fill-fuel"></div>
-                  </div>
-                  <div id="home-debt-items" class="debt-items-list"></div>
-                  <div class="finance-btn-row">
-                    <button type="button" id="btn-debt-50k" class="btn btn-secondary btn-sm">
-                      Cicil Rp50.000
-                    </button>
-                    <button type="button" id="btn-debt-150k" class="btn btn-primary btn-sm">
-                      Bayar Rp150.000
-                    </button>
-                  </div>
-                </article>
+            <div class="modal-scroll-body">
+              <div id="panel-home-finance" role="tabpanel" aria-labelledby="tab-home-finance">
+                <div class="home-finance-grid">
+                  <article class="finance-card">
+                    <div class="upgrade-top">
+                      <h3 class="upgrade-name">Sewa Kontrakan Mingguan</h3>
+                      <span class="upgrade-level">Target Rp150.000</span>
+                    </div>
+                    <p id="home-rent-text" class="upgrade-desc">Terbayar Rp0 / Rp150.000</p>
+                    <div class="order-progress-track finance-track" aria-hidden="true">
+                      <div id="home-rent-fill" class="order-progress-fill fill-stamina"></div>
+                    </div>
+                    <div class="finance-btn-row">
+                      <button type="button" id="btn-rent-50k" class="btn btn-secondary btn-sm">
+                        Cicil Rp50.000
+                      </button>
+                      <button type="button" id="btn-rent-full" class="btn btn-primary btn-sm">
+                        Lunasi Sewa
+                      </button>
+                    </div>
+                  </article>
+
+                  <article class="finance-card">
+                    <div class="upgrade-top">
+                      <h3 class="upgrade-name">Rincian Hutang &amp; Cicilan</h3>
+                      <span id="home-debt-badge" class="upgrade-level">Total Rp350.000</span>
+                    </div>
+                    <p id="home-debt-text" class="upgrade-desc">Sisa Rp350.000</p>
+                    <div class="order-progress-track finance-track" aria-hidden="true">
+                      <div id="home-debt-fill" class="order-progress-fill fill-fuel"></div>
+                    </div>
+                    <div id="home-debt-items" class="debt-items-list"></div>
+                    <div class="finance-btn-row">
+                      <button type="button" id="btn-debt-50k" class="btn btn-secondary btn-sm">
+                        Cicil Rp50.000
+                      </button>
+                      <button type="button" id="btn-debt-150k" class="btn btn-primary btn-sm">
+                        Bayar Rp150.000
+                      </button>
+                    </div>
+                  </article>
+                </div>
               </div>
 
-              <div class="home-collections-grid">
-                <div class="collection-box">
-                  <h3 class="collection-title">Lencana &amp; Perk Permanen</h3>
-                  <div id="home-perks-list" class="collection-list"></div>
-                </div>
-                <div class="collection-box">
-                  <h3 class="collection-title">Catatan Urban Legend Kota</h3>
-                  <div id="home-legends-list" class="collection-list"></div>
+              <div id="panel-home-badges" role="tabpanel" aria-labelledby="tab-home-badges" hidden>
+                <div class="home-collections-grid">
+                  <div class="collection-box">
+                    <h3 class="collection-title">Lencana &amp; Perk Permanen</h3>
+                    <div id="home-perks-list" class="collection-list"></div>
+                  </div>
+                  <div class="collection-box">
+                    <h3 class="collection-title">Catatan Urban Legend Kota</h3>
+                    <div id="home-legends-list" class="collection-list"></div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -669,6 +728,9 @@
             <div class="modal-footer-actions">
               <button type="button" id="btn-home-sleep" class="btn btn-primary">
                 Tidur &amp; Akhiri Hari Ini
+              </button>
+              <button type="button" id="btn-home-pin-kontrakan" class="btn btn-secondary" hidden>
+                Pin GPS Kontrakan
               </button>
               <button type="button" id="btn-home-close" class="btn btn-ghost">
                 Kembali ke Jalan (Esc)
@@ -792,7 +854,7 @@
           </div>
         </section>
 
-        <!-- Pause & Settings Modal -->
+        <!-- Pause & Settings Modal (4 focused tabs: Tampilan | Audio | Kontrol | Data Save) -->
         <section
           id="pause-modal"
           class="overlay-screen"
@@ -802,123 +864,150 @@
           aria-labelledby="pause-modal-title"
         >
           <div class="dialog-card modal-card">
-            <div class="street-plaque">
-              <span class="street-plaque-code">PENGATURAN</span>
-              <span class="street-plaque-name">SINARJAYA COURIER</span>
-            </div>
             <h2 id="pause-modal-title" class="modal-heading">Pengaturan</h2>
 
+            <div class="modal-tabs settings-tabs" role="tablist" aria-label="Kategori Pengaturan">
+              <button type="button" id="tab-set-display" class="seg-btn" role="tab" aria-selected="true" aria-controls="panel-set-display">
+                Tampilan
+              </button>
+              <button type="button" id="tab-set-audio" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-set-audio">
+                Audio
+              </button>
+              <button type="button" id="tab-set-controls" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-set-controls">
+                Kontrol
+              </button>
+              <button type="button" id="tab-set-save" class="seg-btn" role="tab" aria-selected="false" aria-controls="panel-set-save">
+                Data Save
+              </button>
+            </div>
+
             <div class="modal-scroll-body">
-              <div class="settings-grid">
-              <div class="setting-select-row">
-                <label for="opt-camera">
-                  <strong>Kamera (V)</strong>
-                </label>
-                <select id="opt-camera" class="field-select">
-                  <option value="iso">Isometrik</option>
-                  <option value="fpv">First-Person (POV)</option>
-                </select>
-              </div>
-
-              <div class="setting-select-row">
-                <label for="opt-quality">
-                  <strong>Grafis</strong>
-                </label>
-                <select id="opt-quality" class="field-select">
-                  <option value="ringan">Ringan (60 FPS)</option>
-                  <option value="standar">Standar</option>
-                  <option value="tinggi">Tinggi</option>
-                </select>
-              </div>
-
-              <div class="setting-select-row">
-                <label for="opt-weather">
-                  <strong>Waktu &amp; Cuaca</strong>
-                </label>
-                <select id="opt-weather" class="field-select">
-                  <option value="auto">Otomatis</option>
-                  <option value="pagi">Pagi Cerah</option>
-                  <option value="siang">Siang Terik</option>
-                  <option value="sore_hujan">Hujan (+30%)</option>
-                  <option value="banjir">Hujan Deras</option>
-                  <option value="senja">Senja</option>
-                  <option value="malam">Malam</option>
-                  <option value="larut">Lembur Malam</option>
-                </select>
-              </div>
-
-              <div class="setting-clock-row" id="clock-jump-wrap">
-                <span class="dash-label">Atur Jam</span>
-                <div class="clock-jump-row">
-                  <button type="button" class="btn btn-ghost btn-xs" data-hour="9">09:00</button>
-                  <button type="button" class="btn btn-ghost btn-xs" data-hour="13">13:00</button>
-                  <button type="button" class="btn btn-ghost btn-xs" data-hour="17.5">17:30</button>
-                  <button type="button" class="btn btn-ghost btn-xs" data-hour="20.5">20:30</button>
-                  <button type="button" class="btn btn-ghost btn-xs" data-hour="21.92">21:55</button>
+              <div id="panel-set-display" class="settings-grid" role="tabpanel" aria-labelledby="tab-set-display">
+                <div class="setting-select-row">
+                  <label for="opt-camera"><strong>Kamera (V)</strong></label>
+                  <select id="opt-camera" class="field-select">
+                    <option value="iso">Isometrik</option>
+                    <option value="fpv">First-Person (POV)</option>
+                  </select>
                 </div>
-              </div>
 
-              <label class="setting-row" for="opt-cozy">
-                <span><strong>Mode Santai</strong> <small>Hemat bensin &amp; stamina</small></span>
-                <input type="checkbox" id="opt-cozy" />
-              </label>
+                <div class="setting-select-row">
+                  <label for="opt-quality"><strong>Grafis</strong></label>
+                  <select id="opt-quality" class="field-select">
+                    <option value="ringan">Ringan (60 FPS)</option>
+                    <option value="standar">Standar</option>
+                    <option value="tinggi">Tinggi</option>
+                  </select>
+                </div>
 
-              <label class="setting-row" for="opt-mute">
-                <span><strong>Audio &amp; Musik</strong></span>
-                <input type="checkbox" id="opt-mute" />
-              </label>
+                <div class="setting-select-row">
+                  <label for="opt-weather"><strong>Waktu &amp; Cuaca</strong></label>
+                  <select id="opt-weather" class="field-select">
+                    <option value="auto">Otomatis</option>
+                    <option value="pagi">Pagi Cerah</option>
+                    <option value="siang">Siang Terik</option>
+                    <option value="sore_hujan">Hujan (+30%)</option>
+                    <option value="banjir">Hujan Deras</option>
+                    <option value="senja">Senja</option>
+                    <option value="malam">Malam</option>
+                    <option value="larut">Lembur Malam</option>
+                  </select>
+                </div>
 
-              <div class="setting-sliders-grid">
-                <div class="slider-card">
-                  <div class="slider-head">
-                    <label for="opt-music-vol">Musik</label>
-                    <strong id="opt-music-val">55%</strong>
+                <label class="setting-row" for="opt-bloom">
+                  <span><strong>Efek Bloom</strong> <small>Pendar lampu &amp; jendela malam</small></span>
+                  <input type="checkbox" id="opt-bloom" />
+                </label>
+
+                <div class="setting-clock-row" id="clock-jump-wrap">
+                  <span class="dash-label">Atur Jam</span>
+                  <div class="clock-jump-row">
+                    <button type="button" class="btn btn-ghost btn-xs" data-hour="9">09:00</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-hour="13">13:00</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-hour="17.5">17:30</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-hour="20.5">20:30</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-hour="21.92">21:55</button>
                   </div>
-                  <input id="opt-music-vol" type="range" min="0" max="100" step="5" value="55" class="range-input" />
                 </div>
-                <div class="slider-card">
-                  <div class="slider-head">
-                    <label for="opt-sfx-vol">Efek Suara</label>
-                    <strong id="opt-sfx-val">80%</strong>
+              </div>
+
+              <div id="panel-set-audio" class="settings-grid" role="tabpanel" aria-labelledby="tab-set-audio" hidden>
+                <label class="setting-row" for="opt-mute">
+                  <span><strong>Audio &amp; Musik Aktif</strong></span>
+                  <input type="checkbox" id="opt-mute" />
+                </label>
+
+                <div class="setting-sliders-grid">
+                  <div class="slider-card">
+                    <div class="slider-head">
+                      <label for="opt-music-vol">Musik Latar</label>
+                      <strong id="opt-music-val">65%</strong>
+                    </div>
+                    <input id="opt-music-vol" type="range" min="0" max="100" step="5" value="65" class="range-input" />
                   </div>
-                  <input id="opt-sfx-vol" type="range" min="0" max="100" step="5" value="80" class="range-input" />
+                  <div class="slider-card">
+                    <div class="slider-head">
+                      <label for="opt-sfx-vol">Efek Suara</label>
+                      <strong id="opt-sfx-val">78%</strong>
+                    </div>
+                    <input id="opt-sfx-vol" type="range" min="0" max="100" step="5" value="78" class="range-input" />
+                  </div>
                 </div>
               </div>
 
-              <label class="setting-row" for="opt-bloom">
-                <span><strong>Efek Bloom</strong></span>
-                <input type="checkbox" id="opt-bloom" />
-              </label>
-
-              <label class="setting-row" for="opt-touch">
-                <span><strong>Kontrol Sentuh</strong></span>
-                <input type="checkbox" id="opt-touch" />
-              </label>
-
-              <div class="setting-select-row">
-                <label for="opt-control-mode">
-                  <strong>Gaya Kontrol HP</strong>
+              <div id="panel-set-controls" class="settings-grid" role="tabpanel" aria-labelledby="tab-set-controls" hidden>
+                <label class="setting-row" for="opt-cozy">
+                  <span><strong>Mode Santai</strong> <small>Hemat bensin &amp; stamina</small></span>
+                  <input type="checkbox" id="opt-cozy" />
                 </label>
-                <select id="opt-control-mode" class="field-select">
-                  <option value="joystick">Joystick 360° (Ikut Arah)</option>
-                  <option value="pedal">Pedal Balap (Setir + GAS/REM)</option>
-                </select>
+
+                <label class="setting-row" for="opt-touch">
+                  <span><strong>Kontrol Sentuh</strong></span>
+                  <input type="checkbox" id="opt-touch" />
+                </label>
+
+                <div class="setting-select-row">
+                  <label for="opt-control-mode"><strong>Gaya Kontrol HP</strong></label>
+                  <select id="opt-control-mode" class="field-select">
+                    <option value="joystick">Joystick 360° (Ikut Arah)</option>
+                    <option value="pedal">Pedal Balap (Setir + GAS/REM)</option>
+                  </select>
+                </div>
+
+                <div class="setting-select-row">
+                  <label for="opt-joystick-side"><strong>Posisi Joystick</strong></label>
+                  <select id="opt-joystick-side" class="field-select">
+                    <option value="left">Sebelah Kiri</option>
+                    <option value="right">Sebelah Kanan</option>
+                  </select>
+                </div>
+
+                <label class="setting-row" for="opt-reduced-motion">
+                  <span><strong>Kurangi Guncangan</strong></span>
+                  <input type="checkbox" id="opt-reduced-motion" />
+                </label>
               </div>
 
-              <div class="setting-select-row">
-                <label for="opt-joystick-side">
-                  <strong>Posisi Joystick</strong>
-                </label>
-                <select id="opt-joystick-side" class="field-select">
-                  <option value="left">Sebelah Kiri</option>
-                  <option value="right">Sebelah Kanan</option>
-                </select>
-              </div>
-
-              <label class="setting-row" for="opt-reduced-motion">
-                <span><strong>Kurangi Guncangan</strong></span>
-                <input type="checkbox" id="opt-reduced-motion" />
-              </label>
+              <div id="panel-set-save" class="settings-grid" role="tabpanel" aria-labelledby="tab-set-save" hidden>
+                <div class="save-transfer-box">
+                  <label for="save-code-input" class="dash-label">Kode Pindah Perangkat (HP &lt;-&gt; Desktop)</label>
+                  <textarea
+                    id="save-code-input"
+                    class="save-code-textarea"
+                    rows="3"
+                    spellcheck="false"
+                    placeholder="Klik 'Buat & Salin Kode' untuk ekspor, atau tempel kode SNJ4:... lalu klik 'Muat Kode'."
+                  ></textarea>
+                  <div class="clock-jump-row">
+                    <button type="button" id="btn-save-export" class="btn btn-secondary btn-xs">
+                      Buat &amp; Salin Kode
+                    </button>
+                    <button type="button" id="btn-save-import" class="btn btn-primary btn-xs">
+                      Muat Kode Save
+                    </button>
+                  </div>
+                  <p id="save-code-status" class="save-code-status" role="status" aria-live="polite"></p>
+                </div>
               </div>
             </div>
 

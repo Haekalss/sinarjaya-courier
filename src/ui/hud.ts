@@ -73,6 +73,12 @@ export interface HudCallbacks {
   onRestHome: () => void;
   onContinueOvertime: () => void;
   onResetSave: () => void;
+  onExportSave: () => string;
+  onImportSave: (rawCode: string) => { ok: boolean; message: string };
+  onPinFacilityType: (type: FacilitySpot['type'] | 'vendor_stall') => string | null;
+  onPinMapUv: (u: number, v: number) => string;
+  onClearMapPin: () => void;
+  onGetManualPinLabel: () => string | null;
   onToggleMount: () => void;
   onHorn: () => void;
   onTouchInput: (key: 'up' | 'down' | 'left' | 'right' | 'drift', pressed: boolean) => void;
@@ -107,6 +113,7 @@ export class BandungHudController {
 
   private readonly menuProfileBar = document.getElementById('menu-profile-bar')!;
   private readonly menuProfileName = document.getElementById('menu-profile-name')!;
+  private readonly titleRatingVal = document.getElementById('title-rating-value')!;
   private readonly titleDayVal = document.getElementById('title-day-value')!;
   private readonly titleCashVal = document.getElementById('title-cash-value')!;
   private readonly btnMenuPlay = document.getElementById('btn-menu-play') as HTMLButtonElement;
@@ -221,6 +228,15 @@ export class BandungHudController {
   private readonly optQuality = document.getElementById('opt-quality') as HTMLSelectElement;
   private readonly optWeather = document.getElementById('opt-weather') as HTMLSelectElement;
   private readonly clockJumpWrap = document.getElementById('clock-jump-wrap')!;
+  private readonly saveCodeInput = document.getElementById('save-code-input') as HTMLTextAreaElement;
+  private readonly saveCodeStatus = document.getElementById('save-code-status')!;
+  private readonly fullmapPinBar = document.getElementById('fullmap-pin-bar')!;
+  private readonly fullmapPinLabel = document.getElementById('fullmap-pin-label')!;
+  private readonly fullmapGuideCopy = document.getElementById('fullmap-guide-copy')!;
+  private readonly btnHomePinKontrakan = document.getElementById('btn-home-pin-kontrakan') as HTMLButtonElement;
+  private activeSettingsTab: 'display' | 'audio' | 'controls' | 'save' = 'display';
+  private activeHomeTab: 'finance' | 'badges' = 'finance';
+  private readonly speechBubblePool: { root: HTMLDivElement; speaker: HTMLSpanElement; text: HTMLSpanElement }[] = [];
 
   private readonly homeChapterCode = document.getElementById('home-chapter-code')!;
   private readonly homeTierBadge = document.getElementById('home-tier-badge')!;
@@ -283,6 +299,8 @@ export class BandungHudController {
 
   private readonly callbacks: HudCallbacks;
   private lastBubbleSignature = '';
+  private lastFocusedBeforeModal: HTMLElement | null = null;
+  private wasModalOpen = false;
   private lastGpsArrowKey = '';
   private resetPendingConfirm = false;
   private newGamePendingConfirm = false;
@@ -322,7 +340,31 @@ export class BandungHudController {
       note.className = 'bike-choice-desc';
       note.textContent = model.tagline;
 
-      btn.append(title, note);
+      const stats = document.createElement('div');
+      stats.className = 'bike-stats';
+      stats.setAttribute('aria-hidden', 'true');
+      const specRows: Array<[string, number]> = [
+        ['Laju', Math.round(Math.min(100, 70 + model.speedBonus * 96))],
+        ['Lincah', Math.round(Math.min(100, (model.turnMult - 0.72) * 230))],
+        ['Banjir', Math.round(Math.min(100, 52 + model.floodMitigation * 230))],
+      ];
+      for (const [label, pct] of specRows) {
+        const row = document.createElement('div');
+        row.className = 'bike-stat-row';
+        const lbl = document.createElement('span');
+        lbl.className = 'bike-stat-label';
+        lbl.textContent = label;
+        const track = document.createElement('span');
+        track.className = 'bike-stat-track';
+        const fill = document.createElement('span');
+        fill.className = 'bike-stat-fill';
+        fill.style.width = `${pct}%`;
+        track.append(fill);
+        row.append(lbl, track);
+        stats.append(row);
+      }
+
+      btn.append(title, note, stats);
       btn.addEventListener('click', () => {
         this.callbacks.onUpdateProfile({ bikeModel: model.id as BikeModelId });
       });
@@ -385,11 +427,52 @@ export class BandungHudController {
   }
 
   public openFullMap(): void {
+    const isTouch = document.documentElement.classList.contains('is-touch-device');
+    this.fullmapGuideCopy.textContent = isTouch
+      ? 'Ketuk lokasi di peta atau tombol fasilitas di samping untuk memasang rute GPS otomatis.'
+      : 'Klik titik mana saja di peta atau pilih fasilitas di samping untuk memasang rute GPS otomatis (kiri = A, kanan = D).';
+    this.refreshFullMapPinUi();
     this.callbacks.onRenderFullMap(this.fullmapCanvas);
     this.mapModal.hidden = false;
     (document.getElementById('btn-map-close') as HTMLButtonElement)?.focus({
       preventScroll: true,
     });
+  }
+
+  private refreshFullMapPinUi(): void {
+    const pinLabel = this.callbacks.onGetManualPinLabel();
+    this.fullmapPinBar.hidden = !pinLabel;
+    if (pinLabel) {
+      this.fullmapPinLabel.textContent = `Pin: ${pinLabel}`;
+    }
+  }
+
+  private setSettingsTab(tab: 'display' | 'audio' | 'controls' | 'save'): void {
+    this.activeSettingsTab = tab;
+    const tabs: Array<['display' | 'audio' | 'controls' | 'save', string, string]> = [
+      ['display', 'tab-set-display', 'panel-set-display'],
+      ['audio', 'tab-set-audio', 'panel-set-audio'],
+      ['controls', 'tab-set-controls', 'panel-set-controls'],
+      ['save', 'tab-set-save', 'panel-set-save'],
+    ];
+    for (const [id, btnId, panelId] of tabs) {
+      const selected = id === tab;
+      const btn = document.getElementById(btnId);
+      const panel = document.getElementById(panelId);
+      btn?.setAttribute('aria-selected', String(selected));
+      if (panel) panel.hidden = !selected;
+    }
+  }
+
+  private setHomeTab(tab: 'finance' | 'badges'): void {
+    this.activeHomeTab = tab;
+    const finSel = tab === 'finance';
+    document.getElementById('tab-home-finance')?.setAttribute('aria-selected', String(finSel));
+    document.getElementById('tab-home-badges')?.setAttribute('aria-selected', String(!finSel));
+    const finPanel = document.getElementById('panel-home-finance');
+    const badgePanel = document.getElementById('panel-home-badges');
+    if (finPanel) finPanel.hidden = !finSel;
+    if (badgePanel) badgePanel.hidden = finSel;
   }
 
   public closeFullMap(): void {
@@ -475,6 +558,49 @@ export class BandungHudController {
     this.worldFacilityPrompt.addEventListener('click', () => this.callbacks.onInteractFacility());
     document.getElementById('btn-open-fullmap')?.addEventListener('click', () => this.openFullMap());
     document.getElementById('btn-map-close')?.addEventListener('click', () => this.closeFullMap());
+    document.getElementById('btn-map-clear-pin')?.addEventListener('click', () => {
+      this.callbacks.onClearMapPin();
+      this.refreshFullMapPinUi();
+      this.callbacks.onRenderFullMap(this.fullmapCanvas);
+    });
+
+    // Interactive click-to-pin GPS directly on Full Map canvas (supports normal & 90deg rotated Auto-Landscape).
+    this.fullmapCanvas.addEventListener('click', (e: MouseEvent) => {
+      const rect = this.fullmapCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const rotated = document.documentElement.classList.contains('is-auto-landscape');
+      const u = rotated
+        ? (e.clientY - rect.top) / rect.height
+        : (e.clientX - rect.left) / rect.width;
+      const v = rotated
+        ? 1 - (e.clientX - rect.left) / rect.width
+        : (e.clientY - rect.top) / rect.height;
+      this.callbacks.onPinMapUv(u, v);
+      this.refreshFullMapPinUi();
+      this.callbacks.onRenderFullMap(this.fullmapCanvas);
+    });
+
+    this.mapModal.querySelectorAll<HTMLButtonElement>('button[data-pin-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.pinType as FacilitySpot['type'] | 'vendor_stall' | undefined;
+        if (!t) return;
+        this.callbacks.onPinFacilityType(t);
+        this.refreshFullMapPinUi();
+        this.callbacks.onRenderFullMap(this.fullmapCanvas);
+      });
+    });
+
+    // Settings 4-tab switcher & Notebook 2-tab switcher.
+    document.getElementById('tab-set-display')?.addEventListener('click', () => this.setSettingsTab('display'));
+    document.getElementById('tab-set-audio')?.addEventListener('click', () => this.setSettingsTab('audio'));
+    document.getElementById('tab-set-controls')?.addEventListener('click', () => this.setSettingsTab('controls'));
+    document.getElementById('tab-set-save')?.addEventListener('click', () => this.setSettingsTab('save'));
+    document.getElementById('tab-home-finance')?.addEventListener('click', () => this.setHomeTab('finance'));
+    document.getElementById('tab-home-badges')?.addEventListener('click', () => this.setHomeTab('badges'));
+    this.btnHomePinKontrakan.addEventListener('click', () => {
+      this.callbacks.onPinFacilityType('home');
+      this.callbacks.onCloseHome();
+    });
     document.getElementById('btn-hud-pause')?.addEventListener('click', () =>
       this.callbacks.onPauseToggle()
     );
@@ -636,6 +762,76 @@ export class BandungHudController {
         }
       });
     });
+
+    document.getElementById('btn-save-export')?.addEventListener('click', () => {
+      const code = this.callbacks.onExportSave();
+      this.saveCodeInput.value = code;
+      this.saveCodeInput.focus();
+      this.saveCodeInput.select();
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        void navigator.clipboard
+          .writeText(code)
+          .then(() => {
+            this.saveCodeStatus.className = 'save-code-status is-ok';
+            this.saveCodeStatus.textContent = 'Kode save tersalin ke clipboard! Tempel di perangkat lain lalu klik Muat Kode.';
+          })
+          .catch(() => {
+            this.saveCodeStatus.className = 'save-code-status is-ok';
+            this.saveCodeStatus.textContent = 'Kode save sudah dibuat di kotak atas. Tekan Ctrl+C / salin manual.';
+          });
+      } else {
+        this.saveCodeStatus.className = 'save-code-status is-ok';
+        this.saveCodeStatus.textContent = 'Kode save sudah dibuat di kotak atas. Salin seluruh teks untuk pindah perangkat.';
+      }
+    });
+    document.getElementById('btn-save-import')?.addEventListener('click', () => {
+      const raw = this.saveCodeInput.value.trim();
+      if (!raw) {
+        this.saveCodeStatus.className = 'save-code-status is-err';
+        this.saveCodeStatus.textContent = 'Tempel kode save (diawali SNJ4:) ke kotak di atas terlebih dahulu.';
+        this.saveCodeInput.focus();
+        return;
+      }
+      const res = this.callbacks.onImportSave(raw);
+      this.saveCodeStatus.className = `save-code-status ${res.ok ? 'is-ok' : 'is-err'}`;
+      this.saveCodeStatus.textContent = res.message;
+    });
+
+    // Global modal focus trap so Tab stays inside the open dialog (WCAG R-32).
+    document.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const openDialog = this.getActiveModalDialog();
+      if (!openDialog) return;
+      const focusables = Array.from(
+        openDialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null && !el.closest('[hidden]'));
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+
+    // Pre-allocate pooled DOM speech bubble nodes once so live NPC dialogue creates zero DOM garbage.
+    this.speechLayer.innerHTML = '';
+    for (let i = 0; i < 4; i++) {
+      const root = document.createElement('div');
+      root.className = 'speech-bubble tone-normal';
+      root.hidden = true;
+      const speaker = document.createElement('span');
+      speaker.className = 'speech-speaker';
+      const text = document.createElement('span');
+      root.append(speaker, text);
+      this.speechLayer.append(root);
+      this.speechBubblePool.push({ root, speaker, text });
+    }
 
     // Multi-device adaptive touch controls:
     // 1) Floating dynamic-origin 360-degree thumb zone (1 Tangan Pintar / 1 Tangan Klasik)
@@ -954,15 +1150,24 @@ export class BandungHudController {
   public syncSaveUI(save: SaveData): void {
     const dayName = DAY_NAMES[save.dayIndex];
     const hasProfile = save.profile.configured;
+    const tier = getAccountTier(save.rating);
+    const tierText = tier === 'gacor' ? 'Gacor' : tier === 'anyep' ? 'Anyep' : 'Normal';
 
     this.menuProfileBar.hidden = !hasProfile;
     this.btnMenuNewGame.hidden = !hasProfile;
     this.menuProfileName.textContent = save.profile.name;
-    this.titleDayVal.textContent = `${dayName}, Minggu ${save.week}`;
+    this.titleRatingVal.textContent = `${save.rating.toFixed(1)} ${tierText}`;
+    this.titleRatingVal.className = `hud-rating-pill tier-${tier}`;
+    if (save.liveSession?.active) {
+      const hh = Math.floor(save.liveSession.hour);
+      const mm = Math.floor((save.liveSession.hour - hh) * 60);
+      const clk = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+      this.titleDayVal.textContent = `${dayName}, Minggu ${save.week} · ${clk}`;
+    } else {
+      this.titleDayVal.textContent = `${dayName}, Minggu ${save.week}`;
+    }
     this.titleCashVal.textContent = formatRupiah(save.cash);
-    this.btnMenuPlay.textContent = hasProfile
-      ? `Lanjutkan (${save.profile.name})`
-      : 'Mulai Game';
+    this.btnMenuPlay.textContent = hasProfile ? 'Lanjut Narik' : 'Mulai Narik';
 
     if (document.activeElement !== this.dashNameInput) {
       this.dashNameInput.value = save.profile.name;
@@ -984,6 +1189,7 @@ export class BandungHudController {
     });
 
     const isFpv = save.settings.cameraMode === 'fpv';
+    this.hudLayer.classList.toggle('is-fpv-mode', isFpv);
     this.hudCameraBtn.setAttribute('aria-pressed', String(isFpv));
     this.hudCameraBtn.setAttribute(
       'aria-label',
@@ -1127,6 +1333,8 @@ export class BandungHudController {
         : 'Bayar Rp150.000';
 
     this.btnHomeSleep.disabled = !atKontrakan;
+    this.btnHomeSleep.classList.toggle('btn-muted-disabled', !atKontrakan);
+    this.btnHomePinKontrakan.hidden = atKontrakan;
     this.homeSleepHint.hidden = atKontrakan;
 
     this.homePerksList.innerHTML = '';
@@ -1701,12 +1909,44 @@ export class BandungHudController {
     }
   }
 
+  private getActiveModalDialog(): HTMLElement | null {
+    const dialogs = [
+      this.mapModal,
+      this.howtoModal,
+      this.homeModal,
+      this.twistModal,
+      this.facilityModal,
+      this.overtimeModal,
+      this.pauseModal,
+      this.bengkelModal,
+      this.recapModal,
+    ];
+    for (const d of dialogs) {
+      if (!d.hidden) return d;
+    }
+    return null;
+  }
+
   public syncScreens(
     mode: HudSnapshot['mode'],
     save: SaveData,
     openedFromTitle = false,
     atKontrakan = true
   ): void {
+    const isModalMode =
+      mode === 'home' ||
+      mode === 'twist' ||
+      mode === 'facility' ||
+      mode === 'overtime' ||
+      mode === 'paused' ||
+      mode === 'bengkel' ||
+      mode === 'recap';
+    if (isModalMode && !this.wasModalOpen && document.activeElement instanceof HTMLElement) {
+      this.lastFocusedBeforeModal = document.activeElement;
+    }
+    const closingModal = !isModalMode && this.wasModalOpen;
+    this.wasModalOpen = isModalMode;
+
     const isFront = mode === 'title' || mode === 'setup' || mode === 'intro';
     this.titleScreen.hidden = mode !== 'title';
     this.setupScreen.hidden = mode !== 'setup';
@@ -1732,6 +1972,7 @@ export class BandungHudController {
     } else if (mode === 'intro') {
       this.btnIntroNext.focus({ preventScroll: true });
     } else if (mode === 'home') {
+      this.setHomeTab(this.activeHomeTab);
       this.renderHomeBook(save, atKontrakan);
       this.homeModal.scrollTop = 0;
       (document.getElementById('btn-home-close') as HTMLButtonElement)?.focus({
@@ -1750,8 +1991,12 @@ export class BandungHudController {
       menuBtn.hidden = openedFromTitle;
       this.clockJumpWrap.hidden = openedFromTitle;
       resumeBtn.textContent = openedFromTitle ? 'Tutup Pengaturan' : 'Lanjutkan Narik';
+      this.saveCodeStatus.textContent = '';
+      this.setSettingsTab(this.activeSettingsTab);
       this.pauseModal.scrollTop = 0;
-      this.optCamera.focus({ preventScroll: true });
+      (document.getElementById(`tab-set-${this.activeSettingsTab}`) as HTMLButtonElement)?.focus({
+        preventScroll: true,
+      });
     } else if (mode === 'overtime') {
       this.overtimeModal.scrollTop = 0;
       (document.getElementById('btn-overtime-rest') as HTMLButtonElement)?.focus({
@@ -1767,6 +2012,12 @@ export class BandungHudController {
       (document.getElementById('btn-recap-next-day') as HTMLButtonElement)?.focus({
         preventScroll: true,
       });
+    } else if (closingModal && this.lastFocusedBeforeModal && this.lastFocusedBeforeModal.isConnected) {
+      const target = this.lastFocusedBeforeModal;
+      this.lastFocusedBeforeModal = null;
+      if (mode === 'title') {
+        target.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -1839,17 +2090,20 @@ export class BandungHudController {
     // Floating in-world clickable buy/interact prompt right above nearby stall or facility!
     const fp = snap.facilityPrompt;
     if (fp && !snap.parkingPrompt) {
+      const isTouch = document.documentElement.classList.contains('is-touch-device');
       this.worldFacilityPrompt.hidden = false;
       this.worldFacilityPrompt.className = `world-buy-prompt tone-${fp.tone}`;
       this.worldFacilityPrompt.style.left = `${Math.round(fp.screenX)}px`;
       this.worldFacilityPrompt.style.top = `${Math.round(fp.screenY)}px`;
-      this.worldPromptKey.textContent = fp.keyHint;
+      this.worldPromptKey.textContent = isTouch ? 'TAP' : fp.keyHint;
       this.worldPromptAction.textContent = fp.actionLabel;
       this.worldPromptPrice.textContent = fp.priceHint;
       this.worldPromptPrice.hidden = !fp.priceHint;
       this.worldFacilityPrompt.setAttribute(
         'aria-label',
-        `${fp.actionLabel} (${fp.priceHint}) tekan ${fp.keyHint}`
+        isTouch
+          ? `${fp.actionLabel} (${fp.priceHint}) ketuk untuk buka`
+          : `${fp.actionLabel} (${fp.priceHint}) tekan ${fp.keyHint}`
       );
     } else {
       this.worldFacilityPrompt.hidden = true;
@@ -1886,12 +2140,17 @@ export class BandungHudController {
 
     if (snap.emergencyCompass) {
       this.hudEmergencyLine.hidden = false;
-      this.hudEmergencyLine.textContent = `Darurat: ${snap.emergencyCompass.label}`;
+      this.hudEmergencyLine.classList.toggle('is-pin', snap.emergencyCompass.kind === 'pin');
+      this.hudEmergencyLine.textContent =
+        snap.emergencyCompass.kind === 'pin'
+          ? `Pin GPS: ${snap.emergencyCompass.label}`
+          : `Darurat: ${snap.emergencyCompass.label}`;
     } else {
       this.hudEmergencyLine.hidden = true;
     }
 
     const isFpv = snap.cameraMode === 'fpv';
+    this.hudLayer.classList.toggle('is-fpv-mode', isFpv);
     this.hudCameraBtn.setAttribute('aria-pressed', String(isFpv));
 
     this.desktopMountBtn.disabled = !snap.canToggleMount;
@@ -1999,6 +2258,7 @@ export class BandungHudController {
         const isOjek = o.orderType === 'ojek';
         const isGhost = o.orderType === 'ghost_ojek';
 
+        this.orderPanel.classList.remove('is-standby');
         this.orderPanel.classList.toggle('is-pickup', isPickup);
         this.orderPanel.classList.toggle('is-late', !isPickup && o.isLate);
         this.orderPanel.classList.toggle('is-ojek', !isPickup && isOjek);
@@ -2038,14 +2298,15 @@ export class BandungHudController {
         }
       } else {
         this.orderPanel.classList.remove('is-late', 'is-pickup', 'is-ojek', 'is-ghost');
+        this.orderPanel.classList.add('is-standby');
         const isSepi = snap.orderDemand === 'sepi';
         this.orderType.textContent = isSepi ? 'SEPI' : 'SIAP';
-        this.orderTimer.textContent = isSepi ? 'Anyep' : 'Standby';
+        this.orderTimer.textContent = isSepi ? 'Anyep' : `${snap.deliveredToday} selesai`;
         this.orderTimer.classList.remove('is-urgent');
         this.orderSpot.textContent = snap.onFoot
           ? 'Kembali ke motor (F)'
           : isSepi
-            ? 'Orderan lagi sepi'
+            ? 'Sepi, mampir Warkop (K)'
             : 'Menunggu order...';
         this.orderItem.textContent = isSepi
           ? 'Mampir ngopi di Warkop (ikon K)'
@@ -2065,22 +2326,19 @@ export class BandungHudController {
     if (sig === this.lastBubbleSignature) return;
     this.lastBubbleSignature = sig;
 
-    this.speechLayer.innerHTML = '';
-    for (const b of bubbles) {
-      const el = document.createElement('div');
-      el.className = `speech-bubble tone-${b.tone}`;
-      el.style.left = `${b.screenX}px`;
-      el.style.top = `${b.screenY}px`;
-
-      const sp = document.createElement('span');
-      sp.className = 'speech-speaker';
-      sp.textContent = b.speaker;
-
-      const txt = document.createElement('span');
-      txt.textContent = b.text;
-
-      el.append(sp, txt);
-      this.speechLayer.append(el);
+    for (let i = 0; i < this.speechBubblePool.length; i++) {
+      const slot = this.speechBubblePool[i];
+      const b = bubbles[i];
+      if (!b) {
+        slot.root.hidden = true;
+        continue;
+      }
+      slot.root.hidden = false;
+      slot.root.className = `speech-bubble tone-${b.tone}`;
+      slot.root.style.left = `${b.screenX}px`;
+      slot.root.style.top = `${b.screenY}px`;
+      slot.speaker.textContent = b.speaker;
+      slot.text.textContent = b.text;
     }
   }
 }

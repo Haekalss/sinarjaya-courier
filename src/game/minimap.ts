@@ -904,7 +904,7 @@ export class BandungMinimap {
     const sx = (wx: number) => ((wx + WORLD_HALF) / (GRID_SIZE * TILE_SIZE)) * fw;
     const sy = (wz: number) => ((wz + WORLD_HALF) / (GRID_SIZE * TILE_SIZE)) * fh;
 
-    // District name labels so the whole city is immediately readable!
+    // District name labels positioned cleanly clear of Kontrakan spawn & icons.
     const labels: [string, number, number][] = [
       ['BUKIT SINAR', 34, 6],
       ['ARTERI MELATI', 13, 38],
@@ -912,7 +912,7 @@ export class BandungMinimap {
       ['FLYOVER', 33, 47.5],
       ['BUNDERAN', 31.5, 67.5],
       ['KORIDOR SINAR', 53.5, 52],
-      ['GANG RT 04', 76, 54],
+      ['GANG RT 04', 81, 41],
       ['PASAR SELATAN', 41, 86],
     ];
     fctx.save();
@@ -949,9 +949,34 @@ export class BandungMinimap {
       for (let i = 1; i < this.cachedRouteWorld.length; i++) {
         fctx.lineTo(sx(this.cachedRouteWorld[i].x), sy(this.cachedRouteWorld[i].z));
       }
-      fctx.strokeStyle = '#60a5fa';
+      fctx.strokeStyle = params.emergencyCompass?.kind === 'pin' && !params.order ? '#38bdf8' : '#60a5fa';
       fctx.lineWidth = 3.5;
       fctx.stroke();
+      fctx.restore();
+    }
+
+    // Destination marker for manual GPS pin or emergency compass target.
+    if (params.emergencyCompass) {
+      const tx = sx(params.emergencyCompass.x);
+      const ty = sy(params.emergencyCompass.z);
+      const pinCol =
+        params.emergencyCompass.kind === 'pin'
+          ? '#38bdf8'
+          : params.emergencyCompass.kind === 'fuel'
+            ? '#ef4444'
+            : '#f59e0b';
+      fctx.save();
+      fctx.beginPath();
+      fctx.arc(tx, ty, 10, 0, Math.PI * 2);
+      fctx.fillStyle = `${pinCol}44`;
+      fctx.fill();
+      fctx.strokeStyle = pinCol;
+      fctx.lineWidth = 2.4;
+      fctx.stroke();
+      fctx.beginPath();
+      fctx.arc(tx, ty, 4, 0, Math.PI * 2);
+      fctx.fillStyle = '#ffffff';
+      fctx.fill();
       fctx.restore();
     }
 

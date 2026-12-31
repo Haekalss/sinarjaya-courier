@@ -23,6 +23,7 @@ import type {
   ParkingAttendantPrompt,
   PlotTwistEvent,
   SaveData,
+  SavedLiveSession,
   SpbuQueueState,
   SpeechBubbleView,
   UpgradeKey,
@@ -38,6 +39,7 @@ import {
   getAccountTier,
   getWeekendMultiplier,
   GHOST_LEGEND_ENTRIES,
+  GRID_SIZE,
   HAPPY_LINES,
   INTRO_CUTSCENE_BEATS,
   isSpbuRushHour,
@@ -45,10 +47,11 @@ import {
   OJEK_PASSENGER_LABELS,
   PACKAGE_CATALOG,
   PICKUP_LINES,
-  PLOT_TWIST_DECK,
   REPAINT_BIKE_COST,
   REPAINT_JACKET_COST,
   SCOOTER_PHYSICS,
+  TILE_SIZE,
+  WORLD_HALF,
   SHIFT_HARD_END_HOUR,
   SHIFT_HOURS_PER_REAL_SEC,
   SHIFT_REST_HOUR,
@@ -57,6 +60,16 @@ import {
   WEATHER_LABELS,
   ZONE_LABELS,
 } from './constants';
+import {
+  appendDebtItem,
+  applyChargeOrKasbon,
+  applyDebtPayment,
+  applyPlotTwistDecision,
+  applyRentPayment,
+  selectNextPlotTwist,
+} from './economy';
+import { CityEffectPools } from './effectPools';
+import { disposeSharedGeometryPool, getGeometryPoolStats } from './geometryPool';
 import { BandungMinimap, type GpsNavigationResult } from './minimap';
 import {
   createHumanNpcRig,
@@ -72,8 +85,15 @@ import {
 } from './models';
 import { BandungLivingWorld } from './npcs';
 import { persistSaveData } from './save';
+import { expDampFactor, SpatialHashGrid } from './spatialHash';
 import { createProceduralTexturePack, type ProceduralTexturePack } from './textures';
 import { BandungWeatherSystem } from './weather';
+import {
+  applyBakedWorldLighting,
+  createBakedWorldLighting,
+  createProceduralEnvMap,
+  type BakedWorldLightingResult,
+} from './worldLighting';
 import {
   buildMiniBandungWorld,
   getTileAtWorld,
@@ -116,6 +136,8 @@ export class BandungCourierEngine {
   private readonly hemiLight: THREE.HemisphereLight;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private envMap: THREE.Texture | null = null;
+  private bakedLighting: BakedWorldLightingResult | null = null;
 
   private readonly texPack: ProceduralTexturePack;
   private readonly mats: SharedMaterialLibrary;
@@ -151,6 +173,13 @@ export class BandungCourierEngine {
 
   private readonly particles: BurstParticle[] = [];
   private readonly particleGroup = new THREE.Group();
+  private readonly effectPools = new CityEffectPools();
+  private readonly vendorSteamSources: { x: number; z: number; active: boolean }[] = [];
+  private prevScooterSpeedForFx = 0;
+  private lod0Chunks = 0;
+  private lod1Chunks = 0;
+  private lod2Chunks = 0;
+  private lastDynamicLod = { lod0: 0, lod1: 0, lod2: 0 };
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMatrix = new THREE.Matrix4();
   private readonly tmpVec = new THREE.Vector3();
@@ -158,6 +187,18 @@ export class BandungCourierEngine {
   private readonly tmpRayHit = new THREE.Vector3();
   private readonly tmpTargetPos = new THREE.Vector3();
   private readonly tmpExpandedBox = new THREE.Box3();
+  private readonly staticColliderHash = new SpatialHashGrid(8.0);
+  private readonly dynamicColliderHash = new SpatialHashGrid(8.0);
+  private readonly tmpStaticQuery: ColliderBox[] = [];
+  private readonly tmpDynamicQuery: ColliderBox[] = [];
+  private readonly activeBuildDotsBuf: { x: number; z: number }[] = [];
+  private readonly projectedBubblesBuf: SpeechBubbleView[] = [];
+  private static readonly FIXED_PHYSICS_DT = 1 / 60;
+  private physicsAccum = 0;
+  private readonly prevScooterPos = new THREE.Vector3();
+  private readonly prevFootPos = new THREE.Vector3();
+  private lastInFlood = false;
+  private lastSheltered = false;
 
   public save: SaveData;
   public mode: HudSnapshot['mode'] = 'title';
@@ -207,6 +248,19 @@ export class BandungCourierEngine {
     solid: false,
     tag: 'Motormu',
   };
+  private activePlayerBox: ColliderBox = {
+    minX: 0,
+    maxX: 0,
+    minZ: 0,
+    maxZ: 0,
+    kind: 'vehicle',
+    solid: true,
+    tag: 'Pemain',
+  };
+  private resumedDeliveredToday = 0;
+  private resumedEarnedToday = 0;
+  private liveSaveAccum = 0;
+  private minimapAccum = 0;
 
   // Fase 8-10 Survival, SPBU Queue, Tukang Parkir, & Order Offers.
   private fuel = 100;
@@ -244,6 +298,7 @@ export class BandungCourierEngine {
   private orderCounter = 0;
   private pendingOffer: OrderOffer | null = null;
   private activeOrder: ActiveOrder | null = null;
+  private manualGpsPin: EmergencyCompassTarget | null = null;
   private pendingOrderDelay = 2.0;
   private recordsToday: DeliveryRecord[] = [];
   private streak = 0;
@@ -261,6 +316,7 @@ export class BandungCourierEngine {
 
   // Frame telemetry & callbacks.
   private animId = 0;
+  private contextLost = false;
   private lastFrameTs = 0;
   private elapsed = 0;
   private fpsSmooth = 60;
@@ -276,6 +332,7 @@ export class BandungCourierEngine {
   private onPlotTwistTrigger: (twist: PlotTwistEvent) => void;
   private onRestAdvisory: () => void;
   private onIntroStateChange?: (active: boolean) => void;
+  private onContextLost?: (lost: boolean) => void;
 
   constructor(
     container: HTMLElement,
@@ -290,6 +347,7 @@ export class BandungCourierEngine {
       onPlotTwistTrigger: (twist: PlotTwistEvent) => void;
       onRestAdvisory: () => void;
       onIntroStateChange?: (active: boolean) => void;
+      onContextLost?: (lost: boolean) => void;
     }
   ) {
     this.container = container;
@@ -305,6 +363,7 @@ export class BandungCourierEngine {
     this.onPlotTwistTrigger = callbacks.onPlotTwistTrigger;
     this.onRestAdvisory = callbacks.onRestAdvisory;
     this.onIntroStateChange = callbacks.onIntroStateChange;
+    this.onContextLost = callbacks.onContextLost;
 
     this.audio = new BandungAudioEngine();
     this.audio.setMuted(save.settings.muted);
@@ -319,13 +378,18 @@ export class BandungCourierEngine {
       container.clientWidth || window.innerWidth,
       container.clientHeight || window.innerHeight
     );
+    // Hardware 4-tap PCFShadowMap is crisp on HD-2D voxels and far lighter than 9-tap PCFSoft.
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.2;
+    this.renderer.toneMappingExposure = 1.18;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#2d3c61');
+    this.envMap = createProceduralEnvMap(this.renderer);
+    if (this.envMap) {
+      this.scene.environment = this.envMap;
+    }
     this.isoFog = new THREE.FogExp2('#2d3c61', 0.009);
     this.fpvFog = new THREE.Fog('#2d3c61', 16.5, 43.0);
     this.scene.fog = this.isoFog;
@@ -350,10 +414,34 @@ export class BandungCourierEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.texPack = createProceduralTexturePack();
+    this.texPack = createProceduralTexturePack(this.renderer.capabilities.getMaxAnisotropy());
     this.mats = createSharedMaterialLibrary(this.texPack);
     this.world = buildMiniBandungWorld(this.texPack, this.mats);
+    this.staticColliderHash.rebuild(this.world.colliders);
     this.scene.add(this.world.worldGroup);
+
+    // Procedural baked contact AO + night streetlamp/facility lightmap (zero per-lamp real-time PointLights).
+    this.bakedLighting = createBakedWorldLighting({
+      grid: this.world.grid,
+      colliders: this.world.colliders,
+      lampPositions: this.world.lampPositions,
+      facilities: this.world.facilities,
+      trafficLights: this.world.trafficLights,
+      flyover: this.world.flyover,
+      roundabout: this.world.roundabout,
+    });
+    const bakedU = this.bakedLighting.uniforms;
+    applyBakedWorldLighting(this.world.roadMaterials.asphalt, bakedU, { aoWeight: 0.95, nightWeight: 1.05, heightFalloff: 0.12 });
+    applyBakedWorldLighting(this.world.roadMaterials.cobble, bakedU, { aoWeight: 0.95, nightWeight: 1.05, heightFalloff: 0.12 });
+    applyBakedWorldLighting(this.world.roadMaterials.alley, bakedU, { aoWeight: 0.9, nightWeight: 1.0, heightFalloff: 0.12 });
+    applyBakedWorldLighting(this.world.roadMaterials.sidewalk, bakedU, { aoWeight: 1.0, nightWeight: 0.92, heightFalloff: 0.15 });
+    applyBakedWorldLighting(this.world.roadMaterials.grass, bakedU, { aoWeight: 0.92, nightWeight: 0.65, heightFalloff: 0.15 });
+    for (const wallMat of this.mats.rukoWallMats) {
+      applyBakedWorldLighting(wallMat, bakedU, { aoWeight: 0.82, nightWeight: 0.42, heightFalloff: 0.34 });
+    }
+    applyBakedWorldLighting(this.mats.gedungSateMat, bakedU, { aoWeight: 0.72, nightWeight: 0.38, heightFalloff: 0.28 });
+    applyBakedWorldLighting(this.mats.stoneTrimMat, bakedU, { aoWeight: 0.85, nightWeight: 0.45, heightFalloff: 0.32 });
+    applyBakedWorldLighting(this.mats.woodPlankMat, bakedU, { aoWeight: 0.78, nightWeight: 0.45, heightFalloff: 0.36 });
 
     this.weather = new BandungWeatherSystem(this.scene);
     this.aiDirector = new AiNpcDirector();
@@ -366,8 +454,13 @@ export class BandungCourierEngine {
       this.world.spbuQueueAnchors,
       this.world.grid,
       this.world.colliders,
-      this.aiDirector
+      this.aiDirector,
+      this.staticColliderHash,
+      this.world.halteSpots,
+      this.world.outdoorCafePos,
+      this.world.kopdarPos
     );
+    this.dynamicColliderHash.rebuild(this.living.dynamicColliders);
     this.scene.add(this.living.group);
 
     this.minimap = new BandungMinimap(
@@ -461,13 +554,15 @@ export class BandungCourierEngine {
 
     this.targetPillarMat = new THREE.MeshBasicMaterial({
       color: '#f2b149',
+      map: this.createBeaconGradientTexture(),
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.42,
       side: THREE.DoubleSide,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     });
     const pillar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.55, 6.8, 10, 1, true),
+      new THREE.CylinderGeometry(0.18, 0.55, 6.8, 12, 1, true),
       this.targetPillarMat
     );
     pillar.position.y = 3.4;
@@ -491,14 +586,101 @@ export class BandungCourierEngine {
     this.scene.add(this.hornWaveMesh);
 
     this.scene.add(this.particleGroup);
+    this.scene.add(this.effectPools.group);
+
+    for (const v of this.world.scheduledVendors) {
+      this.vendorSteamSources.push({ x: v.spec.x, z: v.spec.z, active: v.active });
+    }
+    for (const w of this.world.warkopSpots) {
+      this.vendorSteamSources.push({ x: w.x, z: w.z, active: true });
+    }
 
     this.initPostProcessing();
     this.resetPlayerAtSpawn();
     this.positionCameraImmediate();
 
     window.addEventListener('resize', this.handleResize);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored, false);
     this.lastFrameTs = performance.now();
     this.animId = requestAnimationFrame(this.loop);
+  }
+
+  private handleContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    cancelAnimationFrame(this.animId);
+    this.audio.suspend();
+    this.onContextLost?.(true);
+  };
+
+  private handleContextRestored = (): void => {
+    this.contextLost = false;
+    this.applyQualityProfile(this.save.settings.quality);
+    this.handleResize();
+    this.lastFrameTs = performance.now();
+    this.animId = requestAnimationFrame(this.loop);
+    this.audio.resume();
+    this.onContextLost?.(false);
+    this.showBanner('Tampilan 3D WebGL pulih kembali.', 'success', 2.8);
+  };
+
+  private createBeaconGradientTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 4;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createLinearGradient(0, 64, 0, 0);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    grad.addColorStop(0.32, 'rgba(255, 255, 255, 0.45)');
+    grad.addColorStop(0.75, 'rgba(255, 255, 255, 0.12)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 4, 64);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  public getTechnicalTelemetry(): {
+    geometryPool: ReturnType<typeof getGeometryPoolStats>;
+    effectPools: ReturnType<CityEffectPools['getStats']>;
+    spatialHash: { staticCount: number; dynamicCount: number };
+    culling: { visibleChunks: number; culledChunks: number };
+    lod: {
+      chunks: { lod0: number; lod1: number; lod2: number };
+      entities: { lod0: number; lod1: number; lod2: number };
+    };
+    renderer: { calls: number; triangles: number; geometries: number; textures: number };
+    bakedLightingActive: boolean;
+    bloomActive: boolean;
+  } {
+    return {
+      geometryPool: getGeometryPoolStats(),
+      effectPools: this.effectPools.getStats(),
+      spatialHash: {
+        staticCount: this.staticColliderHash.getItemCount(),
+        dynamicCount: this.dynamicColliderHash.getItemCount(),
+      },
+      culling: {
+        visibleChunks: this.visibleCount,
+        culledChunks: this.culledCount,
+      },
+      lod: {
+        chunks: { lod0: this.lod0Chunks, lod1: this.lod1Chunks, lod2: this.lod2Chunks },
+        entities: { ...this.lastDynamicLod },
+      },
+      renderer: {
+        calls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        geometries: this.renderer.info.memory.geometries,
+        textures: this.renderer.info.memory.textures,
+      },
+      bakedLightingActive: Boolean(this.bakedLighting),
+      bloomActive: Boolean(this.save.settings.bloom && this.save.settings.quality !== 'ringan' && this.composer),
+    };
   }
 
   private getAbsoluteDay(): number {
@@ -510,7 +692,13 @@ export class BandungCourierEngine {
     const h = this.container.clientHeight || window.innerHeight;
     const composer = new EffectComposer(this.renderer);
     composer.addPass(new RenderPass(this.scene, this.camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.36, 0.55, 0.76);
+    // Half-resolution bloom cuts post-processing fragment cost ~4x with identical soft glow.
+    const bloom = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+      0.26,
+      0.52,
+      0.82
+    );
     composer.addPass(bloom);
     this.composer = composer;
     this.bloomPass = bloom;
@@ -526,8 +714,10 @@ export class BandungCourierEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    const compDpr = this.save.settings.quality === 'tinggi' ? Math.min(window.devicePixelRatio || 1, 1.35) : 1;
+    this.composer?.setPixelRatio(compDpr);
     this.composer?.setSize(w, h);
-    this.bloomPass?.resolution.set(w, h);
+    this.bloomPass?.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
   };
 
   private applyQualityProfile(quality: SaveData['settings']['quality']): void {
@@ -540,7 +730,7 @@ export class BandungCourierEngine {
       this.renderer.setPixelRatio(Math.min(rawDpr, 1.5));
       this.renderer.shadowMap.enabled = true;
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(1024, 1024);
+      this.sunLight.shadow.mapSize.set(2048, 2048);
       if (this.sunLight.shadow.map) {
         this.sunLight.shadow.map.dispose();
         this.sunLight.shadow.map = null;
@@ -549,11 +739,14 @@ export class BandungCourierEngine {
       this.renderer.setPixelRatio(Math.min(rawDpr, 1.25));
       this.renderer.shadowMap.enabled = true;
       this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.set(512, 512);
+      this.sunLight.shadow.mapSize.set(1024, 1024);
       if (this.sunLight.shadow.map) {
         this.sunLight.shadow.map.dispose();
         this.sunLight.shadow.map = null;
       }
+    }
+    for (const m of this.world.instancedDetailMeshes) {
+      m.visible = quality !== 'ringan';
     }
     this.handleResize();
   }
@@ -673,6 +866,137 @@ export class BandungCourierEngine {
     return this.isNearFacilityType('home');
   }
 
+  public captureLiveSession(): SavedLiveSession {
+    return {
+      active: true,
+      hour: Number(this.currentHour.toFixed(3)),
+      scooterX: Number(this.scooterPos.x.toFixed(2)),
+      scooterZ: Number(this.scooterPos.z.toFixed(2)),
+      scooterYaw: Number(this.scooterYaw.toFixed(3)),
+      onFoot: this.onFoot,
+      footX: Number(this.footPos.x.toFixed(2)),
+      footZ: Number(this.footPos.z.toFixed(2)),
+      footYaw: Number(this.footYaw.toFixed(3)),
+      onFlyover: this.onFlyover,
+      deliveredToday: this.resumedDeliveredToday + this.recordsToday.length,
+      earnedToday:
+        this.resumedEarnedToday + this.recordsToday.reduce((sum, r) => sum + r.reward, 0),
+      overtimeActive: this.overtimeActive,
+      restAdvisoryShown: this.restAdvisoryShown,
+      manualPin: this.manualGpsPin
+        ? {
+            label: this.manualGpsPin.label,
+            x: Number(this.manualGpsPin.x.toFixed(2)),
+            z: Number(this.manualGpsPin.z.toFixed(2)),
+          }
+        : null,
+    };
+  }
+
+  public persistLiveSessionNow(flushStorage = true): void {
+    if (!this.save.profile.configured) return;
+    if (this.mode === 'recap' || this.mode === 'setup' || this.mode === 'intro') return;
+    if (this.mode === 'title' && !this.save.liveSession?.active) return;
+    this.save.fuel = Math.round(this.fuel);
+    this.save.stamina = Math.round(this.stamina);
+    this.save.durability = Math.round(this.durability);
+    if (this.mode !== 'title') {
+      this.save.liveSession = this.captureLiveSession();
+    }
+    if (flushStorage) {
+      persistSaveData(this.save);
+    }
+  }
+
+  public resumeOrStartShift(): void {
+    const ls = this.save.liveSession;
+    if (!ls || !ls.active) {
+      this.startNewShift();
+      return;
+    }
+
+    this.audio.unlock();
+    this.save.profile.configured = true;
+    if (!this.save.ownedBikes.includes(this.save.profile.bikeModel)) {
+      this.save.ownedBikes.push(this.save.profile.bikeModel);
+    }
+    this.fuel = Math.max(0, this.save.fuel);
+    this.durability = Math.max(0, this.save.durability);
+    this.stamina = Math.max(10, this.save.stamina);
+
+    this.mode = 'playing';
+    this.currentHour = Math.max(SHIFT_START_HOUR, Math.min(23.85, ls.hour));
+    this.restAdvisoryShown = ls.restAdvisoryShown || this.currentHour >= SHIFT_REST_HOUR;
+    this.overtimeActive = ls.overtimeActive || this.currentHour >= SHIFT_REST_HOUR;
+    this.recordsToday = [];
+    this.resumedDeliveredToday = ls.deliveredToday;
+    this.resumedEarnedToday = ls.earnedToday;
+    this.streak = 0;
+    this.pendingOffer = null;
+    this.activeOrder = null;
+    this.pendingOrderDelay = 3.2;
+    this.fullBelliedHoursLeft = 0;
+    this.spbuQueue.isRefueling = false;
+    this.spbuQueue.pendingMode = null;
+    this.orderDemand = 'normal';
+    this.clearSpotNpc();
+
+    this.scooterPos.set(ls.scooterX, 0, ls.scooterZ);
+    this.scooterYaw = ls.scooterYaw;
+    this.scooterVelX = 0;
+    this.scooterVelZ = 0;
+    this.scooterSpeed = 0;
+    this.steerAngle = 0;
+    this.onFoot = ls.onFoot;
+    this.footPos.set(ls.footX, 0, ls.footZ);
+    this.footYaw = ls.footYaw;
+    this.footVelX = 0;
+    this.footVelZ = 0;
+    this.onFlyover = ls.onFlyover;
+    this.updateFlyoverState(this.scooterPos.x, this.scooterPos.z);
+    this.scooterPos.y = this.playerElevation;
+    this.prevScooterPos.copy(this.scooterPos);
+    this.prevFootPos.copy(this.footPos);
+
+    this.scooter.root.position.copy(this.scooterPos);
+    this.scooter.root.rotation.y = this.scooterYaw;
+    this.scooter.riderPivot.visible = !this.onFoot;
+    this.onFootRig.root.position.copy(this.footPos);
+    this.onFootRig.root.rotation.y = this.footYaw;
+    this.onFootRig.root.visible = this.onFoot;
+    if (this.onFoot) {
+      this.parkedPlayerBox.minX = this.scooterPos.x - 0.52;
+      this.parkedPlayerBox.maxX = this.scooterPos.x + 0.52;
+      this.parkedPlayerBox.minZ = this.scooterPos.z - 0.72;
+      this.parkedPlayerBox.maxZ = this.scooterPos.z + 0.72;
+      this.parkedPlayerBox.solid = true;
+    } else {
+      this.parkedPlayerBox.solid = false;
+    }
+
+    this.manualGpsPin = ls.manualPin
+      ? { kind: 'pin', label: ls.manualPin.label, x: ls.manualPin.x, z: ls.manualPin.z }
+      : null;
+
+    this.positionCameraImmediate();
+    this.scooter.applyUpgrades(this.save.upgrades);
+    this.scooter.applyProfile(this.save.profile);
+    this.scooter.applyPerks(this.save.unlockedPerks);
+    this.onFootRig.applyProfile(this.save.profile);
+    this.syncCameraProjection();
+
+    const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
+    const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
+    this.world.updateScheduledVendors(this.currentHour, this.elapsed, this.weather.state.duskGlow, px, pz);
+    this.hudEmitAccum = 1.0;
+    this.minimapAccum = 1.0;
+    const hh = Math.floor(this.currentHour);
+    const mm = Math.floor((this.currentHour - hh) * 60);
+    const clk = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    const zoneLabel = this.onFlyover ? 'Flyover Lingkar Barat' : ZONE_LABELS[getZoneAtWorld(px, pz)];
+    this.showBanner(`Melanjutkan shift ${DAY_NAMES[this.save.dayIndex]} (${clk}) di ${zoneLabel}.`, 'success', 3.4);
+  }
+
   public startNewShift(morningStamina?: number): void {
     this.audio.unlock();
     this.save.profile.configured = true;
@@ -688,7 +1012,8 @@ export class BandungCourierEngine {
       this.stamina = Math.max(this.save.stamina, restFill);
     }
     this.save.stamina = Math.round(this.stamina);
-    persistSaveData(this.save);
+    this.resumedDeliveredToday = 0;
+    this.resumedEarnedToday = 0;
 
     this.mode = 'playing';
     this.currentHour = SHIFT_START_HOUR;
@@ -706,6 +1031,10 @@ export class BandungCourierEngine {
     this.living.resetDailyRivalScores();
     this.clearSpotNpc();
     this.resetPlayerAtSpawn();
+    this.hudEmitAccum = 1.0;
+    this.minimapAccum = 1.0;
+    this.save.liveSession = this.captureLiveSession();
+    persistSaveData(this.save);
     this.positionCameraImmediate();
     this.scooter.applyUpgrades(this.save.upgrades);
     this.scooter.applyProfile(this.save.profile);
@@ -745,6 +1074,7 @@ export class BandungCourierEngine {
     }
     this.save.fuel = Math.round(this.fuel);
     this.save.durability = Math.round(this.durability);
+    this.save.liveSession = null;
     persistSaveData(this.save);
     this.startNewShift(morningStamina);
   }
@@ -865,57 +1195,29 @@ export class BandungCourierEngine {
     amount: number,
     category: 'awal' | 'kasbon' | 'kejadian'
   ): void {
-    const cleanAmt = Math.max(0, Math.round(amount));
-    if (cleanAmt <= 0) return;
-    this.save.debtItems.push({
-      id: `debt_${Date.now()}_${Math.floor(Math.random() * 999)}`,
-      title,
-      creditor,
-      originalAmount: cleanAmt,
-      remainingAmount: cleanAmt,
-      category,
-    });
-    this.save.debtRemaining = this.save.debtItems.reduce((s, d) => s + d.remainingAmount, 0);
-    this.save.debtCycleTotal = Math.max(this.save.debtCycleTotal, this.save.debtRemaining);
+    appendDebtItem(this.save, title, creditor, amount, category);
   }
 
   public payRentInstallment(amount: number): boolean {
-    const remaining = Math.max(0, SCOOTER_PHYSICS.weeklyRentCost - this.save.rentPaid);
-    if (remaining <= 0) return false;
-    const pay = Math.min(amount, remaining, this.save.cash);
-    if (pay <= 0) return false;
-    this.save.cash -= pay;
-    this.save.rentPaid += pay;
+    const res = applyRentPayment(this.save, amount);
+    if (res.paid <= 0) return false;
     this.audio.playUpgradeBuy();
     persistSaveData(this.save);
-    this.showBanner(`Cicilan kontrakan +${formatRupiah(pay)} dicatat Ibu Kontrakan.`, 'success', 2.8);
+    this.showBanner(`Cicilan kontrakan +${formatRupiah(res.paid)} dicatat Ibu Kontrakan.`, 'success', 2.8);
     return true;
   }
 
   public payDebtInstallment(amount: number): PlotTwistEvent | null {
-    if (this.save.debtRemaining <= 0) return null;
-    const pay = Math.min(amount, this.save.debtRemaining, this.save.cash);
-    if (pay <= 0) return null;
-
-    this.save.cash -= pay;
-    let leftToApply = pay;
-    for (const item of this.save.debtItems) {
-      if (leftToApply <= 0) break;
-      if (item.remainingAmount <= 0) continue;
-      const take = Math.min(item.remainingAmount, leftToApply);
-      item.remainingAmount -= take;
-      leftToApply -= take;
-    }
-    this.save.debtRemaining = this.save.debtItems.reduce((s, d) => s + d.remainingAmount, 0);
+    const res = applyDebtPayment(this.save, amount);
+    if (res.paid <= 0) return null;
     this.audio.playUpgradeBuy();
     persistSaveData(this.save);
 
-    const threshold = Math.max(20000, Math.round(this.save.debtCycleTotal * 0.1));
-    if (this.save.debtRemaining <= threshold) {
+    if (res.triggeredTwist) {
       return this.rollEndlessPlotTwist();
     }
     this.showBanner(
-      `Cicilan hutang dibayar ${formatRupiah(pay)}. Sisa ${formatRupiah(this.save.debtRemaining)}.`,
+      `Cicilan hutang dibayar ${formatRupiah(res.paid)}. Sisa ${formatRupiah(res.remainingDebt)}.`,
       'success',
       2.8
     );
@@ -923,12 +1225,7 @@ export class BandungCourierEngine {
   }
 
   private rollEndlessPlotTwist(): PlotTwistEvent {
-    let available = PLOT_TWIST_DECK.filter((t) => !this.save.usedTwistIds.includes(t.id));
-    if (available.length === 0) {
-      this.save.usedTwistIds = [];
-      available = [...PLOT_TWIST_DECK];
-    }
-    const chosen = available[Math.floor(Math.random() * available.length)];
+    const chosen = selectNextPlotTwist(this.save);
     this.audio.playPlotTwistChord();
     this.setMode('twist');
     this.onPlotTwistTrigger(chosen);
@@ -936,19 +1233,8 @@ export class BandungCourierEngine {
   }
 
   public resolvePlotTwist(twist: PlotTwistEvent, accept: boolean): void {
-    if (accept || !this.save.settings.cozyMode) {
-      if (!this.save.usedTwistIds.includes(twist.id)) {
-        this.save.usedTwistIds.push(twist.id);
-      }
-      this.addDebtItem(twist.title, twist.creditor, twist.debtAdded, 'kejadian');
-      this.save.debtCycleTotal = this.save.debtRemaining;
-      this.save.hustleChapter += 1;
-      if (!this.save.badges.includes(twist.badge)) {
-        this.save.badges.push(twist.badge);
-      }
-      if (!this.save.unlockedPerks.includes(twist.perkId)) {
-        this.save.unlockedPerks.push(twist.perkId);
-      }
+    const applied = applyPlotTwistDecision(this.save, twist, accept);
+    if (applied) {
       this.scooter.applyPerks(this.save.unlockedPerks);
       persistSaveData(this.save);
       this.showBanner(
@@ -1080,19 +1366,19 @@ export class BandungCourierEngine {
 
   // --- Facilities: SPBU Queue, Eceran, Warung, Warkop Street Intel, PKL Snack (with Kasbon!) ---
   private chargeOrKasbon(cost: number, useKasbon: boolean, label: string): boolean {
-    if (this.save.cash >= cost && !useKasbon) {
-      this.save.cash -= cost;
+    if (!useKasbon && this.save.cash < cost) return false;
+    if (useKasbon) {
+      const withInterest = Math.round(cost * (1 + SCOOTER_PHYSICS.kasbonInterestRate));
+      this.addDebtItem(`Kasbon ${label}`, `${label} (+10%)`, withInterest, 'kasbon');
+      this.showBanner(
+        `Kasbon ${label} +${formatRupiah(withInterest)} dicatat ke rincian hutang.`,
+        'warning',
+        3.2
+      );
       return true;
     }
-    if (!useKasbon) return false;
-    const withInterest = Math.round(cost * (1 + SCOOTER_PHYSICS.kasbonInterestRate));
-    this.addDebtItem(`Kasbon ${label}`, `${label} (+10%)`, withInterest, 'kasbon');
-    this.showBanner(
-      `Kasbon ${label} +${formatRupiah(withInterest)} dicatat ke rincian hutang.`,
-      'warning',
-      3.2
-    );
-    return true;
+    const res = applyChargeOrKasbon(this.save, cost, false, label);
+    return res.ok;
   }
 
   public interactNearbyFacility(): void {
@@ -1142,16 +1428,17 @@ export class BandungCourierEngine {
     const cost = mode === 'full' ? SCOOTER_PHYSICS.spbuFullCost : SCOOTER_PHYSICS.spbuHalfCost;
     if (!useKasbon && this.save.cash < cost) return false;
 
-    const waitSec = this.spbuQueue.queueCount <= 1 ? 2.4 : Math.min(18, 4 + this.spbuQueue.queueCount * 2.1);
+    const q = this.spbuQueue.queueCount;
+    const waitSec = q <= 4 ? 2.8 : q <= 7 ? 6.5 : 11.5;
     this.spbuQueue.waitTotalSec = waitSec;
     this.spbuQueue.waitRemainingSec = waitSec;
     this.spbuQueue.isRefueling = true;
     this.spbuQueue.pendingMode = useKasbon ? 'kasbon' : mode;
     this.setMode('playing');
     this.showBanner(
-      this.spbuQueue.queueCount > 1
-        ? `Mengantre di SPBU (${this.spbuQueue.queueCount} kendaraan, ~${Math.ceil(waitSec)} dtk)...`
-        : 'Mengisi bensin di SPBU Sinarjaya...',
+      q >= 5
+        ? `Mengantre di SPBU (${q} kendaraan, ~${Math.ceil(waitSec)} dtk)...`
+        : 'Petugas SPBU: "Dimulai dari nol ya Kang!"',
       'neutral',
       3.0
     );
@@ -1260,6 +1547,70 @@ export class BandungCourierEngine {
     });
   }
 
+  public setManualGpsPinByFacilityType(
+    type: FacilitySpot['type'] | 'vendor_stall'
+  ): EmergencyCompassTarget | null {
+    const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
+    const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
+    let best: FacilitySpot | null = null;
+    let bestD = Infinity;
+    for (const f of this.world.facilities) {
+      if (f.type !== type) continue;
+      if (type === 'vendor_stall') {
+        const rig = this.world.scheduledVendors.find((v) => v.spec.id === f.id);
+        if (rig && !rig.active) continue;
+      }
+      const d = Math.hypot(px - f.x, pz - f.z);
+      if (d < bestD) {
+        bestD = d;
+        best = f;
+      }
+    }
+    if (!best) return null;
+    this.manualGpsPin = { kind: 'pin', label: best.name, x: best.x, z: best.z };
+    this.audio.playPickupChime();
+    this.showBanner(`Pin GPS diarahkan ke ${best.name}.`, 'success', 2.8);
+    return this.manualGpsPin;
+  }
+
+  public setManualGpsPinFromMapUv(u: number, v: number): EmergencyCompassTarget {
+    const worldX = -WORLD_HALF + Math.max(0.03, Math.min(0.97, u)) * (GRID_SIZE * TILE_SIZE);
+    const worldZ = -WORLD_HALF + Math.max(0.03, Math.min(0.97, v)) * (GRID_SIZE * TILE_SIZE);
+
+    // Snap cleanly to a nearby facility if clicked within 7m of one.
+    let nearestFac: FacilitySpot | null = null;
+    let nearestDist = 7.5;
+    for (const f of this.world.facilities) {
+      const d = Math.hypot(worldX - f.x, worldZ - f.z);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearestFac = f;
+      }
+    }
+    if (nearestFac) {
+      this.manualGpsPin = { kind: 'pin', label: nearestFac.name, x: nearestFac.x, z: nearestFac.z };
+    } else {
+      const zone = getZoneAtWorld(worldX, worldZ);
+      this.manualGpsPin = {
+        kind: 'pin',
+        label: ZONE_LABELS[zone],
+        x: worldX,
+        z: worldZ,
+      };
+    }
+    this.audio.playPickupChime();
+    this.showBanner(`Pin GPS diarahkan ke ${this.manualGpsPin.label}.`, 'success', 2.8);
+    return this.manualGpsPin;
+  }
+
+  public clearManualGpsPin(): void {
+    this.manualGpsPin = null;
+  }
+
+  public getManualGpsPin(): EmergencyCompassTarget | null {
+    return this.manualGpsPin;
+  }
+
   public getTrafficLightStates(): { id: string; ns: string; ew: string }[] {
     return this.world.trafficLights.map((t) => ({ id: t.id, ns: t.nsSignal, ew: t.ewSignal }));
   }
@@ -1275,6 +1626,14 @@ export class BandungCourierEngine {
     stuckNpcs: number;
   } {
     return this.living.getPedestrianHealth();
+  }
+
+  public getAtmosphereStats() {
+    return this.living.getAtmosphereStats();
+  }
+
+  public stageAngkotAtHalteForInspection(halteId = 'halte_alun'): boolean {
+    return this.living.stageAngkotAtHalteForInspection(halteId);
   }
 
   public getJamHornsTriggered(): number {
@@ -1686,6 +2045,16 @@ export class BandungCourierEngine {
         x: this.world.bengkelPoint.x,
         z: this.world.bengkelPoint.z,
       };
+    }
+    if (this.manualGpsPin) {
+      if (Math.hypot(px - this.manualGpsPin.x, pz - this.manualGpsPin.z) <= 5.4) {
+        const arrivedName = this.manualGpsPin.label;
+        this.manualGpsPin = null;
+        this.audio.playPickupChime();
+        this.showBanner(`Tiba di tujuan pin GPS: ${arrivedName}.`, 'success', 2.8);
+        return null;
+      }
+      return this.manualGpsPin;
     }
     return null;
   }
@@ -2155,15 +2524,17 @@ export class BandungCourierEngine {
     this.save.fuel = Math.round(this.fuel);
     this.save.stamina = Math.round(this.stamina);
     this.save.durability = Math.round(this.durability);
+    this.save.liveSession = null;
 
-    const totalEarned = this.recordsToday.reduce((sum, r) => sum + r.reward, 0);
+    const totalEarned =
+      this.resumedEarnedToday + this.recordsToday.reduce((sum, r) => sum + r.reward, 0);
     if (totalEarned > this.save.bestDayIncome) {
       this.save.bestDayIncome = totalEarned;
     }
     persistSaveData(this.save);
 
     const leaderboard = this.living.getLeaderboard(
-      this.recordsToday.length,
+      this.resumedDeliveredToday + this.recordsToday.length,
       totalEarned,
       this.save.profile.name
     );
@@ -2233,25 +2604,37 @@ export class BandungCourierEngine {
   }
 
   private checkPointBlocked(x: number, z: number, radius: number): boolean {
-    const allColliders = [this.world.colliders, this.living.dynamicColliders];
-    for (const list of allColliders) {
-      for (const box of list) {
-        if (!box.solid) continue;
-        const cx = Math.max(box.minX, Math.min(x, box.maxX));
-        const cz = Math.max(box.minZ, Math.min(z, box.maxZ));
-        const dx = x - cx;
-        const dz = z - cz;
-        if (dx * dx + dz * dz < radius * radius) return true;
-      }
+    const rSq = radius * radius;
+    const staticBoxes = this.staticColliderHash.queryPoint(x, z, radius + 0.4, this.tmpStaticQuery);
+    for (let i = 0; i < staticBoxes.length; i++) {
+      const box = staticBoxes[i];
+      if (!box.solid) continue;
+      const cx = Math.max(box.minX, Math.min(x, box.maxX));
+      const cz = Math.max(box.minZ, Math.min(z, box.maxZ));
+      const dx = x - cx;
+      const dz = z - cz;
+      if (dx * dx + dz * dz < rSq) return true;
+    }
+    const dynBoxes = this.dynamicColliderHash.queryPoint(x, z, radius + 0.4, this.tmpDynamicQuery);
+    for (let i = 0; i < dynBoxes.length; i++) {
+      const box = dynBoxes[i];
+      if (!box.solid) continue;
+      const cx = Math.max(box.minX, Math.min(x, box.maxX));
+      const cz = Math.max(box.minZ, Math.min(z, box.maxZ));
+      const dx = x - cx;
+      const dz = z - cz;
+      if (dx * dx + dz * dz < rSq) return true;
     }
     return false;
   }
 
   // Bug M4: 2-pass collision resolution + normal velocity cancellation prevents corner jitter/clipping!
+  // Stationary players are NEVER pushed by pedestrians (allowNpcPush = false when stopped!).
   private resolveCollisions(
     pos: THREE.Vector3,
     radius: number,
-    isScooter: boolean
+    isScooter: boolean,
+    allowNpcPush = true
   ): { hit: boolean; hitTag?: string; hitKind?: ColliderBox['kind'] } {
     if (this.onFlyover && this.playerElevation > 0.75) {
       const f = this.world.flyover;
@@ -2273,12 +2656,17 @@ export class BandungCourierEngine {
     let hit = false;
     let hitTag: string | undefined;
     let hitKind: ColliderBox['kind'] | undefined;
-    const lists = [this.world.colliders, this.living.dynamicColliders];
 
     for (let pass = 0; pass < 2; pass++) {
-      for (const list of lists) {
-        for (const box of list) {
+      const staticBoxes = this.staticColliderHash.queryPoint(pos.x, pos.z, radius + 0.5, this.tmpStaticQuery);
+      const dynBoxes = this.dynamicColliderHash.queryPoint(pos.x, pos.z, radius + 0.5, this.tmpDynamicQuery);
+      const lists = [staticBoxes, dynBoxes];
+      for (let li = 0; li < 2; li++) {
+        const list = lists[li];
+        for (let bi = 0; bi < list.length; bi++) {
+          const box = list[bi];
           if (!box.solid) continue;
+          if (!allowNpcPush && box.kind === 'npc') continue;
           const closestX = Math.max(box.minX, Math.min(pos.x, box.maxX));
           const closestZ = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
           const dx = pos.x - closestX;
@@ -2379,35 +2767,43 @@ export class BandungCourierEngine {
   private isInFlood(x: number, z: number): boolean {
     if (this.onFlyover || this.weather.state.floodDepth < 0.22) return false;
     const r = this.world.floodRect;
-    return x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ;
+    if (x < r.minX || x > r.maxX || z < r.minZ || z > r.maxZ) return false;
+    // Match the organic elliptical basin shader so dry outer corners never trigger deep-flood drag!
+    const cx = (r.minX + r.maxX) * 0.5;
+    const cz = (r.minZ + r.maxZ) * 0.5;
+    const hx = Math.max(1, (r.maxX - r.minX) * 0.5);
+    const hz = Math.max(1, (r.maxZ - r.minZ) * 0.5);
+    const nx = (x - cx) / hx;
+    const nz = (z - cz) / hz;
+    const reach = 0.28 + Math.min(1, this.weather.state.floodDepth) * 0.68;
+    return nx * nx + nz * nz <= reach * reach;
   }
 
   private updateSpbuQueue(dt: number, px: number, pz: number): void {
     const distSpbu = Math.hypot(px - this.world.spbuPoint.x, pz - this.world.spbuPoint.z);
     const rush = isSpbuRushHour(this.currentHour);
+    const lateNight = this.currentHour >= 22.0 || this.currentHour < 6.0;
     this.spbuQueue.isRushHour = rush;
 
-    if (distSpbu > 26) {
+    const baselineQueue = lateNight ? 2 : rush ? 7 : 4;
+
+    if (distSpbu > 28) {
       this.spbuDramaEvaluatedThisVisit = false;
       this.spbuQueue.isRareDrama = false;
-      // Realistic contrast: empty when Anyep or full tank, busy during rush hour!
-      if (getAccountTier(this.save.rating) === 'anyep' || this.fuel > 72) {
-        this.spbuQueue.queueCount = rush ? 2 : 0;
-      } else {
-        this.spbuQueue.queueCount = rush ? 5 : 1;
-      }
+      this.spbuQueue.queueCount = baselineQueue;
     } else if (!this.spbuDramaEvaluatedThisVisit) {
       this.spbuDramaEvaluatedThisVisit = true;
       const dayAbs = this.getAbsoluteDay();
       const canDrama =
         !this.save.settings.cozyMode &&
+        !lateNight &&
         dayAbs - this.save.lastSpbuDramaDay >= 2 &&
         this.fuel < 22 &&
         (this.activeOrder !== null || getAccountTier(this.save.rating) === 'gacor');
 
-      if (canDrama && Math.random() < 0.2) {
+      if (canDrama && Math.random() < 0.22) {
         this.spbuQueue.isRareDrama = true;
-        this.spbuQueue.queueCount = 7;
+        this.spbuQueue.queueCount = 10;
         this.save.lastSpbuDramaDay = dayAbs;
         persistSaveData(this.save);
         this.living.announceSpbuDrama(this.world.spbuPoint.x, this.world.spbuPoint.z);
@@ -2417,7 +2813,7 @@ export class BandungCourierEngine {
           4.5
         );
       } else {
-        this.spbuQueue.queueCount = rush ? 5 : this.fuel > 70 ? 0 : 1;
+        this.spbuQueue.queueCount = baselineQueue;
       }
     }
 
@@ -2596,14 +2992,15 @@ export class BandungCourierEngine {
           let diff = targetYaw - this.footYaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          this.footYaw += diff * Math.min(1, dt * 11.5);
+          this.footYaw += diff * expDampFactor(11.5, dt);
         }
       }
 
       // Smooth human walk acceleration & deceleration momentum (zero instant snap start/stop!).
       const accelRate = Math.hypot(wantVx, wantVz) > 0.1 ? 12.5 : 10.5;
-      this.footVelX += (wantVx - this.footVelX) * Math.min(1, dt * accelRate);
-      this.footVelZ += (wantVz - this.footVelZ) * Math.min(1, dt * accelRate);
+      const walkLerp = expDampFactor(accelRate, dt);
+      this.footVelX += (wantVx - this.footVelX) * walkLerp;
+      this.footVelZ += (wantVz - this.footVelZ) * walkLerp;
       const actualWalkSpd = Math.hypot(this.footVelX, this.footVelZ);
 
       if (actualWalkSpd > 0.03) {
@@ -2827,7 +3224,7 @@ export class BandungCourierEngine {
     }
 
     this.scooterYaw += steerInput * turnRate * speedFactor * reverseFlip * dt;
-    this.steerAngle += (steerInput * 0.42 - this.steerAngle) * Math.min(1, dt * 11);
+    this.steerAngle += (steerInput * 0.42 - this.steerAngle) * expDampFactor(11, dt);
 
     const fwdX = Math.sin(this.scooterYaw);
     const fwdZ = Math.cos(this.scooterYaw);
@@ -2839,7 +3236,7 @@ export class BandungCourierEngine {
       (drifting ? SCOOTER_PHYSICS.driftLateralGrip : SCOOTER_PHYSICS.normalLateralGrip) *
       rainWetGrip;
 
-    const gripLerp = Math.min(1, dt * lateralGrip);
+    const gripLerp = expDampFactor(lateralGrip, dt);
     this.scooterVelX += (targetVx - this.scooterVelX) * gripLerp;
     this.scooterVelZ += (targetVz - this.scooterVelZ) * gripLerp;
 
@@ -2900,7 +3297,8 @@ export class BandungCourierEngine {
       return { inFlood, sheltered };
     }
 
-    const collision = this.resolveCollisions(this.scooterPos, 0.54, true);
+    const allowNpcPush = Math.abs(this.scooterSpeed) > 0.28 || impactSpeed > 0.28;
+    const collision = this.resolveCollisions(this.scooterPos, 0.54, true, allowNpcPush);
     if (collision.hit) {
       const crashLimit = SCOOTER_PHYSICS.crashThreshold + banLvl * 0.35;
       const kind = collision.hitKind ?? 'prop';
@@ -3072,12 +3470,31 @@ export class BandungCourierEngine {
     this.scooter.rearWheelPivot.rotation.x += wheelSpin;
 
     const isBrakingNow = !pushingBike && throttle < 0 && this.scooterSpeed > 0.4;
+    const deceleratingHard = !pushingBike && this.prevScooterSpeedForFx - this.scooterSpeed > 0.08;
+    this.prevScooterSpeedForFx = this.scooterSpeed;
+
+    if (!pushingBike) {
+      this.effectPools.emitBikeEffects({
+        dt,
+        x: this.scooterPos.x,
+        y: this.playerElevation,
+        z: this.scooterPos.z,
+        yaw: this.scooterYaw,
+        speed: this.scooterSpeed,
+        drifting,
+        braking: isBrakingNow,
+        wetness: this.weather.state.wetness,
+        inFlood,
+        exhaustLevel: this.save.upgrades.knalpot,
+        deceleratingHard,
+      });
+    }
     const isStoppedTilt = !pushingBike && Math.abs(this.scooterSpeed) < 0.52 ? 0.048 : 0;
     const targetLean = pushingBike
       ? -0.075
       : isStoppedTilt - steerInput * speedFactor * (drifting ? 0.36 : 0.24);
     this.scooter.chassisPivot.rotation.z +=
-      (targetLean - this.scooter.chassisPivot.rotation.z) * Math.min(1, dt * 8.5);
+      (targetLean - this.scooter.chassisPivot.rotation.z) * expDampFactor(8.5, dt);
 
     // Organic scooter suspension pitch (squat on launch, nose-dive on braking) + spring bump rebound!
     const targetAccelPitch = pushingBike
@@ -3087,10 +3504,10 @@ export class BandungCourierEngine {
         : throttle > 0 && this.scooterSpeed < maxSpeed * 0.92
           ? -0.065
           : 0;
-    this.scooterPitchOffset += (targetAccelPitch - this.scooterPitchOffset) * Math.min(1, dt * 8);
+    this.scooterPitchOffset += (targetAccelPitch - this.scooterPitchOffset) * expDampFactor(8, dt);
     this.scooter.chassisPivot.rotation.x +=
       (this.flyoverPitch + this.scooterPitchOffset - this.scooter.chassisPivot.rotation.x) *
-      Math.min(1, dt * 9);
+      expDampFactor(9, dt);
 
     // Damped spring suspension bounce on potholes/speedbumps + subtle road texture hum!
     const springK = 52;
@@ -3102,8 +3519,8 @@ export class BandungCourierEngine {
       : Math.sin(this.elapsed * (26 + Math.abs(this.scooterSpeed) * 5.5)) *
         (this.durability < 30 ? 0.022 : 0.008);
     this.scooter.chassisPivot.position.y = engineVib + this.scooterBumpY;
-    this.scooter.boxPivot.rotation.z += (-targetLean * 0.6 - this.scooter.boxPivot.rotation.z) * Math.min(1, dt * 7);
-    this.scooter.boxPivot.rotation.x += (-throttle * 0.09 - this.scooter.boxPivot.rotation.x) * Math.min(1, dt * 7);
+    this.scooter.boxPivot.rotation.z += (-targetLean * 0.6 - this.scooter.boxPivot.rotation.z) * expDampFactor(7, dt);
+    this.scooter.boxPivot.rotation.x += (-throttle * 0.09 - this.scooter.boxPivot.rotation.x) * expDampFactor(7, dt);
 
     this.scooter.setPushState(pushingBike, this.scooterSpeed, this.elapsed, dt);
     if (!pushingBike) {
@@ -3135,15 +3552,20 @@ export class BandungCourierEngine {
     const yaw = this.onFoot ? this.footYaw : this.scooterYaw;
 
     if (this.mode === 'title') {
-      const orbit = this.elapsed * 0.16;
-      const targetCamX = px + Math.sin(orbit + 0.5) * 14.5;
-      const targetCamY = 11.8;
-      const targetCamZ = pz + Math.cos(orbit + 0.5) * 14.5;
-      const rate = Math.min(1, dt * 3.8);
+      const orbit = this.elapsed * 0.14;
+      const angle = orbit + 0.55;
+      const targetCamX = px + Math.sin(angle) * 14.2;
+      const targetCamY = 11.2;
+      const targetCamZ = pz + Math.cos(angle) * 14.2;
+      const rate = expDampFactor(3.8, dt);
       this.camera.position.x += (targetCamX - this.camera.position.x) * rate;
       this.camera.position.y += (targetCamY - this.camera.position.y) * rate;
       this.camera.position.z += (targetCamZ - this.camera.position.z) * rate;
-      this.camera.lookAt(px, 1.0, pz);
+      const vw = this.container.clientWidth || window.innerWidth;
+      const camRightX = Math.cos(angle);
+      const camRightZ = -Math.sin(angle);
+      const shift = vw > 980 ? -2.4 : vw > 680 ? -1.4 : 0;
+      this.camera.lookAt(px + camRightX * shift, 1.0, pz + camRightZ * shift);
       return;
     }
 
@@ -3177,19 +3599,22 @@ export class BandungCourierEngine {
     }
 
     if (this.mode === 'setup') {
-      const orbit = this.elapsed * 0.36;
-      const dist = 5.2;
-      const targetCamX = px + Math.sin(orbit + 0.55) * dist;
-      const targetCamY = 2.55;
-      const targetCamZ = pz + Math.cos(orbit + 0.55) * dist;
-      const rate = Math.min(1, dt * 4.5);
+      // Front-3/4 showcase framing the entire bike & rider cleanly on the open right side.
+      const sway = Math.sin(this.elapsed * 0.42) * 0.3;
+      const angle = yaw + 0.56 + sway;
+      const dist = 4.45;
+      const targetCamX = px + Math.sin(angle) * dist;
+      const targetCamY = 2.04;
+      const targetCamZ = pz + Math.cos(angle) * dist;
+      const rate = expDampFactor(5.2, dt);
       this.camera.position.x += (targetCamX - this.camera.position.x) * rate;
       this.camera.position.y += (targetCamY - this.camera.position.y) * rate;
       this.camera.position.z += (targetCamZ - this.camera.position.z) * rate;
-      const camRightX = Math.cos(orbit + 0.55);
-      const camRightZ = -Math.sin(orbit + 0.55);
-      const shift = (this.container.clientWidth || window.innerWidth) > 900 ? -1.1 : 0;
-      this.camera.lookAt(px + camRightX * shift, 0.92, pz + camRightZ * shift);
+      const camRightX = Math.cos(angle);
+      const camRightZ = -Math.sin(angle);
+      const vw = this.container.clientWidth || window.innerWidth;
+      const shift = vw > 960 ? -0.86 : vw > 680 ? -0.68 : 0;
+      this.camera.lookAt(px + camRightX * shift, 0.85, pz + camRightZ * shift);
       return;
     }
 
@@ -3247,7 +3672,7 @@ export class BandungCourierEngine {
     const targetCamY = (this.onFoot ? 11.4 : 13.4) + py * 0.85;
     const targetCamZ = lookZ + 12.6;
 
-    const followRate = Math.min(1, dt * 5.2);
+    const followRate = expDampFactor(5.2, dt);
     this.camera.position.x += (targetCamX - this.camera.position.x) * followRate;
     this.camera.position.y += (targetCamY - this.camera.position.y) * followRate;
     this.camera.position.z += (targetCamZ - this.camera.position.z) * followRate;
@@ -3272,7 +3697,12 @@ export class BandungCourierEngine {
 
     let visibleChunks = 0;
     let culledChunks = 0;
+    let lod0Chunks = 0;
+    let lod1Chunks = 0;
+    let lod2Chunks = 0;
     const wind = this.weather.state.windStrength;
+    const shadowsAllowed = this.save.settings.quality !== 'ringan';
+    const maxChunkDistSq = this.activeCameraMode === 'fpv' ? 58 * 58 : 54 * 54;
 
     this.tmpTargetPos.set(px, this.playerElevation + 0.9, pz);
     this.tmpRay.origin.copy(this.camera.position);
@@ -3280,8 +3710,20 @@ export class BandungCourierEngine {
     const camToPlayerDist = this.tmpRay.direction.length();
     if (camToPlayerDist > 0.01) this.tmpRay.direction.divideScalar(camToPlayerDist);
 
+    // Gently fade overhead power wires in ISO view so they stay realistic without cutting focus over roads.
+    if (this.world.wireNetworkMesh) {
+      const wireMat = this.world.wireNetworkMesh.material as THREE.MeshBasicMaterial;
+      const targetWireOp = this.activeCameraMode === 'fpv' ? 0.76 : 0.34;
+      wireMat.opacity += (targetWireOp - wireMat.opacity) * expDampFactor(6, dt);
+    }
+
+    const fadeRate = expDampFactor(11, dt);
+
     for (const chunk of this.world.chunks) {
-      const inView = this.frustum.intersectsBox(chunk.bounds);
+      const chunkCx = (chunk.bounds.min.x + chunk.bounds.max.x) * 0.5;
+      const chunkCz = (chunk.bounds.min.z + chunk.bounds.max.z) * 0.5;
+      const chunkDistSq = (chunkCx - px) * (chunkCx - px) + (chunkCz - pz) * (chunkCz - pz);
+      const inView = chunkDistSq <= maxChunkDistSq && this.frustum.intersectsBox(chunk.bounds);
       chunk.group.visible = inView;
       if (!inView) {
         culledChunks++;
@@ -3289,20 +3731,38 @@ export class BandungCourierEngine {
       }
       visibleChunks++;
 
-      for (const tree of chunk.trees) {
-        const sway = Math.sin(this.elapsed * (1.8 + wind) + tree.phase) * 0.055 * wind;
-        tree.canopyPivot.rotation.z = sway;
-        tree.canopyPivot.rotation.x = Math.cos(this.elapsed * 1.5 + tree.phase) * 0.03 * wind;
-      }
+      const chunkLod = chunkDistSq < 26 * 26 ? 0 : chunkDistSq < 40 * 40 ? 1 : 2;
+      if (chunkLod === 0) lod0Chunks++;
+      else if (chunkLod === 1) lod1Chunks++;
+      else lod2Chunks++;
 
-      for (const line of chunk.clotheslines) {
-        line.clotheslinePivot.rotation.x =
-          Math.sin(this.elapsed * (2.6 + wind * 1.4) + line.phase) * 0.24 * wind;
+      const castChunkShadows = shadowsAllowed && chunkLod === 0;
+
+      if (chunkLod < 2) {
+        for (const tree of chunk.trees) {
+          const sway = Math.sin(this.elapsed * (1.8 + wind) + tree.phase) * 0.055 * wind;
+          tree.canopyPivot.rotation.z = sway;
+          tree.canopyPivot.rotation.x = Math.cos(this.elapsed * 1.5 + tree.phase) * 0.03 * wind;
+        }
+        for (const line of chunk.clotheslines) {
+          line.clotheslinePivot.rotation.x =
+            Math.sin(this.elapsed * (2.6 + wind * 1.4) + line.phase) * 0.24 * wind;
+        }
       }
 
       for (const f of chunk.fadeables) {
+        // Hierarchical per-building frustum culling on outer chunks + distance shadow-caster culling.
+        if (chunkLod > 0) {
+          f.mesh.visible = this.frustum.intersectsBox(f.bounds);
+          if (!f.mesh.visible) continue;
+        } else {
+          f.mesh.visible = true;
+        }
+        f.mesh.castShadow = castChunkShadows;
+
         let occluded = false;
         if (
+          chunkLod === 0 &&
           this.activeCameraMode === 'iso' &&
           this.mode !== 'title' &&
           this.mode !== 'setup' &&
@@ -3327,12 +3787,27 @@ export class BandungCourierEngine {
             }
           }
         }
-        if (occluded !== f.isFaded) {
-          f.isFaded = occluded;
-          f.mesh.material = occluded ? f.cutawayMaterials : f.opaqueMaterials;
+
+        // Smooth cutaway opacity transition instead of abrupt binary pop.
+        const prevAlpha = f.fadeAlpha ?? (f.isFaded ? 1 : 0);
+        const nextAlpha = prevAlpha + ((occluded ? 1 : 0) - prevAlpha) * fadeRate;
+        f.fadeAlpha = nextAlpha;
+        const shouldUseCutaway = nextAlpha > 0.04;
+        if (shouldUseCutaway !== f.isFaded) {
+          f.isFaded = shouldUseCutaway;
+          f.mesh.material = shouldUseCutaway ? f.cutawayMaterials : f.opaqueMaterials;
+        }
+        if (shouldUseCutaway) {
+          const op = THREE.MathUtils.lerp(0.95, 0.22, nextAlpha);
+          for (let mi = 0; mi < f.cutawayMaterials.length; mi++) {
+            f.cutawayMaterials[mi].opacity = op;
+          }
         }
       }
     }
+    this.lod0Chunks = lod0Chunks;
+    this.lod1Chunks = lod1Chunks;
+    this.lod2Chunks = lod2Chunks;
 
     for (const staticNpc of [this.world.bengkelMechanic, this.world.ibuKontrakan]) {
       if (staticNpc.root.parent?.visible) {
@@ -3477,13 +3952,15 @@ export class BandungCourierEngine {
     };
   }
 
-  // Strict proximity-gated speech bubbles: ONLY appear when player is genuinely right near that NPC!
+  // Selective, non-cluttered speech bubbles: max 1 ambient whisper when moving slowly; urgent alerts always pass!
   private collectProjectedBubbles(): SpeechBubbleView[] {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
     const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
-    const bubbles: SpeechBubbleView[] = [];
+    const playerMovingFast = !this.onFoot && Math.abs(this.scooterSpeed) > 2.45;
+    const bubbles = this.projectedBubblesBuf;
+    bubbles.length = 0;
 
     const projectItem = (
       id: string,
@@ -3495,16 +3972,17 @@ export class BandungCourierEngine {
       wy: number,
       wz: number
     ) => {
-      const maxDist = priority >= 3 ? 9.5 : 5.6;
+      if (priority <= 1 && playerMovingFast) return;
+      const maxDist = priority >= 3 ? 9.5 : priority === 2 ? 6.2 : 4.6;
       if (Math.hypot(wx - px, wz - pz) > maxDist) return;
       this.tmpVec.set(wx, wy, wz).project(this.camera);
       if (this.tmpVec.z > 1) return;
       const sx = (this.tmpVec.x * 0.5 + 0.5) * w;
       const sy = (-this.tmpVec.y * 0.5 + 0.5) * h;
       if (sx <= 12 || sx >= w - 12 || sy <= 24 || sy >= h - 24) return;
-      const padX = Math.min(104, Math.max(82, w * 0.27));
+      const padX = Math.min(96, Math.max(76, w * 0.22));
       const clampedX = Math.max(padX, Math.min(w - padX, sx));
-      const clampedY = Math.max(138, Math.min(h - 140, sy));
+      const clampedY = Math.max(132, Math.min(h - 140, sy));
       bubbles.push({
         id,
         speaker,
@@ -3542,7 +4020,9 @@ export class BandungCourierEngine {
       );
     }
     bubbles.sort((a, b) => b.priority - a.priority);
-    return bubbles.slice(0, 2);
+    const maxVisible = bubbles.length > 1 && bubbles[1].priority >= 3 ? 2 : 1;
+    if (bubbles.length > maxVisible) bubbles.length = maxVisible;
+    return bubbles;
   }
 
   private loop = (now: number): void => {
@@ -3588,12 +4068,30 @@ export class BandungCourierEngine {
       this.orderDemand = this.computeOrderDemand(currentHour);
     }
 
-    let inFlood = false;
-    let sheltered = false;
+    let inFlood = this.lastInFlood;
+    let sheltered = this.lastSheltered;
     if (isPlaying) {
-      const pState = this.updatePlayer(dt);
-      inFlood = pState.inFlood;
-      sheltered = pState.sheltered;
+      // Deterministic 60Hz fixed physics accumulator + render interpolation for silky 120/144Hz motion.
+      this.physicsAccum = Math.min(this.physicsAccum + dt, BandungCourierEngine.FIXED_PHYSICS_DT * 4);
+      let substeps = 0;
+      while (this.physicsAccum >= BandungCourierEngine.FIXED_PHYSICS_DT && substeps < 4) {
+        this.prevScooterPos.copy(this.scooterPos);
+        this.prevFootPos.copy(this.footPos);
+        const pState = this.updatePlayer(BandungCourierEngine.FIXED_PHYSICS_DT);
+        inFlood = pState.inFlood;
+        sheltered = pState.sheltered;
+        this.lastInFlood = inFlood;
+        this.lastSheltered = sheltered;
+        this.physicsAccum -= BandungCourierEngine.FIXED_PHYSICS_DT;
+        substeps++;
+      }
+      const alpha = this.physicsAccum / BandungCourierEngine.FIXED_PHYSICS_DT;
+      if (this.prevScooterPos.lengthSq() > 0 && this.scooterPos.distanceToSquared(this.prevScooterPos) < 9) {
+        this.scooter.root.position.lerpVectors(this.prevScooterPos, this.scooterPos, alpha);
+      }
+      if (this.onFoot && this.prevFootPos.lengthSq() > 0 && this.footPos.distanceToSquared(this.prevFootPos) < 9) {
+        this.onFootRig.root.position.lerpVectors(this.prevFootPos, this.footPos, alpha);
+      }
 
       const pxNow = this.onFoot ? this.footPos.x : this.scooterPos.x;
       const pzNow = this.onFoot ? this.footPos.z : this.scooterPos.z;
@@ -3676,7 +4174,8 @@ export class BandungCourierEngine {
       this.hemiLight,
       this.world,
       this.mats,
-      this.activeCameraMode === 'fpv'
+      this.activeCameraMode === 'fpv',
+      this.bakedLighting?.uniforms
     );
     const ghostRiding = Boolean(
       this.activeOrder?.orderType === 'ghost_ojek' && this.activeOrder.passengerBoarded
@@ -3699,6 +4198,12 @@ export class BandungCourierEngine {
     this.scooter.setDuskGlow(pushingActiveNow ? this.weather.state.duskGlow * 0.22 : this.weather.state.duskGlow);
     this.world.updateTrafficLights(this.elapsed);
     this.world.updateScheduledVendors(currentHour, this.elapsed, this.weather.state.duskGlow, px, pz);
+    for (let i = 0; i < this.world.scheduledVendors.length; i++) {
+      this.vendorSteamSources[i].active = this.world.scheduledVendors[i].active;
+    }
+    const steamStrength = Math.max(this.weather.state.duskGlow, this.weather.state.rainIntensity);
+    this.effectPools.emitVendorSteam(dt, this.vendorSteamSources, px, pz, steamStrength);
+    this.effectPools.update(dt);
 
     const buildDone = this.world.updateConstructionSites(
       isPlaying ? dt : 0,
@@ -3717,15 +4222,34 @@ export class BandungCourierEngine {
       );
     }
 
+    if (isPlaying) {
+      this.liveSaveAccum += rawDt;
+      if (this.liveSaveAccum >= 3.5) {
+        this.liveSaveAccum = 0;
+        this.persistLiveSessionNow(true);
+      }
+    }
+
     const isWeekend = this.save.dayIndex >= 5;
+    // Always keep activePlayerBox synced around the player so walking NPCs smoothly route around stationary scooter/courier!
+    const pHalfX = this.onFoot ? 0.36 : 0.56;
+    const pHalfZ = this.onFoot ? 0.36 : 0.72;
+    this.activePlayerBox.minX = px - pHalfX;
+    this.activePlayerBox.maxX = px + pHalfX;
+    this.activePlayerBox.minZ = pz - pHalfZ;
+    this.activePlayerBox.maxZ = pz + pHalfZ;
+    this.activePlayerBox.solid = isPlaying && this.playerElevation < 0.85;
+
     const livingRes = this.living.update(dt, this.elapsed, {
       playerX: px,
       playerZ: pz,
       playerSpeed: Math.abs(this.scooterSpeed),
       playerElevation: this.playerElevation,
+      activePlayerBox: this.activePlayerBox.solid ? this.activePlayerBox : null,
       parkedPlayerBox: this.parkedPlayerBox.solid ? this.parkedPlayerBox : null,
       currentHour,
       spbuQueueCount: this.spbuQueue.queueCount,
+      spbuRefueling: this.spbuQueue.isRefueling,
       isWeekend,
       allowAngkotNgetem: currentHour >= 10.5,
       isLateNight: this.weather.state.isLateNight,
@@ -3736,6 +4260,12 @@ export class BandungCourierEngine {
       frustum: this.frustum,
       audio: this.audio,
     });
+    if (isPlaying) {
+      this.dynamicColliderHash.rebuild(this.living.dynamicColliders);
+    }
+    this.lastDynamicLod.lod0 = livingRes.lod0Count;
+    this.lastDynamicLod.lod1 = livingRes.lod1Count;
+    this.lastDynamicLod.lod2 = livingRes.lod2Count;
     this.lastNightThreat = ghostRiding ? 'hantu' : livingRes.nightThreat;
     this.activeJam = livingRes.activeJam;
 
@@ -3854,7 +4384,12 @@ export class BandungCourierEngine {
     // Fase 8 Auto-Kompas Darurat 3D arrow (critical fuel < 15% or motor < 25%).
     const emergencyCompass = isPlaying ? this.getEmergencyCompassTarget(px, pz) : null;
     if (emergencyCompass && this.activeCameraMode === 'iso') {
-      const col = emergencyCompass.kind === 'fuel' ? '#ff594d' : '#f2b149';
+      const col =
+        emergencyCompass.kind === 'pin'
+          ? '#38bdf8'
+          : emergencyCompass.kind === 'fuel'
+            ? '#ff594d'
+            : '#f2b149';
       this.emergencyArrowMat.color.set(col);
       this.emergencyArrowMat.emissive.set(col);
       this.emergencyArrow.visible = true;
@@ -3890,21 +4425,29 @@ export class BandungCourierEngine {
       spookyNear: isPlaying ? this.lastNightThreat !== 'none' || ghostRiding : false,
     });
 
-    if (this.save.settings.bloom && this.composer) {
+    if (this.contextLost) return;
+    if (this.save.settings.bloom && this.save.settings.quality !== 'ringan' && this.composer) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }
 
     this.hudEmitAccum += rawDt;
-    if (this.hudEmitAccum >= 0.065) {
+    this.minimapAccum += rawDt;
+    if (this.hudEmitAccum >= 0.075) {
       this.hudEmitAccum = 0;
 
-      if (this.minimap && isPlaying) {
+      if (this.minimap && isPlaying && this.minimapAccum >= 0.11) {
+        this.minimapAccum = 0;
         const dots = this.living.getMinimapDots();
-        const activeBuilds = this.world.constructionSites
-          .filter((s) => s.stage === 'stage0' || s.stage === 'stage1' || s.stage === 'stage2')
-          .map((s) => ({ x: s.spec.x, z: s.spec.z }));
+        const activeBuilds = this.activeBuildDotsBuf;
+        activeBuilds.length = 0;
+        for (let i = 0; i < this.world.constructionSites.length; i++) {
+          const s = this.world.constructionSites[i];
+          if (s.stage === 'stage0' || s.stage === 'stage1' || s.stage === 'stage2') {
+            activeBuilds.push({ x: s.spec.x, z: s.spec.z });
+          }
+        }
         this.lastGpsNav = this.minimap.render({
           playerX: px,
           playerZ: pz,
@@ -3972,9 +4515,11 @@ export class BandungCourierEngine {
           : Math.round(Math.hypot(targetX - px, targetZ - pz))
         : 0;
 
-      const earnedToday = this.recordsToday.reduce((sum, r) => sum + r.reward, 0);
+      const earnedToday =
+        this.resumedEarnedToday + this.recordsToday.reduce((sum, r) => sum + r.reward, 0);
+      const deliveredTodayCount = this.resumedDeliveredToday + this.recordsToday.length;
       const board = this.living.getLeaderboard(
-        this.recordsToday.length,
+        deliveredTodayCount,
         earnedToday,
         this.save.profile.name
       );
@@ -4044,7 +4589,7 @@ export class BandungCourierEngine {
         totalCompetitors: board.length,
         rating: this.save.rating,
         streak: this.streak,
-        deliveredToday: this.recordsToday.length,
+        deliveredToday: deliveredTodayCount,
         earnedToday,
         fps: Math.round(this.fpsSmooth),
         culledCount: this.culledCount + livingRes.culledDynamic,
@@ -4064,6 +4609,51 @@ export class BandungCourierEngine {
   public dispose(): void {
     cancelAnimationFrame(this.animId);
     window.removeEventListener('resize', this.handleResize);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored);
+
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    const disposedTex = new Set<THREE.Texture>();
+
+    const disposeMat = (mat: THREE.Material) => {
+      if (disposedMats.has(mat)) return;
+      disposedMats.add(mat);
+      const record = mat as unknown as Record<string, unknown>;
+      for (const val of Object.values(record)) {
+        if (val && typeof val === 'object' && 'isTexture' in val && !disposedTex.has(val as THREE.Texture)) {
+          disposedTex.add(val as THREE.Texture);
+          (val as THREE.Texture).dispose();
+        }
+      }
+      mat.dispose();
+    };
+
+    this.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+        disposedGeos.add(mesh.geometry);
+        mesh.geometry.dispose();
+      }
+      if (mesh.material) {
+        if (Array.isArray(mesh.material)) {
+          for (const m of mesh.material) disposeMat(m);
+        } else {
+          disposeMat(mesh.material);
+        }
+      }
+    });
+
+    this.composer?.dispose();
+    this.composer = null;
+    this.bloomPass = null;
+    this.bakedLighting?.dispose();
+    this.bakedLighting = null;
+    this.envMap?.dispose();
+    this.envMap = null;
+    disposeSharedGeometryPool();
+    this.audio.dispose();
     this.renderer.dispose();
+    this.renderer.domElement.remove();
   }
 }

@@ -27,6 +27,7 @@ import {
   createBengkelStall,
   createBuyableMarkerRig,
   createCityOfficeTower,
+  createClinicBuilding,
   createClothesline,
   createColonialRuko,
   createConstructionSiteRig,
@@ -34,11 +35,16 @@ import {
   createFlyoverStructure,
   createGapuraGang,
   createGedungSateLandmark,
+  createGrandMosqueBuilding,
+  createHalteAngkot,
   createHumanNpcRig,
   createKampungHouse,
   createKontrakanHouse,
+  createKopdarBasecamp,
+  createMiniSportsCourt,
   createModernShopBuilding,
   createMusholaBuilding,
+  createOutdoorCafeLandmark,
   createOverheadWireNetworkMesh,
   createParkBenchMesh,
   createParkFountainMesh,
@@ -50,6 +56,7 @@ import {
   createSchoolBuilding,
   createSpbuStation,
   createSpeedBumpMesh,
+  createStormDrainGrate,
   createStreetLamp,
   createTrafficLightRig,
   createUtilityPoleMesh,
@@ -66,6 +73,7 @@ import {
   type SignSpec,
   type TreeRig,
 } from './models';
+import { buildInstancedCityProps } from './instancedProps';
 import type { ProceduralTexturePack } from './textures';
 
 export type TileKind = 'grass' | 'asphalt' | 'cobble' | 'alley' | 'sidewalk' | 'plaza';
@@ -75,6 +83,7 @@ export interface RoadMaterials {
   cobble: THREE.MeshStandardMaterial;
   alley: THREE.MeshStandardMaterial;
   sidewalk: THREE.MeshLambertMaterial;
+  grass: THREE.MeshLambertMaterial;
 }
 
 export interface WorldChunk {
@@ -101,6 +110,27 @@ export interface PolicePost {
   x: number;
   z: number;
   radius: number;
+}
+
+export interface HalteAngkotSpot {
+  id: string;
+  name: string;
+  shelterX: number;
+  shelterZ: number;
+  stopX: number;
+  stopZ: number;
+  dirX: number;
+  dirZ: number;
+  shelterYaw: number;
+}
+
+export interface OrganicFloodUniforms {
+  uTime: { value: number };
+  uFloodDepth: { value: number };
+  uRainIntensity: { value: number };
+  uDuskGlow: { value: number };
+  uMinBounds: { value: THREE.Vector2 };
+  uMaxBounds: { value: THREE.Vector2 };
 }
 
 export interface WorldOverlapAudit {
@@ -151,6 +181,9 @@ export interface WorldBuildResult {
   bengkelMechanic: HumanNpcRig;
   ibuKontrakan: HumanNpcRig;
   warkopSpots: WarkopSpot[];
+  halteSpots: HalteAngkotSpot[];
+  outdoorCafePos: { x: number; z: number };
+  kopdarPos: { x: number; z: number };
   policePosts: PolicePost[];
   roundabout: RoundaboutSpec;
   trafficLights: TrafficLightState[];
@@ -159,6 +192,10 @@ export interface WorldBuildResult {
   safeHavens: { x: number; z: number; radius: number; name: string }[];
   floodRect: FloodZoneRect;
   floodWaterMesh: THREE.Mesh;
+  floodUniforms: OrganicFloodUniforms;
+  lampPositions: { x: number; z: number }[];
+  wireNetworkMesh: THREE.Mesh | null;
+  instancedDetailMeshes: THREE.InstancedMesh[];
   roadMaterials: RoadMaterials;
   spawnPoint: { x: number; z: number; yaw: number };
   overlapAudit: WorldOverlapAudit;
@@ -329,10 +366,10 @@ export function buildMiniBandungWorld(
   fillRect(grid, 56, 85, 91, 86, 'alley');
 
   // --- DEDICATED OFF-ROAD FACILITY COMPOUNDS (ZERO CARS EVER CUT THROUGH THESE!) ---
-  // 1. SPBU Tirtawangi Compound (Block gx 17..28, gz 11..22) with clean South & West driveway aprons.
+  // 1. SPBU Sinarjaya Compound (Block gx 17..28, gz 11..22) with wide South & West drive-through aprons.
   fillRect(grid, 17, 12, 28, 22, 'asphalt');
-  fillRect(grid, 20, 23, 25, 23, 'asphalt'); // South driveway connecting to Jl. Balai Utara
-  fillRect(grid, 16, 16, 16, 19, 'asphalt'); // West driveway connecting to Arteri Barat
+  fillRect(grid, 19, 23, 26, 23, 'asphalt'); // Wide South driveway connecting to Jl. Balai Utara
+  fillRect(grid, 16, 15, 16, 20, 'asphalt'); // Wide West driveway connecting to Arteri Barat
   // 2. Sekolah Negeri Tirtawangi Courtyard (Block gx 35..50, gz 11..22).
   fillRect(grid, 36, 17, 49, 22, 'plaza');
   // 3. Alun-Alun & Balai Menara Grand Central Park Block (gx 35..50, gz 29..44).
@@ -347,15 +384,21 @@ export function buildMiniBandungWorld(
   fillRect(grid, 43, 73, 49, 81, 'plaza');
   // 7. Kontrakan RT 04 Terrace Apron (Block gx 71..78, gz 51..59).
   fillRect(grid, 71, 52, 77, 58, 'sidewalk');
+  // 8. Kopi Senja Outdoor Cafe Garden Terrace (Block gx 38..45, gz 52..59) + walkway to Koridor Sinar.
+  fillRect(grid, 38, 52, 45, 59, 'plaza');
+  fillRect(grid, 46, 55, 50, 56, 'plaza');
+  // 9. Basecamp Kopdar Anak Motor Hangout Plaza (Block gx 58..65, gz 60..64).
+  fillRect(grid, 58, 60, 65, 64, 'plaza');
 
   // --- 2. TERRAIN & CHUNKED PAVED LAYER INSTANCING ---
   const grassTex = texPack.grassMap.clone();
   grassTex.repeat.set(96, 96);
   grassTex.needsUpdate = true;
 
+  const baseGroundMat = new THREE.MeshLambertMaterial({ map: grassTex });
   const baseGround = new THREE.Mesh(
     new THREE.PlaneGeometry(WORLD_SIZE + 220, WORLD_SIZE + 220),
-    new THREE.MeshLambertMaterial({ map: grassTex })
+    baseGroundMat
   );
   baseGround.rotation.x = -Math.PI / 2;
   baseGround.position.y = 0;
@@ -467,33 +510,139 @@ export function buildMiniBandungWorld(
     });
   }
 
-  // Cekungan Kaliwangi flood basin.
+  // Cekungan Kaliwangi organic flood basin (custom GLSL irregular shoreline + animated rain ripples!).
   const floodMin = gridToWorld(11, 61);
-  const floodMax = gridToWorld(33, 70);
+  const floodMax = gridToWorld(31, 70);
   const floodRect: FloodZoneRect = {
     minX: floodMin.x - TILE_SIZE * 0.5,
     maxX: floodMax.x + TILE_SIZE * 0.5,
     minZ: floodMin.z - TILE_SIZE * 0.5,
     maxZ: floodMax.z + TILE_SIZE * 0.5,
   };
+  const floodUniforms: OrganicFloodUniforms = {
+    uTime: { value: 0 },
+    uFloodDepth: { value: 0 },
+    uRainIntensity: { value: 0 },
+    uDuskGlow: { value: 0 },
+    uMinBounds: { value: new THREE.Vector2(floodRect.minX, floodRect.minZ) },
+    uMaxBounds: { value: new THREE.Vector2(floodRect.maxX, floodRect.maxZ) },
+  };
+  const floodMat = new THREE.ShaderMaterial({
+    uniforms: floodUniforms as unknown as Record<string, THREE.IUniform>,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uFloodDepth;
+      uniform float uRainIntensity;
+      uniform float uDuskGlow;
+      varying vec2 vUv;
+      varying vec3 vWorldPos;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2d(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.52;
+        for (int i = 0; i < 3; i++) {
+          v += a * noise2d(p);
+          p = p * 2.07 + vec2(17.1, 31.4);
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      float rainRing(vec2 wp, float cellScale, float speed, float phaseShift) {
+        vec2 g = wp * cellScale;
+        vec2 id = floor(g);
+        vec2 f = fract(g) - 0.5;
+        float rnd = hash21(id + phaseShift);
+        float t = fract(uTime * speed + rnd);
+        vec2 jitter = (vec2(hash21(id + 3.1), hash21(id + 9.7)) - 0.5) * 0.42;
+        float dist = length(f - jitter);
+        float radius = t * 0.46;
+        float ring = smoothstep(0.045, 0.0, abs(dist - radius));
+        return ring * (1.0 - t) * (1.0 - t);
+      }
+
+      void main() {
+        vec2 centered = (vUv - 0.5) * 2.0;
+        // Organic irregular depression shape (heavier along low Kaliwangi road basin + warped shoreline tongues).
+        float nShape = fbm(vWorldPos.xz * 0.14 + vec2(2.3, -1.7));
+        float nDetail = fbm(vWorldPos.xz * 0.42 - vec2(uTime * 0.06, uTime * 0.04));
+        float basinDist = length(vec2(centered.x * 0.94, centered.y * 1.02));
+        float edgeMask = basinDist + (nShape - 0.52) * 0.72 + (nDetail - 0.5) * 0.24;
+
+        // Water expands outward organically from low gutter pockets as uFloodDepth rises!
+        float reach = mix(0.28, 0.96, clamp(uFloodDepth, 0.0, 1.0));
+        float waterPresence = smoothstep(reach, reach - 0.28, edgeMask);
+        if (waterPresence < 0.015) discard;
+
+        // Subtle secondary puddles pooling near margins.
+        float depthCore = smoothstep(reach - 0.04, reach - 0.52, edgeMask) * uFloodDepth;
+
+        // Gentle runoff flow + animated concentric raindrop ripples across surface!
+        float flowWave = sin(vWorldPos.x * 1.9 + vWorldPos.z * 1.15 - uTime * 2.35 + nDetail * 4.0) * 0.5 + 0.5;
+        float ripples =
+          rainRing(vWorldPos.xz, 0.55, 0.85, 1.0) +
+          rainRing(vWorldPos.xz + vec2(3.7, 5.2), 0.78, 1.05, 7.3) * 0.75;
+        ripples *= (0.28 + uRainIntensity * 0.95);
+
+        // Murky tropical urban stormwater color palette (shallow wet edge -> deeper slate-teal gutter center).
+        vec3 shallowCol = vec3(0.20, 0.31, 0.37);
+        vec3 deepCol = vec3(0.11, 0.24, 0.34);
+        vec3 col = mix(shallowCol, deepCol, depthCore);
+
+        // Subtle cool sky specular + warm dusk streetlamp reflection glints on moving ripples.
+        vec3 skyGlint = vec3(0.52, 0.70, 0.84) * (flowWave * 0.16 + ripples * 0.44);
+        vec3 lampGlint = vec3(0.98, 0.68, 0.36) * uDuskGlow * (0.14 + flowWave * 0.20 + ripples * 0.38);
+        col += skyGlint + lampGlint;
+
+        // Soft feathered muddy-foam margin sheen right along irregular edge.
+        float foam = smoothstep(0.06, 0.26, waterPresence) * (1.0 - smoothstep(0.26, 0.52, waterPresence));
+        col += vec3(0.15, 0.20, 0.23) * foam;
+
+        float alpha = waterPresence * mix(0.42, 0.86, depthCore) * smoothstep(0.02, 0.22, uFloodDepth);
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.88));
+      }
+    `,
+  });
   const floodWaterMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(floodRect.maxX - floodRect.minX, floodRect.maxZ - floodRect.minZ),
-    new THREE.MeshStandardMaterial({
-      color: '#345e78',
-      emissive: '#1b3850',
-      emissiveIntensity: 0.25,
-      roughness: 0.08,
-      metalness: 0.42,
-      transparent: true,
-      opacity: 0,
-    })
+    new THREE.PlaneGeometry(floodRect.maxX - floodRect.minX, floodRect.maxZ - floodRect.minZ, 20, 12),
+    floodMat
   );
   floodWaterMesh.rotation.x = -Math.PI / 2;
   floodWaterMesh.position.set(
     (floodRect.minX + floodRect.maxX) * 0.5,
-    0.042,
+    0.036,
     (floodRect.minZ + floodRect.maxZ) * 0.5
   );
+  floodWaterMesh.renderOrder = 2;
   floodWaterMesh.visible = false;
   worldGroup.add(floodWaterMesh);
 
@@ -680,6 +829,8 @@ export function buildMiniBandungWorld(
 
   let totalBuildingsCount = 0;
   let namedBuildingsCount = 0;
+  const buildingRoofs: { x: number; z: number; w: number; d: number; roofY: number }[] = [];
+  const lampPositions: { x: number; z: number }[] = [];
 
   const placeFadeableBuilding = (
     built: {
@@ -722,6 +873,9 @@ export function buildMiniBandungWorld(
     colliders.push({ ...box, kind: 'building', solid: true, tag });
     totalBuildingsCount++;
     if (hasNamedSign) namedBuildingsCount++;
+    if (!tag || (!tag.includes('Balai') && !tag.includes('Mushola') && !tag.includes('Ronda'))) {
+      buildingRoofs.push({ x, z, w: rx * 2, d: rz * 2, roofY: height });
+    }
 
     chunk.fadeables.push({
       mesh: built.mesh,
@@ -807,23 +961,102 @@ export function buildMiniBandungWorld(
     [38.2, 39.2, Math.PI / 2],
     [46.8, 39.2, -Math.PI / 2],
     [42.5, 42.2, Math.PI],
-    [44.2, 79.4, Math.PI],
-    [48.2, 79.4, Math.PI],
+    [44.2, 79.8, Math.PI],
   ] as [number, number, number][]) {
     const bp = gridToWorld(bx, bz);
     placeProp(createParkBenchMesh(mats), bp.x, bp.z, 0.8, 0.42, rot, 'Bangku Taman', { force: true });
   }
-  const tamanSelatanFountain = gridToWorld(46.2, 76.2);
-  placeProp(
-    createParkFountainMesh(mats),
-    tamanSelatanFountain.x,
-    tamanSelatanFountain.z,
-    1.85,
-    1.85,
-    0,
-    'Air Mancur Taman Selatan',
-    { force: true }
+
+  // Community Mini Basketball Half-Court in Pasar Selatan Plaza (replaces duplicate fountain for district identity!).
+  const miniCourtPos = gridToWorld(46.2, 76.2);
+  const miniCourtMesh = createMiniSportsCourt(mats);
+  miniCourtMesh.position.set(miniCourtPos.x, 0, miniCourtPos.z);
+  getChunkAtWorld(miniCourtPos.x, miniCourtPos.z).group.add(miniCourtMesh);
+  reserveBox(
+    miniCourtPos.x - 3.9,
+    miniCourtPos.x + 3.9,
+    miniCourtPos.z - 3.1,
+    miniCourtPos.z + 3.1,
+    'Lapangan Basket Pasar Selatan'
   );
+  colliders.push({
+    minX: miniCourtPos.x - 0.35,
+    maxX: miniCourtPos.x + 0.35,
+    minZ: miniCourtPos.z - 2.85,
+    maxZ: miniCourtPos.z - 2.25,
+    kind: 'prop',
+    solid: true,
+    tag: 'Tiang Basket',
+  });
+
+  // Landmark 1b: Kopi Senja Outdoor Cafe (timber deck, pergola, warm string lights, patio umbrellas & coffee hangout!).
+  const outdoorCafePos = gridToWorld(41.5, 55.6);
+  const cafeBuilt = createOutdoorCafeLandmark(mats, texPack);
+  cafeBuilt.mesh.position.set(outdoorCafePos.x, 0, outdoorCafePos.z);
+  const cafeChunk = getChunkAtWorld(outdoorCafePos.x, outdoorCafePos.z);
+  cafeChunk.group.add(cafeBuilt.mesh);
+  reserveBox(
+    outdoorCafePos.x - 4.9,
+    outdoorCafePos.x + 4.9,
+    outdoorCafePos.z - 3.7,
+    outdoorCafePos.z + 3.7,
+    'Kopi Senja Outdoor Cafe'
+  );
+  // Solid collider covers back espresso kiosk bar + planters so front garden deck feels open & welcoming!
+  colliders.push({
+    minX: outdoorCafePos.x - 3.0,
+    maxX: outdoorCafePos.x + 3.0,
+    minZ: outdoorCafePos.z - 3.2,
+    maxZ: outdoorCafePos.z - 0.6,
+    kind: 'building',
+    solid: true,
+    tag: 'Kopi Senja Outdoor',
+  });
+  cafeChunk.fadeables.push({
+    mesh: cafeBuilt.mesh,
+    bounds: new THREE.Box3(
+      new THREE.Vector3(outdoorCafePos.x - 4.7, 0, outdoorCafePos.z - 3.5),
+      new THREE.Vector3(outdoorCafePos.x + 4.7, 3.8, outdoorCafePos.z + 3.5)
+    ),
+    opaqueMaterials: cafeBuilt.opaqueMaterials,
+    cutawayMaterials: cafeBuilt.cutawayMaterials,
+    isFaded: false,
+  });
+  totalBuildingsCount++;
+  namedBuildingsCount++;
+  const outdoorCafeBay = gridToWorld(41.5, 58.6);
+  reserveBox(
+    outdoorCafeBay.x - 2.3,
+    outdoorCafeBay.x + 2.3,
+    outdoorCafeBay.z - 1.3,
+    outdoorCafeBay.z + 1.3,
+    'Bay Kopi Senja'
+  );
+
+  // Landmark 1c: Basecamp Kopdar Anak Motor (open hangout arch, weekend custom motorbike meetup plaza!).
+  const kopdarPos = gridToWorld(61.5, 62.2);
+  const kopdarMesh = createKopdarBasecamp(mats, texPack);
+  kopdarMesh.position.set(kopdarPos.x, 0, kopdarPos.z);
+  getChunkAtWorld(kopdarPos.x, kopdarPos.z).group.add(kopdarMesh);
+  reserveBox(
+    kopdarPos.x - 4.4,
+    kopdarPos.x + 4.4,
+    kopdarPos.z - 3.2,
+    kopdarPos.z + 3.2,
+    'Basecamp Kopdar Anak Motor'
+  );
+  // Solid collider only on back arch & benches so biker plaza stays open to ride up & socialize!
+  colliders.push({
+    minX: kopdarPos.x - 3.6,
+    maxX: kopdarPos.x + 3.6,
+    minZ: kopdarPos.z - 2.8,
+    maxZ: kopdarPos.z - 1.7,
+    kind: 'prop',
+    solid: true,
+    tag: 'Basecamp Kopdar Anak Motor',
+  });
+  totalBuildingsCount++;
+  namedBuildingsCount++;
 
   // Landmark 2: SPBU Tirtawangi inside dedicated OFF-ROAD forecourt (Block gx 17..28, gz 12..22)!
   const spbuCenter = gridToWorld(22.5, 17.5);
@@ -843,10 +1076,10 @@ export function buildMiniBandungWorld(
   namedBuildingsCount++;
   // Only the center pump island is solid; North & South lanes inside SPBU are drive-through!
   colliders.push({
-    minX: spbuCenter.x - 2.3,
-    maxX: spbuCenter.x + 2.3,
-    minZ: spbuCenter.z - 0.65,
-    maxZ: spbuCenter.z + 0.65,
+    minX: spbuCenter.x - 2.45,
+    maxX: spbuCenter.x + 2.45,
+    minZ: spbuCenter.z - 0.62,
+    maxZ: spbuCenter.z + 0.62,
     kind: 'prop',
     solid: true,
     tag: 'Dispenser SPBU',
@@ -854,36 +1087,31 @@ export function buildMiniBandungWorld(
   spbuChunk.fadeables.push({
     mesh: spbuBuilt.mesh,
     bounds: new THREE.Box3(
-      new THREE.Vector3(spbuCenter.x - 4.2, 0, spbuCenter.z - 3.4),
-      new THREE.Vector3(spbuCenter.x + 4.2, 4.5, spbuCenter.z + 3.4)
+      new THREE.Vector3(spbuCenter.x - 4.5, 0, spbuCenter.z - 4.1),
+      new THREE.Vector3(spbuCenter.x + 4.5, 4.5, spbuCenter.z + 4.1)
     ),
     opaqueMaterials: spbuBuilt.opaqueMaterials,
     cutawayMaterials: spbuBuilt.cutawayMaterials,
     isFaded: false,
   });
-  const spbuBay = gridToWorld(22.5, 20.1);
+  // Dedicated player refuel bay right beside the East dispenser under the South SPBU canopy!
+  const spbuBay = { x: spbuCenter.x + 1.35, z: spbuCenter.z + 2.02 };
   const spbuRing = new THREE.Mesh(
-    new THREE.RingGeometry(1.5, 1.95, 20),
+    new THREE.RingGeometry(1.18, 1.54, 20),
     new THREE.MeshBasicMaterial({
       color: '#d9423a',
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
     })
   );
   spbuRing.rotation.x = -Math.PI / 2;
   spbuRing.position.set(spbuBay.x, 0.048, spbuBay.z);
   spbuChunk.group.add(spbuRing);
 
+  // Anchor index 0 is the exact SPBU center; remaining slots seed initial dual-lane live queue positions.
   const spbuQueueAnchors: { x: number; z: number; yaw: number }[] = [
-    { ...gridToWorld(21.2, 14.8), yaw: Math.PI / 2 },
-    { ...gridToWorld(24.2, 14.8), yaw: Math.PI / 2 },
-    { ...gridToWorld(18.6, 14.8), yaw: Math.PI / 2 },
-    { ...gridToWorld(18.8, 20.1), yaw: Math.PI / 2 },
-    { ...gridToWorld(20.0, 12.8), yaw: Math.PI / 2 },
-    { ...gridToWorld(23.5, 12.8), yaw: Math.PI / 2 },
-    { ...gridToWorld(26.4, 14.8), yaw: Math.PI / 2 },
-    { ...gridToWorld(26.4, 20.1), yaw: Math.PI / 2 },
+    { x: spbuCenter.x, z: spbuCenter.z, yaw: Math.PI / 2 },
   ];
 
   // Landmark 3: Sekolah Negeri Tirtawangi (Block gx 35..50, gz 11..22).
@@ -985,6 +1213,7 @@ export function buildMiniBandungWorld(
   const warkopSpots: WarkopSpot[] = [
     { id: 'warkop_oding', name: 'Warkop Mang Oding', x: warkop1Bay.x, z: warkop1Bay.z, radius: 3.1 },
     { id: 'warkop_cemara', name: 'Pangkalan Ojol Cemara', x: warkop2Bay.x, z: warkop2Bay.z, radius: 3.1 },
+    { id: 'kopi_senja', name: 'Kopi Senja Outdoor', x: outdoorCafeBay.x, z: outdoorCafeBay.z, radius: 3.4 },
   ];
 
   // Landmark 7: Warung Makan Bu Tati (Block gx 35..50, gz 71..82).
@@ -1095,16 +1324,33 @@ export function buildMiniBandungWorld(
     true
   );
 
+  // Landmark 9b: Klinik & Apotek Sinar 24J (dedicated architectural medical clinic + glowing red cross facing Jl. Taman Tengah!).
+  const clinicPos = gridToWorld(25.4, 32.0);
+  placeFadeableBuilding(
+    createClinicBuilding(mats, texPack),
+    clinicPos.x,
+    clinicPos.z,
+    2.9,
+    4.5,
+    2.65,
+    Math.PI / 2,
+    'Klinik & Apotek Sinar 24J',
+    true,
+    true
+  );
+
+  // Landmark 10: Masjid Agung Sinarjaya (grand emerald dome & minaret tower!).
   const mushola1Pos = gridToWorld(74.4, 35.5);
   placeFadeableBuilding(
-    createMusholaBuilding(mats, texPack),
+    createGrandMosqueBuilding(mats, texPack),
     mushola1Pos.x,
     mushola1Pos.z,
-    2.2,
-    5.2,
-    2.2,
+    3.2,
+    9.5,
+    2.9,
     -Math.PI / 2,
-    'Mushola Al-Ikhlas RT 04',
+    'Masjid Agung Sinarjaya',
+    true,
     true
   );
 
@@ -1971,6 +2217,7 @@ export function buildMiniBandungWorld(
   addStaticBuyMarker(warungBay.x, warungBay.z, 'WARUNG', 'Makan Rp12rb', '#1b2333', '#f5c147', 3.45);
   addStaticBuyMarker(warkop1Bay.x, warkop1Bay.z, 'KOPI', 'Warkop Rp4rb', '#1b2333', '#f2a83b', 3.2);
   addStaticBuyMarker(warkop2Bay.x, warkop2Bay.z, 'KOPI', 'Warkop Rp4rb', '#1b2333', '#f2a83b', 3.2);
+  addStaticBuyMarker(outdoorCafeBay.x, outdoorCafeBay.z, 'KOPI SENJA', 'Cafe Outdoor', '#2b1e1a', '#f2b149', 3.4);
   addStaticBuyMarker(bengkelZonePos.x, bengkelZonePos.z, 'SERVIS', 'Bengkel Motor', '#1b2333', '#f59c42', 3.5);
   addStaticBuyMarker(mini1Pos.x - 2.8, mini1Pos.z, 'BELI 24J', 'Sinarmart', '#182b47', '#53e0a1', 3.55);
   addStaticBuyMarker(mini2Pos.x, mini2Pos.z - 2.8, 'BELI 24J', 'Sinarmart', '#182b47', '#53e0a1', 3.55);
@@ -2405,9 +2652,7 @@ export function buildMiniBandungWorld(
     // Koridor Kencana East Frontage (facing West toward Koridor Kencana gx 52..55).
     { gx: 59.6, gz: 29.8, w: 3.8, h: 4.2, d: 2.8, rotY: -Math.PI / 2, seed: 1, kind: 'ruko', sign: { text: 'DISTRO KENCANA', bg: '#273859', fg: '#ffffff', accent: '#e89b3c' } },
     { gx: 59.6, gz: 41.2, w: 3.8, h: 4.0, d: 2.8, rotY: -Math.PI / 2, seed: 3, kind: 'modern', sign: { text: 'KAFE KENCANA', bg: '#4a3228', fg: '#fff6e0', accent: '#e89b3c' } },
-    { gx: 59.6, gz: 62.0, w: 3.8, h: 4.2, d: 2.8, rotY: -Math.PI / 2, seed: 4, kind: 'modern', sign: { text: 'KONTER HP 5G', bg: '#1e4b8f', fg: '#ffffff', accent: '#54c4ff' } },
     // Arteri Barat & Pusat Bisnis (Block gx 17..28, gz 29..43).
-    { gx: 25.4, gz: 31.0, w: 3.8, h: 3.9, d: 2.8, rotY: Math.PI, seed: 2, kind: 'modern', sign: { text: 'KLINIK SEHAT', bg: '#1c6b5a', fg: '#ffffff', accent: '#f2c14e' } },
     { gx: 20.0, gz: 38.0, w: 4.0, h: 5.8, d: 2.8, rotY: -Math.PI / 2, seed: 4, kind: 'office' },
     { gx: 25.4, gz: 38.0, w: 4.0, h: 6.2, d: 2.8, rotY: Math.PI / 2, seed: 0, kind: 'office' },
     // Arteri Barat West Frontage (between Lingkar Barat & Arteri Barat, gx 8..10).
@@ -2638,8 +2883,8 @@ export function buildMiniBandungWorld(
     [36.0, 2.8, 1.15],
     [45.0, 2.8, 1.15],
     [55.5, 2.8, 1.15],
-    [44.2, 74.2, 1.05],
-    [48.4, 74.2, 1.05],
+    [43.6, 72.8, 1.02],
+    [48.8, 72.8, 1.02],
     [62.5, 81.8, 1.05],
     [74.5, 22.0, 1.05],
   ];
@@ -2683,9 +2928,12 @@ export function buildMiniBandungWorld(
   ];
   lampSpecs.forEach(([gx, gz, rotY]) => {
     const pos = gridToWorld(gx, gz);
-    placeProp(createStreetLamp(mats), pos.x, pos.z, 0.28, 0.28, rotY, 'Tiang Lampu', {
+    const placed = placeProp(createStreetLamp(mats), pos.x, pos.z, 0.28, 0.28, rotY, 'Tiang Lampu', {
       margin: 0.35,
     });
+    if (placed) {
+      lampPositions.push({ x: pos.x, z: pos.z });
+    }
   });
 
   // --- 12b. CONNECTED INDONESIAN PLN UTILITY POLES & SAGGING OVERHEAD POWER WIRES ---
@@ -2864,6 +3112,109 @@ export function buildMiniBandungWorld(
     worldGroup.add(wireNetworkMesh);
   }
 
+  // --- 12c. 4 AUTHENTIC HALTE ANGKOT TRANSIT SHELTERS + CEKUNGAN KALIWANGI STORM DRAINS ---
+  const halteDefs: {
+    id: string;
+    name: string;
+    label: string;
+    gx: number;
+    gz: number;
+    stopGx: number;
+    stopGz: number;
+    dirX: number;
+    dirZ: number;
+    rotY: number;
+  }[] = [
+    {
+      id: 'halte_sekolah',
+      name: 'Halte Sekolah Negeri',
+      label: 'HALTE SEKOLAH',
+      gx: 46.8,
+      gz: 22.8,
+      stopGx: 46.8,
+      stopGz: 24.75,
+      dirX: 1,
+      dirZ: 0,
+      rotY: 0,
+    },
+    {
+      id: 'halte_alun',
+      name: 'Halte Alun-Alun',
+      label: 'HALTE ALUN-ALUN',
+      gx: 50.6,
+      gz: 39.8,
+      stopGx: 52.75,
+      stopGz: 39.8,
+      dirX: 0,
+      dirZ: -1,
+      rotY: Math.PI / 2,
+    },
+    {
+      id: 'halte_arteri',
+      name: 'Halte Arteri Barat',
+      label: 'HALTE ARTERI',
+      gx: 16.4,
+      gz: 41.2,
+      stopGx: 14.25,
+      stopGz: 41.2,
+      dirX: 0,
+      dirZ: 1,
+      rotY: -Math.PI / 2,
+    },
+    {
+      id: 'halte_pasar',
+      name: 'Halte Pasar Selatan',
+      label: 'HALTE PASAR',
+      gx: 37.8,
+      gz: 88.4,
+      stopGx: 37.8,
+      stopGz: 86.25,
+      dirX: -1,
+      dirZ: 0,
+      rotY: Math.PI,
+    },
+  ];
+  const halteSpots: HalteAngkotSpot[] = [];
+  for (const hd of halteDefs) {
+    const sp = gridToWorld(hd.gx, hd.gz);
+    const stopPt = gridToWorld(hd.stopGx, hd.stopGz);
+    const shelterMesh = createHalteAngkot(mats, texPack, hd.label);
+    const placed = placeProp(shelterMesh, sp.x, sp.z, 1.72, 0.78, hd.rotY, hd.name, {
+      margin: 0.16,
+      force: true,
+    });
+    if (placed) {
+      halteSpots.push({
+        id: hd.id,
+        name: hd.name,
+        shelterX: sp.x,
+        shelterZ: sp.z,
+        stopX: stopPt.x,
+        stopZ: stopPt.z,
+        dirX: hd.dirX,
+        dirZ: hd.dirZ,
+        shelterYaw: hd.rotY,
+      });
+    }
+  }
+
+  // Roadside storm drain grates (selokan) + flood warning cones & sandbags in Cekungan Kaliwangi!
+  const drainCoords: [number, number, number, boolean][] = [
+    [12.0, 62.6, Math.PI / 2, true],
+    [15.0, 62.6, -Math.PI / 2, false],
+    [12.0, 66.2, Math.PI / 2, false],
+    [15.0, 69.2, -Math.PI / 2, true],
+    [20.5, 65.8, 0, false],
+    [25.5, 69.2, Math.PI, false],
+  ];
+  for (const [dgx, dgz, drot, withCones] of drainCoords) {
+    const dp = gridToWorld(dgx, dgz);
+    const grate = createStormDrainGrate(mats, withCones);
+    grate.position.set(dp.x, 0.015, dp.z);
+    grate.rotation.y = drot;
+    getChunkAtWorld(dp.x, dp.z).group.add(grate);
+  }
+
   // Gapura Gang RT 04 archways spanning cleanly across scooter alley entrances!
   const gapuraPlacements: [number, number, number][] = [
     [63.5, 47.5, Math.PI / 2],
@@ -2928,6 +3279,8 @@ export function buildMiniBandungWorld(
     const ch = getChunkAtWorld(ws.x, ws.z);
     ch.group.add(pad);
 
+    if (ws.id === 'kopi_senja') return;
+
     const parked = createRivalScooterRig(
       texPack,
       mats,
@@ -2963,8 +3316,7 @@ export function buildMiniBandungWorld(
     { gx: 55.2, gz: 57.5, yaw: Math.PI, isCar: false, pal: 1, sched: 'lunch_evening' },
     { gx: 52.1, gz: 73.0, yaw: 0, isCar: true, pal: 2, sched: 'lunch_evening' },
     { gx: 55.2, gz: 33.5, yaw: Math.PI, isCar: true, pal: 3, sched: 'lunch_evening' },
-    { gx: 45.8, gz: 23.8, yaw: Math.PI / 2, isCar: true, pal: 4, sched: 'school' },
-    { gx: 48.8, gz: 23.8, yaw: Math.PI / 2, isCar: false, pal: 2, sched: 'school' },
+    { gx: 49.4, gz: 23.8, yaw: Math.PI / 2, isCar: false, pal: 2, sched: 'school' },
     { gx: 12.1, gz: 32.5, yaw: 0, isCar: true, pal: 1, sched: 'always' },
     { gx: 15.2, gz: 59.0, yaw: Math.PI, isCar: true, pal: 5, sched: 'lunch_evening' },
     { gx: 38.5, gz: 84.1, yaw: Math.PI / 2, isCar: true, pal: 0, sched: 'night_market' },
@@ -3040,25 +3392,28 @@ export function buildMiniBandungWorld(
     { id: 'warung_selatan', type: 'warung', name: 'Warung Makan Bu Tati', x: warungBay.x, z: warungBay.z, radius: 3.2 },
     { id: 'warkop_oding', type: 'warkop', name: 'Warkop Mang Oding', x: warkop1Bay.x, z: warkop1Bay.z, radius: 3.2 },
     { id: 'warkop_cemara', type: 'warkop', name: 'Pangkalan Ojol Sinar Utara', x: warkop2Bay.x, z: warkop2Bay.z, radius: 3.2 },
+    { id: 'kopi_senja', type: 'warkop', name: 'Kopi Senja Outdoor', x: outdoorCafeBay.x, z: outdoorCafeBay.z, radius: 3.5 },
     { id: 'bengkel_ujang', type: 'bengkel', name: 'Bengkel Kang Ujang', x: bengkelZonePos.x, z: bengkelZonePos.z, radius: 3.1 },
     { id: 'sekolah_negeri', type: 'school', name: 'Sekolah Negeri Sinarjaya', x: schoolBay.x, z: schoolBay.z, radius: 3.5 },
     { id: 'mini_kencana', type: 'minimarket', name: 'Sinarmart Sinar 24J', x: mini1Pos.x - 2.8, z: mini1Pos.z, radius: 3.4 },
     { id: 'mini_barat', type: 'minimarket', name: 'Sinarmart Barat 24J', x: mini2Pos.x, z: mini2Pos.z - 2.8, radius: 3.4 },
-    { id: 'mushola_rt04', type: 'mushola', name: 'Mushola Al-Ikhlas RT 04', x: mushola1Pos.x - 3.2, z: mushola1Pos.z, radius: 3.4 },
+    { id: 'mushola_rt04', type: 'mushola', name: 'Masjid Agung Sinarjaya', x: mushola1Pos.x - 3.6, z: mushola1Pos.z, radius: 3.6 },
     { id: 'mushola_cemara', type: 'mushola', name: 'Mushola Bukit Cemara', x: mushola2Pos.x, z: mushola2Pos.z + 3.2, radius: 3.4 },
     { id: 'pos_ronda_melati', type: 'pos_ronda', name: 'Pos Ronda Kampung Melati', x: posRondaBuild.x - 2.4, z: posRondaBuild.z, radius: 3.4 },
     { id: 'taman_alun', type: 'taman', name: 'Taman Alun-Alun Balai', x: alunFountainPos.x, z: alunFountainPos.z + 3.2, radius: 3.8 },
-    { id: 'taman_selatan', type: 'taman', name: 'Taman Pasar Selatan', x: tamanSelatanFountain.x, z: tamanSelatanFountain.z + 3.2, radius: 3.8 },
+    { id: 'taman_selatan', type: 'taman', name: 'Lapangan Basket Pasar Selatan', x: miniCourtPos.x, z: miniCourtPos.z + 3.5, radius: 3.8 },
     ...vendorFacilities,
   ];
 
   const shelterZones = [
     { x: warkop1Bay.x, z: warkop1Bay.z, radius: 4.2, name: 'Warkop Mang Oding' },
     { x: warkop2Bay.x, z: warkop2Bay.z, radius: 4.2, name: 'Pangkalan Ojol Cemara' },
+    { x: outdoorCafeBay.x, z: outdoorCafeBay.z, radius: 4.6, name: 'Kopi Senja Outdoor' },
     { x: warungBay.x, z: warungBay.z, radius: 4.2, name: 'Warung Bu Tati' },
     { x: spbuCenter.x, z: spbuCenter.z, radius: 4.8, name: 'Kanopi SPBU Sinarjaya' },
     { x: homeBay.x, z: homeBay.z, radius: 3.6, name: 'Teras Kontrakan RT 04' },
     { x: bengkelZonePos.x, z: bengkelZonePos.z, radius: 3.8, name: 'Kanopi Bengkel Kang Ujang' },
+    ...halteSpots.map((h) => ({ x: h.shelterX, z: h.shelterZ, radius: 3.0, name: h.name })),
   ];
 
   // Snap EVERY pickup & dropoff marker strictly onto a drivable curb road tile!
@@ -3141,16 +3496,17 @@ export function buildMiniBandungWorld(
   }[] = [
     { id: 'c_balai', name: 'Teras Balai Menara', zone: 'pusat', gx: 42.5, gz: 27.2, facingAngle: Math.PI, shirt: '#3e628e' },
     { id: 'c_apotek', name: 'Apotek Sehat Kencana', zone: 'pusat', gx: 52.0, gz: 53.6, facingAngle: Math.PI / 2, shirt: '#3f7d63' },
-    { id: 'c_konter', name: 'Konter HP 5G Kencana', zone: 'pusat', gx: 55.0, gz: 62.0, facingAngle: -Math.PI / 2, shirt: '#d49a3a' },
+    { id: 'c_konter', name: 'Basecamp Kopdar Motor', zone: 'pusat', gx: 55.0, gz: 62.2, facingAngle: -Math.PI / 2, shirt: '#d49a3a' },
+    { id: 'c_kopi_senja', name: 'Kopi Senja Outdoor', zone: 'pusat', gx: 41.5, gz: 66.2, facingAngle: Math.PI, shirt: '#7d4a36' },
     { id: 'c_tirtamart_k', name: 'Sinarmart Kencana 24J', zone: 'pusat', gx: 55.0, gz: 35.5, facingAngle: -Math.PI / 2, shirt: '#6a5382' },
     { id: 'c_cemara_kafe', name: 'Kafe Bukit Cemara', zone: 'utara', gx: 14.0, gz: 6.4, facingAngle: 0, shirt: '#c85b42' },
     { id: 'c_cemara_barber', name: 'Barbershop Kota Utara', zone: 'utara', gx: 40.5, gz: 6.4, facingAngle: 0, shirt: '#4a7a9c' },
     { id: 'c_cemara_timur', name: 'Pangkalan Ojol Cemara', zone: 'utara', gx: 61.5, gz: 7.5, facingAngle: 0, shirt: '#387d5e' },
     { id: 'c_barat_laundry', name: 'Laundry Arteri Barat', zone: 'barat', gx: 12.2, gz: 20.0, facingAngle: Math.PI / 2, shirt: '#4b6c94' },
-    { id: 'c_barat_klinik', name: 'Klinik Sehat Barat', zone: 'barat', gx: 25.4, gz: 27.0, facingAngle: Math.PI, shirt: '#2f7a5c' },
+    { id: 'c_barat_klinik', name: 'Klinik & Apotek Sinar 24J', zone: 'barat', gx: 30.2, gz: 32.0, facingAngle: Math.PI / 2, shirt: '#2f7a5c' },
     { id: 'c_barat_optik', name: 'Optik Tirta Barat', zone: 'barat', gx: 12.2, gz: 38.5, facingAngle: Math.PI / 2, shirt: '#c45248' },
     { id: 'c_kaliwangi_cetak', name: 'Percetakan Kaliwangi', zone: 'barat', gx: 12.2, gz: 54.5, facingAngle: Math.PI / 2, shirt: '#c78836' },
-    { id: 'c_gang_mushola', name: 'Mushola Al-Ikhlas RT 04', zone: 'timur', gx: 69.0, gz: 35.5, facingAngle: -Math.PI / 2, shirt: '#b95566' },
+    { id: 'c_gang_mushola', name: 'Masjid Agung Sinarjaya', zone: 'timur', gx: 69.0, gz: 35.5, facingAngle: -Math.PI / 2, shirt: '#b95566' },
     { id: 'c_gang_kosan', name: 'Kosan Gang RT 04', zone: 'timur', gx: 69.0, gz: 62.5, facingAngle: -Math.PI / 2, shirt: '#4e7c9e' },
     { id: 'c_gang_pos', name: 'Pos Ronda Melati', zone: 'timur', gx: 81.0, gz: 35.5, facingAngle: -Math.PI / 2, shirt: '#3c7a58' },
     { id: 'c_gang_timur', name: 'Rumah Ujung Gang Timur', zone: 'timur', gx: 90.5, gz: 41.0, facingAngle: -Math.PI / 2, shirt: '#d48238' },
@@ -3214,6 +3570,8 @@ export function buildMiniBandungWorld(
     { x: bengkelZonePos.x, z: bengkelZonePos.z, radius: 9.5, name: 'Bengkel Kang Ujang' },
     { x: posRondaBuild.x, z: posRondaBuild.z, radius: 9.5, name: 'Pos Ronda Melati' },
     { x: warkop1Bay.x, z: warkop1Bay.z, radius: 9.5, name: 'Warkop Mang Oding' },
+    { x: outdoorCafeBay.x, z: outdoorCafeBay.z, radius: 10.5, name: 'Kopi Senja Outdoor' },
+    { x: kopdarPos.x, z: kopdarPos.z, radius: 10.5, name: 'Basecamp Kopdar Motor' },
     { x: spbuCenter.x, z: spbuCenter.z, radius: 11.0, name: 'SPBU Sinarjaya' },
     { x: homeBay.x, z: homeBay.z, radius: 9.5, name: 'Kontrakan RT 04' },
   ];
@@ -3263,6 +3621,16 @@ export function buildMiniBandungWorld(
     constructionPlots: constructionSites.length,
   };
 
+  const instancedCity = buildInstancedCityProps({
+    grid,
+    colliders,
+    trafficLights,
+    flyoverBounds: flyoverNoBuild,
+    buildingRoofs,
+    gridToWorld,
+  });
+  worldGroup.add(instancedCity.group);
+
   // Daily spawn right outside Kontrakan RT 04 facing straight up Gang RT 04!
   const spawnPt = gridToWorld(69.0, 54.6);
 
@@ -3289,6 +3657,9 @@ export function buildMiniBandungWorld(
     bengkelMechanic,
     ibuKontrakan,
     warkopSpots,
+    halteSpots,
+    outdoorCafePos,
+    kopdarPos,
     policePosts,
     roundabout,
     trafficLights,
@@ -3297,11 +3668,16 @@ export function buildMiniBandungWorld(
     safeHavens,
     floodRect,
     floodWaterMesh,
+    floodUniforms,
+    lampPositions,
+    wireNetworkMesh,
+    instancedDetailMeshes: instancedCity.microDetailMeshes,
     roadMaterials: {
       asphalt: asphaltMat,
       cobble: cobbleMat,
       alley: alleyMat,
       sidewalk: sidewalkMat,
+      grass: baseGroundMat,
     },
     spawnPoint: { x: spawnPt.x, z: spawnPt.z, yaw: Math.PI },
     overlapAudit,

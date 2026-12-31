@@ -1,22 +1,26 @@
-# Sinarjaya Courier HD-2D
+# Sinarjaya Courier HD-2D `v1.1.0`
 
 Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi **Kota Sinarjaya** dengan gaya visual **HD-2D voxel diorama** berbasis Three.js dan TypeScript. Dibangun agar ringan berjalan langsung di browser desktop, HP, tablet, hingga controller Gamepad dengan audio prosedural Web Audio, navigasi GPS Heading-Up ala Google Maps, kamera Isometrik dan First-Person (FPP), serta siklus cuaca dan waktu dinamis.
 
 ## Fitur Utama
 
 ### 1. Dunia Kota Sinarjaya yang Hidup
-- **Tata Kota Berdistrik**: Bukit Sinar, Arteri Melati, Alun-Alun, Flyover, Koridor Sinar, Bunderan Sinarjaya (lengkap dengan Tugu Sinarjaya dan arus lalu lintas memutar searah jarum jam), Gang RT 04, hingga Pasar Selatan.
-- **Lalu Lintas Realistis**: 4 persimpangan Lampu Merah 4-arah (Hijau, Kuning, Merah) yang dipatuhi kendaraan AI, kemacetan parkir bahu jalan dengan gelombang merayap berkala dan suara klakson, serta jalur alternatif gang sempit untuk motor.
+
+- **Tata Kota Berdistrik & Landmark Unik**: Bukit Sinar, Arteri Melati, Alun-Alun, Flyover, Koridor Sinar, Bunderan Sinarjaya, Gang RT 04, hingga Pasar Selatan. Dilengkapi **Kopi Senja Outdoor Cafe** (barista & pengunjung nongkrong), **Basecamp Kopdar Anak Motor** (otomatis ramai 6 motor & 5 anak motor tiap Sabtu-Minggu), **Klinik & Apotek Sinar 24J**, **Masjid Agung Sinarjaya**, **Sekolah Negeri Sinarjaya**, dan **Lapangan Basket Pasar Selatan**.
+- **Angkutan Umum, SPBU, & Lalu Lintas Organik**: 4 persimpangan Lampu Merah 4-arah, **4 Halte Angkot aktif** tempat angkot menyalakan sein kiri untuk benar-benar menaikkan dan menurunkan penumpang, **antrean SPBU 2 jalur nyata** (mobil & motor) lengkap dengan 2 Petugas SPBU, serta kemacetan sebab-akibat sesuai jam kota (sekolah, pasar, pulang kerja).
+- **Banjir Organik & Cuaca Dinamis**: Cekungan Kaliwangi menggunakan shader air organik dengan tepi berliku alami, riak tetesan hujan, kilau pantulan lampu senja, dan jeruji selokan (storm drain) di tepi trotoar.
 - **31 Pedagang Kaki Lima Bergantian Shift**: Lapak jajan pagi (nasi uduk, bubur, surabi), siang (es kelapa, gado-gado, soto), hingga malam (pecel lele, nasi goreng, sate, wedang ronde) yang buka dan tutup sesuai jam permainan, lengkap dengan penanda 3D dan tombol beli langsung.
-- **Detail Kota Dinamis**: 38 tiang listrik dengan bentangan kabel utuh, 7 plot pembangunan gedung bertahap hingga rampung, SPBU Sinarjaya dengan sistem antrean jam sibuk, Sinarmart 24J, Warung Makan, Warkop Ojol, dan Kontrakan RT 04.
+- **Warga Kota Pintar & Resume Sesi Utuh**: Penghindaran tabrakan NPC berbasis spatial hash, 38 tiang listrik dengan kabel utuh, 7 plot pembangunan gedung bertahap, serta auto-save posisi, jam, dan progres harian agar pemain selalu lanjut tepat di lokasi terakhir saat kembali main.
 
 ### 2. Gameplay Kurir, Ojek, dan Ekonomi Harian
+
 - **Beragam Jenis Order**: Antar paket reguler, makanan hangat, barang pecah belah (butuh kehati-hatian ekstra), ojek warga, ojek pelajar depan Sekolah Negeri, hingga order penumpang gaib di larut malam.
 - **Alur Pickup dan Pengantaran Nyata**: Terima atau lewati tawaran order, jemput terlebih dahulu di titik kuning/biru, lalu antar ke alamat tujuan.
 - **Reputasi dan Ekonomi**: Rating akun (`Gacor`, `Normal`, `Anyep`), pengali tarif akhir pekan, sewa kontrakan mingguan, Buku Catatan Hidup (`C` / `H`) untuk rincian hutang dan cicilan, fitur kasbon darurat, serta kejadian plot twist dengan perk permanen.
 - **Jam Kerja dan Risiko Lembur**: Siklus jam harian mulai 08:00 hingga anjuran istirahat pukul 22:00. Pemain bisa lanjut lembur hingga 24:00 dengan tarif lebih tinggi namun rawan bertemu Begal dan hantu urban legend di ruas sepi.
 
 ### 3. Motor, Survival, dan Bengkel Sparepart
+
 - **3 Pilihan Motor**: Vespa Klasik, Matic Harian, dan Bebek Sport (dapat diganti atau dicat ulang di Bengkel Kang Ujang).
 - **Mekanik Survival**: Kelola **Bensin**, **Stamina**, dan **Kondisi Motor**. Jika bensin habis (`0%`) atau kondisi motor kritis (`<= 10%`), mesin mati dan pemain otomatis masuk ke **mode Dorong Motor** pelan menuju SPBU atau Bengkel.
 - **Kerusakan Motor Dibedakan Per Objek**: Benturan dengan kendaraan lain, tembok gedung, properti jalan, pejalan kaki, dan lubang jalan memberikan tingkat kerusakan berbeda agar biaya perawatan lebih masuk akal.
@@ -29,6 +33,7 @@ Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi **Kota Sinarj
   - **Box & Rak Kurir**: Menambah kapasitas dan perlindungan paket.
 
 ### 4. Navigasi GPS, Kamera ISO / FPP, dan Responsif Mobile
+
 - **Minimap Heading-Up ala Google Maps**: Peta kecil berputar mengikuti arah hadap motor sehingga panah selalu menghadap atas (kiri di peta = `A`, kanan = `D`), dilengkapi kompas Utara (`U`), titik lampu merah aktif, dan panduan belok + nama tujuan.
 - **Peta Penuh & Legenda 10 Ikon (`M`)**: Klik minimap atau tekan `M` untuk membuka peta kota penuh dengan label distrik, jalur macet, rute aktif, dan legenda 10 ikon fasilitas.
 - **Mode Kamera ISO dan FPP (`V`)**: Mode First-Person menampilkan stang dan spion motor, tangan pengendara, kabut cakrawala halus, serta 28 lapisan awan halus yang bergerak mengikuti angin bersama matahari, bulan, dan bintang.
@@ -36,26 +41,27 @@ Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi **Kota Sinarj
 - **Auto-Landscape Mobile & Tablet + 2 Mode Kontrol Sentuh + Gamepad**: HP dan tablet otomatis tampil dalam mode panorama **Landscape** (native orientation lock + auto-rotated shell dengan pemetaan koordinat sentuh & safe-area notch), menyediakan 2 mode kontrol bersih: **Joystick 360°** (floating thumb-zone mengikuti arah jalan) dan **Pedal Balap** (slider setir kiri + pedal GAS/REM kanan), serta dukungan plug-and-play **Gamepad / Bluetooth Controller** (Xbox, PlayStation, Backbone, Razer Kishi).
 
 ### 5. Audio Prosedural & Integrasi AI Opsional
+
 - **Web Audio Engine**: Soundtrack 5-layer adaptif (tema cutscene pagi, groove siang, lo-fi hujan, dan cruise malam) melalui limiter dinamis, ditambah efek suara knalpot, klakson macet, hujan, langkah kaki, dan notifikasi order tanpa ketergantungan file audio eksternal.
 - **AI City Life Director (Opsional)**: Menggunakan `@google/genai` bila `VITE_GEMINI_API_KEY` diisi untuk memperkaya dialog dan rumor warkop warga secara asinkron, dengan fallback lokal instan bila kunci tidak diisi.
 
 ## Kontrol Permainan
 
-| Aksi | Keyboard (Desktop) | Mobile / Tablet (Auto-Landscape) | Gamepad / Controller |
-| --- | --- | --- | --- |
-| Gas / Mundur & Rem | `W` / `S` atau `↑` / `↓` | `Joystick`: geser joystick ke arah jalan + `REM`; `Pedal`: tombol `GAS` & `REM` | Stick Kiri atau `RT` / `LT` |
-| Belok Kiri / Kanan | `A` / `D` atau `←` / `→` | `Joystick`: area joystick mengambang 360°; `Pedal`: slider `◄ BELOK ►` | Stick Kiri / D-Pad |
-| Ganti Gaya Kontrol Sentuh | Pengaturan | Tombol cepat `Mode: Joystick / Pedal` di HUD | Otomatis adaptif |
-| Drift | `Space` | Tombol `DRIFT` | `B` / Lingkaran |
-| Turun / Naik Motor / Penumpang | `F` | Tombol `TURUN` / `NAIK` | `X` / Kotak |
-| Klakson | `E` atau `Shift` | Tombol `TIN!` | `Y` / Segitiga |
-| Interaksi Lapak / SPBU / Warung | `G` | Tap tombol prompt 3D di atas lapak | `A` / Silang |
-| Masuk Bengkel Kang Ujang | `B` | Tap tombol prompt di depan bengkel | `A` / Silang |
-| Buka / Tutup Peta Penuh | `M` atau klik minimap | Tap minimap pojok kanan atas | `RB` / `Back` |
-| Buka Buku Catatan Hidup | `C` atau `H` | Ikon Buku di kanan atas | Menu / HUD |
-| Ganti Kamera ISO / FPP | `V` | Ikon Kamera di kanan atas | `LB` / `L1` |
-| Terima / Lewati Order | `Y` / `N` | Tombol `Terima` / `Lewati` | `A` / Silang |
-| Jeda & Pengaturan | `P` atau `Esc` | Ikon Jeda di kanan atas | `Start` / `Options` |
+| Aksi                            | Keyboard (Desktop)       | Mobile / Tablet (Auto-Landscape)                                                | Gamepad / Controller        |
+| ------------------------------- | ------------------------ | ------------------------------------------------------------------------------- | --------------------------- |
+| Gas / Mundur & Rem              | `W` / `S` atau `↑` / `↓` | `Joystick`: geser joystick ke arah jalan + `REM`; `Pedal`: tombol `GAS` & `REM` | Stick Kiri atau `RT` / `LT` |
+| Belok Kiri / Kanan              | `A` / `D` atau `←` / `→` | `Joystick`: area joystick mengambang 360°; `Pedal`: slider `◄ BELOK ►`          | Stick Kiri / D-Pad          |
+| Ganti Gaya Kontrol Sentuh       | Pengaturan               | Tombol cepat `Mode: Joystick / Pedal` di HUD                                    | Otomatis adaptif            |
+| Drift                           | `Space`                  | Tombol `DRIFT`                                                                  | `B` / Lingkaran             |
+| Turun / Naik Motor / Penumpang  | `F`                      | Tombol `TURUN` / `NAIK`                                                         | `X` / Kotak                 |
+| Klakson                         | `E` atau `Shift`         | Tombol `TIN!`                                                                   | `Y` / Segitiga              |
+| Interaksi Lapak / SPBU / Warung | `G`                      | Tap tombol prompt 3D di atas lapak                                              | `A` / Silang                |
+| Masuk Bengkel Kang Ujang        | `B`                      | Tap tombol prompt di depan bengkel                                              | `A` / Silang                |
+| Buka / Tutup Peta Penuh         | `M` atau klik minimap    | Tap minimap pojok kanan atas                                                    | `RB` / `Back`               |
+| Buka Buku Catatan Hidup         | `C` atau `H`             | Ikon Buku di kanan atas                                                         | Menu / HUD                  |
+| Ganti Kamera ISO / FPP          | `V`                      | Ikon Kamera di kanan atas                                                       | `LB` / `L1`                 |
+| Terima / Lewati Order           | `Y` / `N`                | Tombol `Terima` / `Lewati`                                                      | `A` / Silang                |
+| Jeda & Pengaturan               | `P` atau `Esc`           | Ikon Jeda di kanan atas                                                         | `Start` / `Options`         |
 
 ## Tech Stack
 

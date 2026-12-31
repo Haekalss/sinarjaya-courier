@@ -18,7 +18,9 @@ function makePixelTexture(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   repeatX = 1,
   repeatY = 1,
-  isColor = true
+  isColor = true,
+  useMipmap = false,
+  anisotropy = 1
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -29,8 +31,14 @@ function makePixelTexture(
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  texture.generateMipmaps = false;
+  if (useMipmap) {
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = anisotropy;
+  } else {
+    texture.minFilter = THREE.NearestFilter;
+    texture.generateMipmaps = false;
+  }
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(repeatX, repeatY);
@@ -257,7 +265,16 @@ function buildCatFaceTexture(state: FaceState): THREE.CanvasTexture {
   );
 }
 
-export function createProceduralTexturePack(): ProceduralTexturePack {
+export function createProceduralTexturePack(maxAnisotropy = 4): ProceduralTexturePack {
+  const aniso = Math.max(1, Math.min(8, Math.floor(maxAnisotropy)));
+  // Apply mipmap + anisotropic filtering on world surfaces to eliminate distant road/paving shimmering while keeping crisp pixel magFilter.
+  const applySurfaceMipmaps = (tex: THREE.CanvasTexture) => {
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = aniso;
+    tex.needsUpdate = true;
+  };
   const rand = mulberry32(20260417);
 
   // Asphalt with organic aggregate grain and subtle tire-wear patches.
@@ -1408,6 +1425,38 @@ export function createProceduralTexturePack(): ProceduralTexturePack {
     signCache.set(key, tex);
     return tex;
   };
+
+  for (const t of [
+    asphaltMap,
+    asphaltBump,
+    asphaltRough,
+    cobbleMap,
+    cobbleBump,
+    cobbleRough,
+    alleyMap,
+    alleyBump,
+    sidewalkMap,
+    sidewalkBump,
+    grassMap,
+    grassBump,
+    plasterBump,
+    ...plasterCreams,
+    gedungSateMap,
+    ...awningMaps,
+    windowDayMap,
+    windowGlowMap,
+    roofTileMap,
+    roofTileBump,
+    barkMap,
+    foliageLowerMap,
+    foliageUpperMap,
+    woodPlankMap,
+    ...tarpMaps,
+    gapuraPillarMap,
+    gapuraArchMap,
+  ]) {
+    applySurfaceMipmaps(t);
+  }
 
   return {
     asphaltMap,

@@ -190,6 +190,24 @@ export interface SettingsState {
   fixedWeather: WeatherPhaseId | 'auto';
 }
 
+export interface SavedLiveSession {
+  active: boolean;
+  hour: number;
+  scooterX: number;
+  scooterZ: number;
+  scooterYaw: number;
+  onFoot: boolean;
+  footX: number;
+  footZ: number;
+  footYaw: number;
+  onFlyover: boolean;
+  deliveredToday: number;
+  earnedToday: number;
+  overtimeActive: boolean;
+  restAdvisoryShown: boolean;
+  manualPin: { label: string; x: number; z: number } | null;
+}
+
 export interface SaveData {
   version: number;
   cash: number;
@@ -220,6 +238,7 @@ export interface SaveData {
   ownedBikes: BikeModelId[];
   upgrades: UpgradeLevels;
   settings: SettingsState;
+  liveSession?: SavedLiveSession | null;
 }
 
 export interface DeliverySpot {
@@ -422,7 +441,7 @@ export interface ParkingAttendantPrompt {
 }
 
 export interface EmergencyCompassTarget {
-  kind: 'fuel' | 'repair';
+  kind: 'fuel' | 'repair' | 'pin';
   label: string;
   x: number;
   z: number;

@@ -1,5 +1,3 @@
-import { GoogleGenAI } from '@google/genai';
-
 export interface AiNpcPersonaSeed {
   name: string;
   goalHub: string;
@@ -10,16 +8,16 @@ export interface AiNpcPersonaSeed {
 
 const VALID_HUBS = [
   'alun_alun',
-  'kencana_tengah',
+  'sinar_tengah',
   'sekolah',
   'warung_selatan',
   'pasar_malam',
   'warkop_oding',
-  'warkop_cemara',
+  'warkop_utara',
   'kontrakan',
   'spbu',
   'bengkel',
-  'cemara_utara',
+  'bukit_sinar',
   'arteri_barat',
 ] as const;
 
@@ -36,7 +34,7 @@ const FALLBACK_SEEDS: AiNpcPersonaSeed[] = [
     goalHub: 'alun_alun',
     banter: 'Mau jalan santai ke Alun-Alun Balai Menara nih.',
     dodgeLine: 'Aduh kaget! Lihat kiri kanan dong Kang!',
-    warkopRumor: 'Di Koridor Kencana lagi banyak ruko buka promo, orderan rame!',
+    warkopRumor: 'Di Koridor Sinar lagi banyak ruko buka promo, orderan rame!',
   },
   {
     name: 'Mang Asep',
@@ -75,82 +73,51 @@ const FALLBACK_SEEDS: AiNpcPersonaSeed[] = [
   },
   {
     name: 'Rina',
-    goalHub: 'cemara_utara',
-    banter: 'Udara Bukit Cemara adem banget buat jalan kaki sore.',
+    goalHub: 'bukit_sinar',
+    banter: 'Udara Bukit Sinar adem banget buat jalan kaki sore.',
     dodgeLine: 'Ih bikin kaget aja motornya!',
-    warkopRumor: 'Di Bukit Cemara atas sepi kalau sudah malam, hati-hati ya Kang.',
+    warkopRumor: 'Di Bukit Sinar atas sepi kalau sudah malam, hati-hati ya Kang.',
   },
 ];
 
-// Asynchronous non-blocking Gemini AI City Life Director (model: gemini-helium via @google/genai).
-// Generates living Indonesian NPC goals, banter, dodge reactions, & Warkop rumors with instant local fallback.
+// Queries optional server-side /api/city-life proxy so no API key or heavy SDK ships to the browser.
 export class AiNpcDirector {
-  private readonly client: GoogleGenAI | null;
   private seeds: AiNpcPersonaSeed[] = [...FALLBACK_SEEDS];
   private isFetching = false;
   private lastFetchTs = 0;
+  private serverUnavailable =
+    (import.meta.env.VITE_ENABLE_AI_DIRECTOR as string | undefined)?.trim().toLowerCase() !== 'true';
   private cursor = 0;
   public isAiActive = false;
-
-  constructor() {
-    const rawKey =
-      (import.meta.env.VITE_GEMINI_API_KEY as string | undefined)?.trim() ?? '';
-    if (rawKey.length > 10) {
-      this.client = new GoogleGenAI({ apiKey: rawKey });
-    } else {
-      this.client = null;
-    }
-  }
 
   public maybeRefreshCityLife(context: {
     hour: number;
     weatherLabel: string;
     activeJam: string | null;
   }): void {
-    if (!this.client || this.isFetching) return;
+    if (this.serverUnavailable || this.isFetching || typeof fetch !== 'function') return;
     const now = Date.now();
-    // Gentle throttle: at most once every 95 seconds so gameplay stays 60 FPS and quota-light.
     if (this.lastFetchTs > 0 && now - this.lastFetchTs < 95000) return;
 
     this.isFetching = true;
     this.lastFetchTs = now;
 
-    const hourStr = `${String(Math.floor(context.hour)).padStart(2, '0')}:00`;
-    const prompt = [
-      'Kamu adalah sutradara kehidupan warga di game kota fiksi Indonesia "Kota Sinarjaya".',
-      `Kondisi sekarang: jam ${hourStr}, cuaca ${context.weatherLabel}, macet: ${context.activeJam ?? 'lancar'}.`,
-      `Hasilkan tepat 8 persona warga acak dalam JSON array.`,
-      `Setiap objek wajib punya field: name (nama Indonesia singkat), goalHub (pilih salah satu dari: ${VALID_HUBS.join(', ')}), banter (celoteh singkat <= 65 huruf alami bahasa Indonesia sehari-hari tentang tujuan/cuaca), dodgeLine (teriakan kaget singkat <= 48 huruf saat hampir keserempet motor), warkopRumor (kabar jalanan singkat <= 75 huruf buat obrolan warkop).`,
-      'Jangan pakai em dash dan jangan pakai emoji.',
-    ].join('\n');
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 5000);
 
-    void this.client.interactions
-      .create({
-        model: 'gemini-helium',
-        input: prompt,
-        response_format: {
-          type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                name: { type: 'string' },
-                goalHub: { type: 'string' },
-                banter: { type: 'string' },
-                dodgeLine: { type: 'string' },
-                warkopRumor: { type: 'string' },
-              },
-              required: ['name', 'goalHub', 'banter', 'dodgeLine', 'warkopRumor'],
-            },
-          },
-        },
-      })
-      .then((res) => {
-        const text = res.output_text;
-        if (!text) return;
-        const parsed = JSON.parse(text) as Partial<AiNpcPersonaSeed>[];
+    void fetch('/api/city-life', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(context),
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (res.status === 404 || res.status === 501 || res.status === 503) {
+          this.serverUnavailable = true;
+          return;
+        }
+        if (!res.ok) return;
+        const parsed = (await res.json()) as Partial<AiNpcPersonaSeed>[];
         if (!Array.isArray(parsed) || parsed.length === 0) return;
 
         const clean: AiNpcPersonaSeed[] = [];
@@ -175,10 +142,11 @@ export class AiNpcDirector {
         }
       })
       .catch(() => {
-        // Back off for 10 minutes on quota/network errors and rely cleanly on curated Indonesian fallback pool.
-        this.lastFetchTs = Date.now() + 600000;
+        // Back off when offline or running local static preview without serverless API.
+        this.serverUnavailable = true;
       })
       .finally(() => {
+        window.clearTimeout(timeoutId);
         this.isFetching = false;
       });
   }
