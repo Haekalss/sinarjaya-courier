@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sinarjaya-courier-v1.1.0-shell';
+const CACHE_NAME = 'sinarjaya-courier-v1.2.0-shell';
 const PRECACHE_URLS = ['./', './index.html', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

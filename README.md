@@ -1,16 +1,19 @@
-# Sinarjaya Courier HD-2D `v1.1.0`
+# Sinarjaya Courier HD-2D `v1.2.0`
 
-Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi **Kota Sinarjaya** dengan gaya visual **HD-2D voxel diorama** berbasis Three.js dan TypeScript. Dibangun agar ringan berjalan langsung di browser desktop, HP, tablet, hingga controller Gamepad dengan audio prosedural Web Audio, navigasi GPS Heading-Up ala Google Maps, kamera Isometrik dan First-Person (FPP), serta siklus cuaca dan waktu dinamis.
+Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi **Kota Sinarjaya** dengan gaya visual **HD-2D voxel diorama** berbasis Three.js dan TypeScript. Dibangun agar ringan berjalan langsung di browser desktop, HP, tablet, hingga controller Gamepad dengan audio prosedural Web Audio, navigasi GPS Heading-Up ala Google Maps, kamera Isometrik dan First-Person (FPP), serta siklus cuaca acak dan waktu dinamis.
 
 ## Fitur Utama
 
 ### 1. Dunia Kota Sinarjaya yang Hidup
 
-- **Tata Kota Berdistrik & Landmark Unik**: Bukit Sinar, Arteri Melati, Alun-Alun, Flyover, Koridor Sinar, Bunderan Sinarjaya, Gang RT 04, hingga Pasar Selatan. Dilengkapi **Kopi Senja Outdoor Cafe** (barista & pengunjung nongkrong), **Basecamp Kopdar Anak Motor** (otomatis ramai 6 motor & 5 anak motor tiap Sabtu-Minggu), **Klinik & Apotek Sinar 24J**, **Masjid Agung Sinarjaya**, **Sekolah Negeri Sinarjaya**, dan **Lapangan Basket Pasar Selatan**.
-- **Angkutan Umum, SPBU, & Lalu Lintas Organik**: 4 persimpangan Lampu Merah 4-arah, **4 Halte Angkot aktif** tempat angkot menyalakan sein kiri untuk benar-benar menaikkan dan menurunkan penumpang, **antrean SPBU 2 jalur nyata** (mobil & motor) lengkap dengan 2 Petugas SPBU, serta kemacetan sebab-akibat sesuai jam kota (sekolah, pasar, pulang kerja).
-- **Banjir Organik & Cuaca Dinamis**: Cekungan Kaliwangi menggunakan shader air organik dengan tepi berliku alami, riak tetesan hujan, kilau pantulan lampu senja, dan jeruji selokan (storm drain) di tepi trotoar.
-- **31 Pedagang Kaki Lima Bergantian Shift**: Lapak jajan pagi (nasi uduk, bubur, surabi), siang (es kelapa, gado-gado, soto), hingga malam (pecel lele, nasi goreng, sate, wedang ronde) yang buka dan tutup sesuai jam permainan, lengkap dengan penanda 3D dan tombol beli langsung.
-- **Warga Kota Pintar & Resume Sesi Utuh**: Penghindaran tabrakan NPC berbasis spatial hash, 38 tiang listrik dengan kabel utuh, 7 plot pembangunan gedung bertahap, serta auto-save posisi, jam, dan progres harian agar pemain selalu lanjut tepat di lokasi terakhir saat kembali main.
+- **Kawasan Mega 1 Blok & Pinggiran Kota Ramai (Isometric-First Layout)**:
+  - **Terminal Bus Sinarjaya (`18.4m x 18.4m`)**: kawasan drive-in penuh 1 blok dengan kanopi lengkung biru-kuning, menara jam/kontrol tinggi, Loket Tiket AKAP, Kios Terminal interaktif (`G` untuk ngetem order/beli kopi), 3 bus AKAP + 1 angkot, Pos Retribusi, dan **15 NPC aktif** (petugas, kernet, pedagang asongan, penumpang duduk & berjalan, sopir bus, rekan ojol).
+  - **TB. Sinar Bangunan (`18.4m x 15.2m`)**: toko & gudang material besar berhalaman beton berlumpur, Los Semen & Besi terbuka, gunungan pasir cor 4 tingkat + batu split + bata merah, 3 truk angkutan besar (Colt Diesel, Engkel, Pickup L300), **12 NPC pekerja/kuli/pembeli aktif**, plus interaksi kasir (`G`) untuk beli kunci/tambal darurat motor (`+40%` kondisi) dan orderan kurir material.
+  - **Pinggiran Utara & Barat Terbuka ke Kamera**: **Sinarmart Grosir 24J** lengkap dengan `ATM 24J` dan lahan parkir luas (Utara), **Pasar Pagi & Parkir Utara**, **GOR Sinarjaya**, **Pasar Induk Sinar** (Barat), **Rest Area & Kuliner Barat** (interaktif `G`), serta **Lahan Parkir & Pool Terminal Barat**, sementara deretan gudang industri & logistik tertata rapi di sisi Selatan dan Timur.
+  - **Jalur Akses Paving & Pohon Voxel Multi-Spesies**: jalur paving conblock hangat menyambung dari trotoar langsung ke pintu depan tiap toko/klinik/landmark, dilengkapi pohon kota kotak-kotak voxel 3 spesies (Angsana, Tabebuya, Ketapang Kencana) dalam bak pohon batu.
+- **Angkutan Umum, SPBU Satu Arah, Perbaikan Jalan, & Lalu Lintas Organik**: 4 persimpangan Lampu Merah 4-arah, **4 Halte Angkot aktif** tempat angkot menaikkan/menurunkan penumpang, **antrean SPBU satu arah lintas jalan** (masuk dari Jl. Arteri Melati, isi bensin realistis, keluar ke Jl. Balai Utara), **perbaikan jalan dinamis berpindah lokasi** (`digging -> paving dengan Stoom Wals -> marking -> aspal baru`) dengan sistem buka-tutup dan penanda `!` di peta, serta gelombang kemacetan akordeon organik.
+- **Hujan Acak Semua Jam & Banjir Organik**: Hujan (`cerah`, `gerimis`, `deras`) kini turun acak di pagi, siang, senja, maupun malam hari tanpa terpaku jam sore. Cekungan Kaliwangi menggunakan shader air organik dengan riak tetesan hujan yang naik perlahan hanya saat hujan deras berkepanjangan dan surut kembali ketika reda.
+- **70+ NPC Toko/Kompleks + 31 Pedagang Kaki Lima Bergantian Shift**: Staf kasir, satpam, apoteker Klinik 24J (`G` beli Vitamin `+55%` stamina), kuli, penumpang, dan pengunjung aktif di tiap tempat ramai, ditambah lapak jajan pagi-siang-malam dan auto-save lokasi/jam terakhir pemain.
 
 ### 2. Gameplay Kurir, Ojek, dan Ekonomi Harian
 

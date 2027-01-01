@@ -1,6 +1,7 @@
 import type {
   ActiveJamInfo,
   ActiveOrder,
+  ActiveRoadworkInfo,
   ColliderBox,
   EmergencyCompassTarget,
   FacilitySpot,
@@ -109,7 +110,7 @@ export class BandungMinimap {
       ctx.stroke();
     }
     ctx.fillStyle = fg;
-    ctx.font = '900 10px system-ui, sans-serif';
+    ctx.font = letter.length >= 2 ? '900 8px system-ui, sans-serif' : '900 10px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(letter, bx, by + 0.6);
@@ -228,6 +229,9 @@ export class BandungMinimap {
       else if (f.type === 'warung') this.drawBaseBadge(ctx, p.bx, p.by, 'W', '#e8b93c', '#141824', '#141824');
       else if (f.type === 'school') this.drawBaseBadge(ctx, p.bx, p.by, 'E', '#2f8fd4', '#ffffff', '#dbeafe');
       else if (f.type === 'minimarket') this.drawBaseBadge(ctx, p.bx, p.by, 'M', '#1d4f9c', '#ffffff', '#f2c14e');
+      else if (f.type === 'terminal') this.drawBaseBadge(ctx, p.bx, p.by, 'T', '#153d73', '#ffffff', '#f2be42');
+      else if (f.type === 'material') this.drawBaseBadge(ctx, p.bx, p.by, 'TB', '#8f301e', '#fff6e0', '#f2be42');
+      else if (f.type === 'clinic') this.drawBaseBadge(ctx, p.bx, p.by, '+', '#167a54', '#ffffff', '#9cf2cc');
       else if (f.type === 'vendor_stall') {
         const key = `${Math.round(p.bx / 10)}_${Math.round(p.by / 10)}`;
         if (!seenVendorCorners.has(key)) {
@@ -534,6 +538,7 @@ export class BandungMinimap {
     floodRect: FloodZoneRect;
     floodDepth: number;
     activeJam: ActiveJamInfo | null;
+    activeRoadwork?: ActiveRoadworkInfo | null;
     trafficLights?: TrafficLightState[];
     ojols: { x: number; z: number; racing: boolean }[];
     begals: { x: number; z: number; chasing: boolean }[];
@@ -644,6 +649,28 @@ export class BandungMinimap {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('C', cp.sx, cp.sy + 0.5);
+        ctx.restore();
+      }
+    }
+
+    // Active Roadwork '!' orange-black warning diamond marker!
+    if (params.activeRoadwork) {
+      const rp = toScreen(params.activeRoadwork.x, params.activeRoadwork.z);
+      if (rp.sx >= -14 && rp.sx <= cw + 14 && rp.sy >= -14 && rp.sy <= ch + 14) {
+        ctx.save();
+        ctx.translate(rp.sx, rp.sy);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(-6.2, -6.2, 12.4, 12.4);
+        ctx.strokeStyle = '#141824';
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(-6.2, -6.2, 12.4, 12.4);
+        ctx.rotate(-Math.PI / 4);
+        ctx.fillStyle = '#141824';
+        ctx.font = '900 10px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', 0, 0.5);
         ctx.restore();
       }
     }
@@ -890,6 +917,7 @@ export class BandungMinimap {
       playerZ: number;
       playerYaw: number;
       activeJam: ActiveJamInfo | null;
+      activeRoadwork?: ActiveRoadworkInfo | null;
       order: ActiveOrder | null;
       emergencyCompass: EmergencyCompassTarget | null;
     }
@@ -939,6 +967,26 @@ export class BandungMinimap {
         Math.max(8, sx(params.activeJam.maxX) - sx(params.activeJam.minX)),
         Math.max(8, sy(params.activeJam.maxZ) - sy(params.activeJam.minZ))
       );
+    }
+
+    if (params.activeRoadwork) {
+      const rx = sx(params.activeRoadwork.x);
+      const ry = sy(params.activeRoadwork.z);
+      fctx.save();
+      fctx.translate(rx, ry);
+      fctx.rotate(Math.PI / 4);
+      fctx.fillStyle = '#f97316';
+      fctx.fillRect(-7, -7, 14, 14);
+      fctx.strokeStyle = '#141824';
+      fctx.lineWidth = 2;
+      fctx.strokeRect(-7, -7, 14, 14);
+      fctx.rotate(-Math.PI / 4);
+      fctx.fillStyle = '#141824';
+      fctx.font = '900 11px system-ui, sans-serif';
+      fctx.textAlign = 'center';
+      fctx.textBaseline = 'middle';
+      fctx.fillText('!', 0, 0.5);
+      fctx.restore();
     }
 
     // Active route polyline on full map.

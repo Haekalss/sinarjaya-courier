@@ -44,7 +44,10 @@ export type FacilityType =
   | 'minimarket'
   | 'mushola'
   | 'pos_ronda'
-  | 'taman';
+  | 'taman'
+  | 'terminal'
+  | 'material'
+  | 'clinic';
 
 export type VendorShiftId = 'pagi' | 'siang' | 'malam';
 
@@ -90,6 +93,33 @@ export interface ConstructionPlotSpec {
   depth: number;
   rotY: number;
   styleSeed: number;
+}
+
+export type RoadworkStage = 'inactive' | 'digging' | 'paving' | 'marking' | 'fresh';
+
+export interface RoadworkPlotSpec {
+  id: string;
+  roadName: string;
+  x: number;
+  z: number;
+  yaw: number;
+  axis: 'x' | 'z';
+  dirX: number;
+  dirZ: number;
+}
+
+export interface ActiveRoadworkInfo {
+  id: string;
+  roadName: string;
+  stage: RoadworkStage;
+  stageLabel: string;
+  progressPct: number;
+  x: number;
+  z: number;
+  halfW: number;
+  halfD: number;
+  dirX: number;
+  dirZ: number;
 }
 
 export interface RoadHazardSpec {

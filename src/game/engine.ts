@@ -460,6 +460,7 @@ export class BandungCourierEngine {
       this.world.outdoorCafePos,
       this.world.kopdarPos
     );
+    this.living.dynamicColliders.push(this.world.roadworkCollider);
     this.dynamicColliderHash.rebuild(this.living.dynamicColliders);
     this.scene.add(this.living.group);
 
@@ -1517,6 +1518,74 @@ export class BandungCourierEngine {
     return true;
   }
 
+  public buyMaterialToolKit(kind: 'tools' | 'gloves', useKasbon = false): boolean {
+    if (kind === 'tools') {
+      if (this.durability >= 99) return false;
+      if (!this.chargeOrKasbon(8000, useKasbon, 'Kunci & Tambal Darurat (TB. Sinar Bangunan)')) {
+        return false;
+      }
+      this.durability = Math.min(100, this.durability + 40);
+      this.save.durability = Math.round(this.durability);
+      this.audio.playPickupChime();
+      persistSaveData(this.save);
+      this.setMode('playing');
+      this.showBanner(
+        `Mandor TB. Sinar Bangunan: "Beres Kang, motor aman!" Kondisi motor kini ${Math.round(this.durability)}%.`,
+        'success',
+        3.4
+      );
+      return true;
+    }
+    if (!this.chargeOrKasbon(5000, useKasbon, 'Sarung Tangan & Minum Proyek')) {
+      return false;
+    }
+    this.stamina = Math.min(100, this.stamina + 30);
+    this.save.stamina = Math.round(this.stamina);
+    this.audio.playCoffeeSip();
+    persistSaveData(this.save);
+    this.setMode('playing');
+    this.showBanner(
+      `Beli sarung tangan & minuman proyek di TB. Sinar Bangunan (+30% stamina).`,
+      'success',
+      3.2
+    );
+    return true;
+  }
+
+  public buyClinicVitamin(useKasbon = false): boolean {
+    if (!this.chargeOrKasbon(7000, useKasbon, 'Vitamin & Tolak Angin 24J')) {
+      return false;
+    }
+    this.stamina = Math.min(100, this.stamina + 55);
+    this.save.stamina = Math.round(this.stamina);
+    this.fullBelliedHoursLeft = Math.max(this.fullBelliedHoursLeft, 2.0);
+    this.audio.playCoffeeSip();
+    persistSaveData(this.save);
+    this.setMode('playing');
+    this.showBanner(
+      `Apoteker Klinik 24J: "Minum rutin ya Kang!" Stamina kini ${Math.round(this.stamina)}%.`,
+      'success',
+      3.4
+    );
+    return true;
+  }
+
+  public requestTerminalOrder(): boolean {
+    this.setMode('playing');
+    if (this.activeOrder || this.pendingOffer) {
+      this.showBanner('Selesaikan orderan yang aktif dulu sebelum narik penumpang Terminal!', 'warning', 3.0);
+      return false;
+    }
+    this.pendingOrderDelay = 0.8;
+    this.audio.playPickupChime();
+    this.showBanner(
+      'Kernet Terminal Bus: "Siap-siap Kang, penumpang & titipan bus AKAP lagi keluar peron!"',
+      'success',
+      3.6
+    );
+    return true;
+  }
+
   public teleportForInspection(gx: number, gz: number, yaw = 0): void {
     const pt = gridToWorld(gx, gz);
     this.onFoot = false;
@@ -1542,6 +1611,7 @@ export class BandungCourierEngine {
       playerZ: pz,
       playerYaw: this.onFoot ? this.footYaw : this.scooterYaw,
       activeJam: this.activeJam,
+      activeRoadwork: this.world.getActiveRoadwork(),
       order: this.activeOrder,
       emergencyCompass: this.getEmergencyCompassTarget(px, pz),
     });
@@ -1630,6 +1700,38 @@ export class BandungCourierEngine {
 
   public getAtmosphereStats() {
     return this.living.getAtmosphereStats();
+  }
+
+  public getSpbuFlowDebug() {
+    return this.living.getSpbuFlowDebug();
+  }
+
+  public getRoadworkState() {
+    return {
+      active: this.world.getActiveRoadwork(),
+      sites: this.world.roadworkSites.map((s) => ({
+        id: s.spec.id,
+        roadName: s.spec.roadName,
+        stage: s.stage,
+        progress: Math.round(s.progress * 100),
+        x: Number(s.spec.x.toFixed(1)),
+        z: Number(s.spec.z.toFixed(1)),
+      })),
+    };
+  }
+
+  public advanceRoadworkForInspection(seconds: number) {
+    const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
+    const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
+    return this.world.updateRoadworkSites(seconds, this.elapsed, this.weather.state.duskGlow, px, pz);
+  }
+
+  public getWeatherDebug() {
+    return this.weather.getWeatherDebug();
+  }
+
+  public rollRandomWeatherForInspection(forceMode?: 'clear' | 'drizzle' | 'heavy') {
+    return this.weather.rollNextRandomRain(false, forceMode);
   }
 
   public stageAngkotAtHalteForInspection(halteId = 'halte_alun'): boolean {
@@ -2182,7 +2284,9 @@ export class BandungCourierEngine {
       itemLabel =
         pickupSpot.isSchool
           ? 'Antar Pelajar Sekolah'
-          : OJEK_PASSENGER_LABELS[Math.floor(Math.random() * OJEK_PASSENGER_LABELS.length)];
+          : pickupSpot.id === 'm_barat_terminal'
+            ? 'Penumpang Baru Turun Bus AKAP'
+            : OJEK_PASSENGER_LABELS[Math.floor(Math.random() * OJEK_PASSENGER_LABELS.length)];
     } else {
       const mCandidates = this.world.merchantSpots.filter((m) => {
         const d = Math.hypot(m.x - px, m.z - pz);
@@ -2196,15 +2300,25 @@ export class BandungCourierEngine {
       const cPool = cCandidates.length > 0 ? cCandidates : this.world.deliverySpots;
       dropSpot = cPool[Math.floor(Math.random() * cPool.length)];
 
-      if (pickupSpot.isPkl) {
-        packageType = 'makanan';
+      if (pickupSpot.id === 'm_barat_material') {
+        packageType = 'reguler';
+        const matItems = ['Cat Tembok 5kg', 'Kunci & Baut Proyek', 'Pipa & Lem PVC', 'Semen Instan 10kg'];
+        itemLabel = matItems[Math.floor(Math.random() * matItems.length)];
+      } else if (pickupSpot.id === 'm_barat_terminal') {
+        packageType = 'reguler';
+        const termItems = ['Paket Titipan Bus AKAP', 'Kardus Oleh-Oleh Terminal', 'Dokumen Kilat Loket Bus'];
+        itemLabel = termItems[Math.floor(Math.random() * termItems.length)];
       } else {
-        const roll = Math.random();
-        if (roll > 0.6) packageType = 'makanan';
-        else if (roll < 0.28) packageType = 'pecah_belah';
+        if (pickupSpot.isPkl) {
+          packageType = 'makanan';
+        } else {
+          const roll = Math.random();
+          if (roll > 0.6) packageType = 'makanan';
+          else if (roll < 0.28) packageType = 'pecah_belah';
+        }
+        const cat = PACKAGE_CATALOG[packageType];
+        itemLabel = cat.items[Math.floor(Math.random() * cat.items.length)];
       }
-      const cat = PACKAGE_CATALOG[packageType];
-      itemLabel = cat.items[Math.floor(Math.random() * cat.items.length)];
     }
 
     const base = orderType === 'package' ? PACKAGE_CATALOG[packageType].baseReward : 20000;
@@ -3830,6 +3944,7 @@ export class BandungCourierEngine {
         staticNpc.expression.update(dt, this.elapsed, yaw);
       }
     }
+    this.world.updateLivingShopActors(dt, this.elapsed, px, pz);
 
     for (const pt of this.particles) {
       if (!pt.active) continue;
@@ -3907,6 +4022,18 @@ export class BandungCourierEngine {
     } else if (fac.type === 'minimarket') {
       actionLabel = `Belanja di ${fac.name}`;
       priceHint = 'Minuman & Snack';
+      tone = 'shop';
+    } else if (fac.type === 'terminal') {
+      actionLabel = 'Kios & Peron Terminal Bus';
+      priceHint = 'Kopi & Ngetem Order';
+      tone = 'shop';
+    } else if (fac.type === 'material') {
+      actionLabel = 'Kasir TB. Sinar Bangunan';
+      priceHint = 'Kunci Darurat & Proyek';
+      tone = 'service';
+    } else if (fac.type === 'clinic') {
+      actionLabel = 'Klinik & Apotek Sinar 24J';
+      priceHint = 'Vitamin Rp7rb';
       tone = 'shop';
     } else if (fac.type === 'spbu') {
       actionLabel = 'Isi Bensin SPBU';
@@ -4222,6 +4349,23 @@ export class BandungCourierEngine {
       );
     }
 
+    const roadworkDone = this.world.updateRoadworkSites(
+      isPlaying ? dt : 0,
+      this.elapsed,
+      this.weather.state.duskGlow,
+      px,
+      pz
+    );
+    if (isPlaying && roadworkDone) {
+      this.spawnBurst(roadworkDone.x, 1.5, roadworkDone.z, '#f2b149', 12);
+      this.audio.playPickupChime();
+      this.showBanner(
+        `Perbaikan jalan di ${roadworkDone.completedRoad} selesai! Proyek pindah ke ${roadworkDone.nextRoad}.`,
+        'success',
+        4.4
+      );
+    }
+
     if (isPlaying) {
       this.liveSaveAccum += rawDt;
       if (this.liveSaveAccum >= 3.5) {
@@ -4254,6 +4398,7 @@ export class BandungCourierEngine {
       allowAngkotNgetem: currentHour >= 10.5,
       isLateNight: this.weather.state.isLateNight,
       rainIntensity: this.weather.state.rainIntensity,
+      activeRoadwork: this.world.getActiveRoadwork(),
       duskGlow: this.weather.state.duskGlow,
       trafficLights: this.world.trafficLights,
       safeHavens: this.world.safeHavens,
@@ -4461,6 +4606,7 @@ export class BandungCourierEngine {
           floodRect: this.world.floodRect,
           floodDepth: this.weather.state.floodDepth,
           activeJam: this.activeJam,
+          activeRoadwork: this.world.getActiveRoadwork(),
           trafficLights: this.world.trafficLights,
           ojols: dots.ojols,
           begals: dots.begals,

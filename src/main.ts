@@ -231,6 +231,25 @@ function bootstrap(): void {
         hud.syncSaveUI(engine.save);
       }
     },
+    onBuyMaterialKit(kind, useKasbon) {
+      if (!engine) return;
+      if (engine.buyMaterialToolKit(kind, useKasbon)) {
+        hud.syncScreens('playing', engine.save);
+        hud.syncSaveUI(engine.save);
+      }
+    },
+    onBuyClinicVitamin(useKasbon) {
+      if (!engine) return;
+      if (engine.buyClinicVitamin(useKasbon)) {
+        hud.syncScreens('playing', engine.save);
+        hud.syncSaveUI(engine.save);
+      }
+    },
+    onRequestTerminalOrder() {
+      if (!engine) return;
+      engine.requestTerminalOrder();
+      hud.syncScreens('playing', engine.save);
+    },
     onGetWarkopIntel() {
       return engine ? engine.generateWarkopStreetIntel() : 'Jalanan kota sedang lengang.';
     },
@@ -489,6 +508,12 @@ function bootstrap(): void {
     getTrafficLights: () => engine?.getTrafficLightStates() ?? [],
     getPedHealth: () => engine?.getPedestrianHealth() ?? null,
     getAtmosphereStats: () => engine?.getAtmosphereStats() ?? null,
+    getSpbuFlowDebug: () => engine?.getSpbuFlowDebug() ?? null,
+    getRoadworkState: () => engine?.getRoadworkState() ?? null,
+    advanceRoadwork: (seconds: number) => engine?.advanceRoadworkForInspection(seconds) ?? null,
+    getWeatherDebug: () => engine?.getWeatherDebug() ?? null,
+    rollRandomWeather: (forceMode?: 'clear' | 'drizzle' | 'heavy') =>
+      engine?.rollRandomWeatherForInspection(forceMode) ?? null,
     stageAngkotAtHalte: (halteId = 'halte_alun') =>
       engine?.stageAngkotAtHalteForInspection(halteId) ?? false,
     setDayIndex: (dayIndex: number) => {

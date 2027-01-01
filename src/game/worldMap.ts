@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {
+  ActiveRoadworkInfo,
   ColliderBox,
   ConstructionPlotSpec,
   DeliverySpot,
@@ -8,6 +9,7 @@ import type {
   FlyoverGeometrySpec,
   ParkedVehicleSpec,
   RoadHazardSpec,
+  RoadworkPlotSpec,
   RoundaboutSpec,
   ScheduledVendorSpec,
   SignalColor,
@@ -35,12 +37,17 @@ import {
   createFlyoverStructure,
   createGapuraGang,
   createGedungSateLandmark,
+  createGorStadiumComplex,
   createGrandMosqueBuilding,
   createHalteAngkot,
   createHumanNpcRig,
   createKampungHouse,
   createKontrakanHouse,
   createKopdarBasecamp,
+  createLogisticsWarehouseComplex,
+  createMegaMaterialDepotCompound,
+  createMegaSupermarketCompound,
+  createMegaTerminalCompound,
   createMiniSportsCourt,
   createModernShopBuilding,
   createMusholaBuilding,
@@ -48,9 +55,12 @@ import {
   createOverheadWireNetworkMesh,
   createParkBenchMesh,
   createParkFountainMesh,
+  createPerimeterIndustrialComplex,
+  createPerimeterParkingYard,
   createPosRondaGazebo,
   createPotholeMesh,
   createRivalScooterRig,
+  createRoadworkSiteRig,
   createRoundaboutIslandRig,
   createScheduledVendorStall,
   createSchoolBuilding,
@@ -58,16 +68,19 @@ import {
   createSpeedBumpMesh,
   createStormDrainGrate,
   createStreetLamp,
+  createTerminalParkingHubCompound,
   createTrafficLightRig,
   createUtilityPoleMesh,
   createWarkopHangout,
   createWarungMakan,
+  createWholesaleMarketComplex,
   createZebraCrossingMesh,
   type BuyableMarkerRig,
   type ClotheslineRig,
   type ConstructionSiteRig,
   type FadeableStructure,
   type HumanNpcRig,
+  type RoadworkSiteRig,
   type ScheduledVendorRig,
   type SharedMaterialLibrary,
   type SignSpec,
@@ -146,6 +159,20 @@ export interface WorldOverlapAudit {
   constructionPlots: number;
 }
 
+export interface LivingShopActor {
+  id: string;
+  name: string;
+  rig: HumanNpcRig;
+  role: 'wave' | 'shovel' | 'carry' | 'pace' | 'sit' | 'browse';
+  baseX: number;
+  baseZ: number;
+  baseYaw: number;
+  patrolEndX?: number;
+  patrolEndZ?: number;
+  greeting: string;
+  phase: number;
+}
+
 export interface WorldBuildResult {
   worldGroup: THREE.Group;
   chunks: WorldChunk[];
@@ -177,9 +204,21 @@ export interface WorldBuildResult {
     playerX: number,
     playerZ: number
   ) => { completedName: string; completedDistrict: string; nextDistrict: string; x: number; z: number } | null;
+  roadworkSites: RoadworkSiteRig[];
+  roadworkCollider: ColliderBox;
+  getActiveRoadwork: () => ActiveRoadworkInfo | null;
+  updateRoadworkSites: (
+    dt: number,
+    elapsed: number,
+    duskGlow: number,
+    playerX: number,
+    playerZ: number
+  ) => { completedRoad: string; nextRoad: string; x: number; z: number } | null;
   bengkelPoint: { x: number; z: number; radius: number };
   bengkelMechanic: HumanNpcRig;
   ibuKontrakan: HumanNpcRig;
+  livingShopActors: LivingShopActor[];
+  updateLivingShopActors: (dt: number, elapsed: number, playerX: number, playerZ: number) => void;
   warkopSpots: WarkopSpot[];
   halteSpots: HalteAngkotSpot[];
   outdoorCafePos: { x: number; z: number };
@@ -389,6 +428,28 @@ export function buildMiniBandungWorld(
   fillRect(grid, 46, 55, 50, 56, 'plaza');
   // 9. Basecamp Kopdar Anak Motor Hangout Plaza (Block gx 58..65, gz 60..64).
   fillRect(grid, 58, 60, 65, 64, 'plaza');
+  // 10. MASSIVE Full-Block Drive-In Compounds: Terminal Bus Sinarjaya (gx 17..28, gz 71..82) & TB. Sinar Bangunan (gx 17..28, gz 51..60)!
+  for (let gz = 71; gz <= 82; gz++) {
+    for (let gx = 17; gx <= 28; gx++) {
+      if (grid[gz][gx] === 'grass' || grid[gz][gx] === 'sidewalk') {
+        grid[gz][gx] = 'plaza';
+      }
+    }
+  }
+  fillRect(grid, 16, 74, 16, 79, 'plaza'); // Wide West bus & bike driveway onto Jl. Arteri Barat
+  fillRect(grid, 20, 83, 25, 83, 'plaza'); // Wide South exit driveway onto Jl. Pasar Selatan
+
+  fillRect(grid, 17, 51, 28, 60, 'plaza'); // TB. Sinar Bangunan sprawling dirty yard
+  fillRect(grid, 16, 54, 16, 57, 'plaza'); // Wide West truck driveway onto Jl. Arteri Barat
+  fillRect(grid, 29, 54, 29, 57, 'plaza'); // East customer driveway onto Jl. Taman Tengah
+
+  // 11. Large Perimeter Complex Aprons & Perimeter Parking Lots (Camera-facing North/West showcase & South/East logistics!).
+  fillRect(grid, 1, 13, 3, 81, 'plaza'); // Continuous West bustling strip (Pasar Induk, Rest Area, Parkir Terminal!)
+  fillRect(grid, 92, 13, 94, 81, 'plaza'); // Continuous East logistics & kampung parking strip along Gang Timur
+  fillRect(grid, 4, 4, 12, 5, 'plaza'); // GOR Sinarjaya North-West forecourt + parking
+  fillRect(grid, 55, 1, 70, 4, 'plaza'); // SINARMART GROSIR 24J & Wide Front Parking Lot (facing South into ISO camera!)
+  fillRect(grid, 75, 1, 88, 4, 'plaza'); // Pasar Pagi & Parkir Wisata Utara (facing South into ISO camera!)
+  fillRect(grid, 4, 88, 89, 93, 'plaza'); // Continuous South warehouse, logistics & culinary strip along Jl. Pasar Selatan
 
   // --- 2. TERRAIN & CHUNKED PAVED LAYER INSTANCING ---
   const grassTex = texPack.grassMap.clone();
@@ -802,18 +863,19 @@ export function buildMiniBandungWorld(
   }
 
   const updateTrafficLights = (elapsed: number): void => {
-    const cycle = 28.0;
+    // 36s cycle (15s green, 2.5s yellow, 18.5s red) lets authentic multi-car queues build & discharge smoothly!
+    const cycle = 36.0;
     for (const item of trafficLightRigs) {
       const t = (elapsed + item.state.phaseOffset) % cycle;
       let ns: SignalColor = 'red';
       let ew: SignalColor = 'red';
-      if (t < 11.5) {
+      if (t < 15.0) {
         ns = 'green';
         ew = 'red';
-      } else if (t < 14.0) {
+      } else if (t < 17.5) {
         ns = 'yellow';
         ew = 'red';
-      } else if (t < 25.5) {
+      } else if (t < 33.5) {
         ns = 'red';
         ew = 'green';
       } else {
@@ -831,6 +893,63 @@ export function buildMiniBandungWorld(
   let namedBuildingsCount = 0;
   const buildingRoofs: { x: number; z: number; w: number; d: number; roofY: number }[] = [];
   const lampPositions: { x: number; z: number }[] = [];
+  const accessWalkwayKeys = new Set<number>();
+  const accessWalkwayTiles: { x: number; z: number }[] = [];
+
+  // Connects every shop, house, and landmark front door directly to the roadside sidewalk/plaza via paved conblock access!
+  const addBuildingAccessWalkway = (
+    x: number,
+    z: number,
+    halfD: number,
+    rotY: number,
+    widthHalfSpan = 0
+  ) => {
+    const fwdX = Math.sin(rotY);
+    const fwdZ = Math.cos(rotY);
+    const latX = fwdZ;
+    const latZ = -fwdX;
+    for (let step = 0; step <= 9; step++) {
+      const dist = halfD + 0.35 + step * 1.0;
+      const cx = x + fwdX * dist;
+      const cz = z + fwdZ * dist;
+      const cg = worldToGrid(cx, cz);
+      if (cg.gx <= 1 || cg.gz <= 1 || cg.gx >= GRID_SIZE - 2 || cg.gz >= GRID_SIZE - 2) break;
+      const centerKey = cg.gz * GRID_SIZE + cg.gx;
+      const centerTile = grid[cg.gz][cg.gx];
+      // Stop once we reach a real roadside sidewalk, plaza, or street (don't stop early on a neighbor's walkway tile).
+      if (centerTile !== 'grass' && !accessWalkwayKeys.has(centerKey)) break;
+      for (let w = -widthHalfSpan; w <= widthHalfSpan; w++) {
+        const tx = cx + latX * w * TILE_SIZE;
+        const tz = cz + latZ * w * TILE_SIZE;
+        const tg = worldToGrid(tx, tz);
+        if (tg.gx <= 1 || tg.gz <= 1 || tg.gx >= GRID_SIZE - 2 || tg.gz >= GRID_SIZE - 2) continue;
+        if (grid[tg.gz][tg.gx] !== 'grass') continue;
+        const key = tg.gz * GRID_SIZE + tg.gx;
+        if (accessWalkwayKeys.has(key)) continue;
+        accessWalkwayKeys.add(key);
+        grid[tg.gz][tg.gx] = 'sidewalk';
+        accessWalkwayTiles.push(gridToWorld(tg.gx, tg.gz));
+      }
+    }
+  };
+
+  // Ensures interactive storefront forecourts (e.g. Sinarmart, Warkop, Klinik) never sit stranded on grass.
+  const paveAccessPadAt = (x: number, z: number, tileRadius = 1) => {
+    const cg = worldToGrid(x, z);
+    for (let dz = -tileRadius; dz <= tileRadius; dz++) {
+      for (let dx = -tileRadius; dx <= tileRadius; dx++) {
+        const gx = cg.gx + dx;
+        const gz = cg.gz + dz;
+        if (gx <= 1 || gz <= 1 || gx >= GRID_SIZE - 2 || gz >= GRID_SIZE - 2) continue;
+        if (grid[gz][gx] !== 'grass') continue;
+        const key = gz * GRID_SIZE + gx;
+        if (accessWalkwayKeys.has(key)) continue;
+        accessWalkwayKeys.add(key);
+        grid[gz][gx] = 'sidewalk';
+        accessWalkwayTiles.push(gridToWorld(gx, gz));
+      }
+    }
+  };
 
   const placeFadeableBuilding = (
     built: {
@@ -873,6 +992,7 @@ export function buildMiniBandungWorld(
     colliders.push({ ...box, kind: 'building', solid: true, tag });
     totalBuildingsCount++;
     if (hasNamedSign) namedBuildingsCount++;
+    addBuildingAccessWalkway(x, z, halfD, rotY, hasNamedSign ? 1 : 0);
     if (!tag || (!tag.includes('Balai') && !tag.includes('Mushola') && !tag.includes('Ronda'))) {
       buildingRoofs.push({ x, z, w: rx * 2, d: rz * 2, roofY: height });
     }
@@ -1354,6 +1474,399 @@ export function buildMiniBandungWorld(
     true
   );
 
+  // --- 5a. MASSIVE FULL-BLOCK DRIVE-IN COMPOUNDS: TERMINAL BUS SINARJAYA & TB. SINAR BANGUNAN! ---
+  const terminalCenter = gridToWorld(22.0, 77.2);
+  const terminalBuilt = createMegaTerminalCompound(mats, texPack);
+  terminalBuilt.root.position.set(terminalCenter.x, 0, terminalCenter.z);
+  getChunkAtWorld(terminalCenter.x, terminalCenter.z).group.add(terminalBuilt.root);
+  // Reserve full 18.8m x 18.8m block so random infill shops/trees NEVER spawn inside the bus emplasemen!
+  reserveBox(
+    terminalCenter.x - 9.4,
+    terminalCenter.x + 9.4,
+    terminalCenter.z - 9.4,
+    terminalCenter.z + 9.4,
+    'Kompleks Terminal Bus Sinarjaya'
+  );
+  for (const sc of terminalBuilt.subColliders) {
+    colliders.push({
+      minX: terminalCenter.x + sc.minX,
+      maxX: terminalCenter.x + sc.maxX,
+      minZ: terminalCenter.z + sc.minZ,
+      maxZ: terminalCenter.z + sc.maxZ,
+      kind: sc.kind,
+      solid: true,
+      tag: sc.tag,
+    });
+  }
+  totalBuildingsCount += 2;
+  namedBuildingsCount += 1;
+  const terminalBay = { x: terminalCenter.x + 0.8, z: terminalCenter.z + 5.8 };
+
+  const materialCenter = gridToWorld(22.5, 55.95);
+  const materialBuilt = createMegaMaterialDepotCompound(mats, texPack);
+  materialBuilt.root.position.set(materialCenter.x, 0, materialCenter.z);
+  getChunkAtWorld(materialCenter.x, materialCenter.z).group.add(materialBuilt.root);
+  // Reserve full 18.8m x 15.6m compound so infill buildings/props NEVER overlap the drive-in material yard!
+  reserveBox(
+    materialCenter.x - 9.4,
+    materialCenter.x + 9.4,
+    materialCenter.z - 7.8,
+    materialCenter.z + 7.8,
+    'Kompleks TB. Sinar Bangunan'
+  );
+  for (const sc of materialBuilt.subColliders) {
+    colliders.push({
+      minX: materialCenter.x + sc.minX,
+      maxX: materialCenter.x + sc.maxX,
+      minZ: materialCenter.z + sc.minZ,
+      maxZ: materialCenter.z + sc.maxZ,
+      kind: sc.kind,
+      solid: true,
+      tag: sc.tag,
+    });
+  }
+  totalBuildingsCount += 2;
+  namedBuildingsCount += 1;
+  const materialBay = { x: materialCenter.x - 2.2, z: materialCenter.z - 0.5 };
+  const clinicBay = { x: clinicPos.x + 3.4, z: clinicPos.z };
+
+  // --- 5b. LARGE PERIMETER ANCHOR COMPLEXES & MEGA PARKING YARDS (Utilizes Every Empty Edge of the Map!) ---
+  const placeMegaCompound = (
+    built: {
+      root: THREE.Group;
+      fadeableBuilding?: {
+        mesh: THREE.Mesh;
+        opaqueMaterials: THREE.Material[];
+        cutawayMaterials: THREE.Material[];
+        localBounds: THREE.Box3;
+      };
+      subColliders: {
+        minX: number;
+        maxX: number;
+        minZ: number;
+        maxZ: number;
+        kind: 'building' | 'prop';
+        tag: string;
+      }[];
+    },
+    cx: number,
+    cz: number,
+    halfReserveX: number,
+    halfReserveZ: number,
+    tag: string
+  ) => {
+    built.root.position.set(cx, 0, cz);
+    const targetChunk = getChunkAtWorld(
+      Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, cx)),
+      Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, cz))
+    );
+    targetChunk.group.add(built.root);
+    if (built.fadeableBuilding) {
+      const fb = built.fadeableBuilding;
+      const worldBounds = fb.localBounds.clone().translate(new THREE.Vector3(cx, 0, cz));
+      targetChunk.fadeables.push({
+        mesh: fb.mesh,
+        bounds: worldBounds,
+        opaqueMaterials: fb.opaqueMaterials,
+        cutawayMaterials: fb.cutawayMaterials,
+        isFaded: false,
+      });
+    }
+    const innerBound = WORLD_HALF - 1.92;
+    reserveBox(
+      Math.max(-innerBound, cx - halfReserveX),
+      Math.min(innerBound, cx + halfReserveX),
+      Math.max(-innerBound, cz - halfReserveZ),
+      Math.min(innerBound, cz + halfReserveZ),
+      tag
+    );
+    for (const sc of built.subColliders) {
+      const cMinX = Math.max(-innerBound, cx + sc.minX);
+      const cMaxX = Math.min(innerBound, cx + sc.maxX);
+      const cMinZ = Math.max(-innerBound, cz + sc.minZ);
+      const cMaxZ = Math.min(innerBound, cz + sc.maxZ);
+      if (cMaxX > cMinX + 0.2 && cMaxZ > cMinZ + 0.2) {
+        colliders.push({
+          minX: cMinX,
+          maxX: cMaxX,
+          minZ: cMinZ,
+          maxZ: cMaxZ,
+          kind: sc.kind,
+          solid: true,
+          tag: sc.tag,
+        });
+      }
+    }
+    totalBuildingsCount += 1;
+    namedBuildingsCount += 1;
+  };
+
+  // NORTH SHOWCASE BOULEVARD (facing SOUTH +Z straight into ISO camera — ZERO roof obstruction!):
+  // North Edge Mega Lot #1: SINARMART GROSIR 24J + Wide Drive-In Parking Lot & ATM Center!
+  const grosirCenter = gridToWorld(62.5, 2.55);
+  placeMegaCompound(
+    createMegaSupermarketCompound(mats, texPack),
+    grosirCenter.x,
+    grosirCenter.z,
+    11.9,
+    3.5,
+    'Sinarmart Grosir 24J'
+  );
+  const grosirBay = { x: grosirCenter.x, z: grosirCenter.z + 1.4 };
+
+  // North Edge Mega Lot #2: Pasar Pagi & Parkir Wisata Utara!
+  const pasarUtaraCenter = gridToWorld(81.5, 2.65);
+  placeMegaCompound(
+    createPerimeterParkingYard(mats, texPack, 'market_park'),
+    pasarUtaraCenter.x,
+    pasarUtaraCenter.z,
+    11.0,
+    3.4,
+    'Pasar Pagi & Parkir Utara'
+  );
+
+  const placePerimeterComplex = (
+    mesh: THREE.Mesh,
+    x: number,
+    z: number,
+    halfW: number,
+    halfD: number,
+    rotY: number,
+    tag: string
+  ) => {
+    const swap = Math.abs(Math.sin(rotY)) > 0.7;
+    const rx = swap ? halfD : halfW;
+    const rz = swap ? halfW : halfD;
+    mesh.position.set(x, 0, z);
+    mesh.rotation.y = rotY;
+    getChunkAtWorld(
+      Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, x)),
+      Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, z))
+    ).group.add(mesh);
+
+    // Clamp solid collider strictly inside the playable boundary (-74.9..+74.9) so it never overlaps outer walls!
+    const innerBound = WORLD_HALF - 1.92;
+    const cMinX = Math.max(-innerBound, x - rx);
+    const cMaxX = Math.min(innerBound, x + rx);
+    const cMinZ = Math.max(-innerBound, z - rz);
+    const cMaxZ = Math.min(innerBound, z + rz);
+    if (cMaxX > cMinX + 0.3 && cMaxZ > cMinZ + 0.3) {
+      reserveBox(cMinX, cMaxX, cMinZ, cMaxZ, tag);
+      colliders.push({
+        minX: cMinX,
+        maxX: cMaxX,
+        minZ: cMinZ,
+        maxZ: cMaxZ,
+        kind: 'building',
+        solid: true,
+        tag,
+      });
+    }
+    totalBuildingsCount++;
+    namedBuildingsCount++;
+    addBuildingAccessWalkway(x, z, halfD, rotY, 2);
+  };
+
+  // WEST SHOWCASE BOULEVARD (facing EAST +X straight into ISO camera — lively public hubs swapped from South edge!):
+  const pasarIndukPos = { x: -75.0, z: gridToWorld(0, 17.5).z };
+  placePerimeterComplex(
+    createWholesaleMarketComplex(mats, texPack),
+    pasarIndukPos.x,
+    pasarIndukPos.z,
+    5.6,
+    2.6,
+    Math.PI / 2,
+    'Pasar Induk Sinar'
+  );
+  placePerimeterComplex(
+    createPerimeterParkingYard(mats, texPack, 'east_park').root.children[0] as THREE.Mesh,
+    -75.0,
+    gridToWorld(0, 27.0).z,
+    5.4,
+    2.5,
+    Math.PI / 2,
+    'Parkir Pasar Induk Barat'
+  );
+  const restBaratCenter = { x: -75.0, z: gridToWorld(0, 36.8).z };
+  placePerimeterComplex(
+    createPerimeterParkingYard(mats, texPack, 'west_rest').root.children[0] as THREE.Mesh,
+    restBaratCenter.x,
+    restBaratCenter.z,
+    7.0,
+    2.9,
+    Math.PI / 2,
+    'Rest Area & Kuliner Barat'
+  );
+  const restUtaraBay = { x: -71.0, z: restBaratCenter.z };
+  placePerimeterComplex(
+    createPerimeterParkingYard(mats, texPack, 'east_park').root.children[0] as THREE.Mesh,
+    -75.0,
+    gridToWorld(0, 46.8).z,
+    5.4,
+    2.5,
+    Math.PI / 2,
+    'Parkir Warga Barat'
+  );
+  placePerimeterComplex(
+    createPerimeterParkingYard(mats, texPack, 'west_dock').root.children[0] as THREE.Mesh,
+    -75.0,
+    gridToWorld(0, 56.5).z,
+    5.4,
+    2.5,
+    Math.PI / 2,
+    'Parkir Truk Material Barat'
+  );
+  placePerimeterComplex(
+    createPerimeterParkingYard(mats, texPack, 'east_park').root.children[0] as THREE.Mesh,
+    -75.0,
+    gridToWorld(0, 66.0).z,
+    5.4,
+    2.5,
+    Math.PI / 2,
+    'Parkir Singgah Kaliwangi'
+  );
+  // Parkir & Pool Terminal Barat directly facing EAST +X next to Terminal Bus Sinarjaya!
+  const termParkCenter = { x: -75.0, z: gridToWorld(0, 76.2).z };
+  placePerimeterComplex(
+    createTerminalParkingHubCompound(mats, texPack),
+    termParkCenter.x,
+    termParkCenter.z,
+    7.4,
+    3.0,
+    Math.PI / 2,
+    'Lahan Parkir & Pool Terminal Barat'
+  );
+
+  // North-West Edge (GOR Sinarjaya facing Jl. Bukit Cemara!).
+  const gorPos = gridToWorld(7.4, 2.0);
+  placePerimeterComplex(
+    createGorStadiumComplex(mats, texPack),
+    gorPos.x,
+    gorPos.z,
+    5.6,
+    2.5,
+    0,
+    'GOR Sinarjaya'
+  );
+
+  // SOUTH BACK-OF-HOUSE LOGISTICS & WAREHOUSE CORRIDOR (relocated warehouses so roofs never block busy shoppers/parking!):
+  const ekspedisiSelatanPos = gridToWorld(7.0, 92.4);
+  placePerimeterComplex(
+    createLogisticsWarehouseComplex(mats, texPack),
+    ekspedisiSelatanPos.x,
+    ekspedisiSelatanPos.z,
+    6.8,
+    2.9,
+    Math.PI,
+    'Gudang Ekspedisi Sinar'
+  );
+  const depoSelatanPos = gridToWorld(22.0, 92.4);
+  placePerimeterComplex(
+    createLogisticsWarehouseComplex(mats, texPack),
+    depoSelatanPos.x,
+    depoSelatanPos.z,
+    6.8,
+    2.9,
+    Math.PI,
+    'Depo Logistik Selatan'
+  );
+  const sembakoSelatanPos = gridToWorld(31.5, 92.4);
+  placePerimeterComplex(
+    createPerimeterIndustrialComplex(mats, texPack, 'sembako'),
+    sembakoSelatanPos.x,
+    sembakoSelatanPos.z,
+    6.3,
+    2.7,
+    Math.PI,
+    'Gudang Sembako Selatan'
+  );
+  const grosirGudangSelatanPos = gridToWorld(44.5, 92.4);
+  placePerimeterComplex(
+    createLogisticsWarehouseComplex(mats, texPack),
+    grosirGudangSelatanPos.x,
+    grosirGudangSelatanPos.z,
+    6.8,
+    2.9,
+    Math.PI,
+    'Gudang Distribusi Selatan'
+  );
+  const tekstilSelatanPos = gridToWorld(54.5, 92.4);
+  placePerimeterComplex(
+    createPerimeterIndustrialComplex(mats, texPack, 'tekstil'),
+    tekstilSelatanPos.x,
+    tekstilSelatanPos.z,
+    6.3,
+    2.7,
+    Math.PI,
+    'Gudang Tekstil Selatan'
+  );
+  const poolAngkotPos = gridToWorld(85.2, 92.2);
+  placePerimeterComplex(
+    createPerimeterIndustrialComplex(mats, texPack, 'pool'),
+    poolAngkotPos.x,
+    poolAngkotPos.z,
+    6.3,
+    2.7,
+    Math.PI,
+    'Pool Angkot Selatan'
+  );
+
+  // East Edge (along Gang Timur gx 90..91, front flush right along sidewalk gx 92 at x = +72.1!).
+  placePerimeterComplex(
+    createPerimeterIndustrialComplex(mats, texPack, 'tekstil'),
+    74.9,
+    gridToWorld(0, 17.5).z,
+    6.3,
+    2.7,
+    -Math.PI / 2,
+    'Pabrik Tekstil Melati'
+  );
+  placePerimeterComplex(
+    createPerimeterParkingYard(mats, texPack, 'east_park').root.children[0] as THREE.Mesh,
+    75.0,
+    gridToWorld(0, 27.5).z,
+    5.4,
+    2.5,
+    -Math.PI / 2,
+    'Parkir Warga Timur Utara'
+  );
+  placePerimeterComplex(
+    createPerimeterIndustrialComplex(mats, texPack, 'sembako'),
+    74.9,
+    gridToWorld(0, 38.0).z,
+    6.3,
+    2.7,
+    -Math.PI / 2,
+    'Gudang Sembako Timur'
+  );
+  placePerimeterComplex(
+    createPerimeterParkingYard(mats, texPack, 'east_park').root.children[0] as THREE.Mesh,
+    75.0,
+    gridToWorld(0, 50.0).z,
+    5.4,
+    2.5,
+    -Math.PI / 2,
+    'Parkir Warga Timur Tengah'
+  );
+  placePerimeterComplex(
+    createLogisticsWarehouseComplex(mats, texPack),
+    75.0,
+    gridToWorld(0, 62.5).z,
+    6.8,
+    2.9,
+    -Math.PI / 2,
+    'Gudang Logistik Timur'
+  );
+  placePerimeterComplex(
+    createPerimeterParkingYard(mats, texPack, 'east_park').root.children[0] as THREE.Mesh,
+    75.0,
+    gridToWorld(0, 76.5).z,
+    5.4,
+    2.5,
+    -Math.PI / 2,
+    'Parkir Warga Timur Selatan'
+  );
+
   const mushola2Pos = gridToWorld(22.5, 2.5);
   placeFadeableBuilding(
     createMusholaBuilding(mats, texPack),
@@ -1564,7 +2077,7 @@ export function buildMiniBandungWorld(
             dishName: 'Mie Ayam Bakso Urat Kuah Panas',
             cost: 11000,
             staminaGain: 60,
-            desc: 'Makan siang nikmat sebelum hujan sore turun',
+            desc: 'Makan siang nikmat sebelum cuaca berubah',
           },
         },
         {
@@ -2221,6 +2734,11 @@ export function buildMiniBandungWorld(
   addStaticBuyMarker(bengkelZonePos.x, bengkelZonePos.z, 'SERVIS', 'Bengkel Motor', '#1b2333', '#f59c42', 3.5);
   addStaticBuyMarker(mini1Pos.x - 2.8, mini1Pos.z, 'BELI 24J', 'Sinarmart', '#182b47', '#53e0a1', 3.55);
   addStaticBuyMarker(mini2Pos.x, mini2Pos.z - 2.8, 'BELI 24J', 'Sinarmart', '#182b47', '#53e0a1', 3.55);
+  addStaticBuyMarker(terminalBay.x, terminalBay.z, 'TERMINAL', 'Kios & Peron', '#153d73', '#f2be42', 3.6);
+  addStaticBuyMarker(materialBay.x, materialBay.z, 'MATERIAL', 'Alat & Kasir', '#73291b', '#f2b84b', 3.55);
+  addStaticBuyMarker(clinicBay.x, clinicBay.z, 'APOTEK', 'Vitamin 24J', '#165e46', '#7ce3b4', 3.4);
+  addStaticBuyMarker(grosirBay.x, grosirBay.z, 'GROSIR 24J', 'Sinarmart', '#184b96', '#f2bd3a', 3.65);
+  addStaticBuyMarker(restUtaraBay.x, restUtaraBay.z, 'REST AREA', 'Kopi & Parkir', '#1e5c3e', '#f2c14e', 3.4);
   addStaticBuyMarker(homeBay.x, homeBay.z, 'RUMAH', 'Kontrakan', '#2b1e1b', '#f2924b', 3.25);
 
   const updateScheduledVendors = (
@@ -2417,15 +2935,15 @@ export function buildMiniBandungWorld(
     },
     {
       id: 'proj_barat_selatan',
-      districtName: 'Pasar Selatan Barat',
+      districtName: 'Koridor Selatan Timur',
       buildingName: 'Resto Bakmi Baru',
       signText: 'RESTO BAKMI BARU',
       signBg: '#993424',
       signFg: '#fff8e6',
       signAccent: '#f2c14e',
       archKind: 'ruko',
-      gx: 25.4,
-      gz: 80.5,
+      gx: 61.5,
+      gz: 81.0,
       w: 3.8,
       h: 4.0,
       d: 2.8,
@@ -2635,6 +3153,225 @@ export function buildMiniBandungWorld(
     return completionEvent;
   };
 
+  // --- 9b. DYNAMIC ROTATING ROADWORK SYSTEM (Perbaikan Jalan -> Penggalian -> Hotmix -> Marka -> Relokasi!) ---
+  const roadworkDefs: {
+    id: string;
+    roadName: string;
+    gx: number;
+    gz: number;
+    yaw: number;
+    axis: 'x' | 'z';
+    dirX: number;
+    dirZ: number;
+  }[] = [
+    {
+      id: 'rw_arteri_utara',
+      roadName: 'Jl. Arteri Melati Utara',
+      gx: 14.25,
+      gz: 32.5,
+      yaw: 0,
+      axis: 'z',
+      dirX: 0,
+      dirZ: 1,
+    },
+    {
+      id: 'rw_sinar_selatan',
+      roadName: 'Koridor Sinar Selatan',
+      gx: 54.25,
+      gz: 60.2,
+      yaw: 0,
+      axis: 'z',
+      dirX: 0,
+      dirZ: 1,
+    },
+    {
+      id: 'rw_cemara',
+      roadName: 'Jl. Bukit Cemara',
+      gx: 21.5,
+      gz: 6.75,
+      yaw: Math.PI / 2,
+      axis: 'x',
+      dirX: 1,
+      dirZ: 0,
+    },
+    {
+      id: 'rw_taman_tengah',
+      roadName: 'Jl. Taman Tengah Utara',
+      gx: 32.25,
+      gz: 38.8,
+      yaw: 0,
+      axis: 'z',
+      dirX: 0,
+      dirZ: 1,
+    },
+    {
+      id: 'rw_pasar_barat',
+      roadName: 'Jl. Pasar Selatan',
+      gx: 22.5,
+      gz: 86.25,
+      yaw: -Math.PI / 2,
+      axis: 'x',
+      dirX: -1,
+      dirZ: 0,
+    },
+    {
+      id: 'rw_kaliwangi_timur',
+      roadName: 'Jl. Kaliwangi Timur',
+      gx: 43.0,
+      gz: 66.75,
+      yaw: Math.PI / 2,
+      axis: 'x',
+      dirX: 1,
+      dirZ: 0,
+    },
+  ];
+
+  const roadworkSites: RoadworkSiteRig[] = roadworkDefs.map((rd) => {
+    const pt = gridToWorld(rd.gx, rd.gz);
+    const spec: RoadworkPlotSpec = {
+      id: rd.id,
+      roadName: rd.roadName,
+      x: pt.x,
+      z: pt.z,
+      yaw: rd.yaw,
+      axis: rd.axis,
+      dirX: rd.dirX,
+      dirZ: rd.dirZ,
+    };
+    const rig = createRoadworkSiteRig(texPack, mats, spec);
+    getChunkAtWorld(pt.x, pt.z).group.add(rig.root);
+    return rig;
+  });
+
+  const roadworkCollider: ColliderBox = {
+    minX: 0,
+    maxX: 0,
+    minZ: 0,
+    maxZ: 0,
+    kind: 'prop',
+    solid: false,
+    tag: 'Proyek Perbaikan Jalan',
+  };
+
+  let activeRoadworkIdx = -1;
+  const syncRoadworkCollider = (site: RoadworkSiteRig | null) => {
+    if (!site || site.stage === 'inactive' || site.stage === 'fresh') {
+      roadworkCollider.solid = false;
+      return;
+    }
+    const halfX = site.spec.axis === 'z' ? 1.15 : 2.65;
+    const halfZ = site.spec.axis === 'z' ? 2.65 : 1.15;
+    roadworkCollider.minX = site.spec.x - halfX;
+    roadworkCollider.maxX = site.spec.x + halfX;
+    roadworkCollider.minZ = site.spec.z - halfZ;
+    roadworkCollider.maxZ = site.spec.z + halfZ;
+    roadworkCollider.solid = true;
+    roadworkCollider.tag = `Perbaikan ${site.spec.roadName}`;
+  };
+
+  // Start with 1 live roadwork site active on an avenue away from Kontrakan RT 04!
+  activeRoadworkIdx = 3; // Jl. Taman Tengah Utara (visible mid-city, clear of player spawn!)
+  roadworkSites[activeRoadworkIdx].progress = 0.16;
+  roadworkSites[activeRoadworkIdx].setStage('digging');
+  syncRoadworkCollider(roadworkSites[activeRoadworkIdx]);
+
+  const getActiveRoadwork = (): ActiveRoadworkInfo | null => {
+    if (activeRoadworkIdx < 0) return null;
+    const s = roadworkSites[activeRoadworkIdx];
+    if (!s || s.stage === 'inactive' || s.stage === 'fresh') return null;
+    const stageLabel =
+      s.stage === 'digging'
+        ? 'Pembongkaran Aspal'
+        : s.stage === 'paving'
+          ? 'Pengaspalan Hotmix'
+          : 'Finishing Marka';
+    return {
+      id: s.spec.id,
+      roadName: s.spec.roadName,
+      stage: s.stage,
+      stageLabel,
+      progressPct: Math.round(s.progress * 100),
+      x: s.spec.x,
+      z: s.spec.z,
+      halfW: s.spec.axis === 'z' ? 1.2 : 2.7,
+      halfD: s.spec.axis === 'z' ? 2.7 : 1.2,
+      dirX: s.spec.dirX,
+      dirZ: s.spec.dirZ,
+    };
+  };
+
+  const updateRoadworkSites = (
+    dt: number,
+    elapsed: number,
+    duskGlow: number,
+    playerX: number,
+    playerZ: number
+  ): { completedRoad: string; nextRoad: string; x: number; z: number } | null => {
+    let completionEvent: { completedRoad: string; nextRoad: string; x: number; z: number } | null = null;
+    const progressPerSec = 1 / 75;
+
+    for (let i = 0; i < roadworkSites.length; i++) {
+      const site = roadworkSites[i];
+      if (site.stage === 'fresh') {
+        site.freshAgeSec += dt;
+        if (site.freshAgeSec > 22) {
+          site.setStage('inactive');
+        }
+        continue;
+      }
+      if (site.stage === 'inactive') continue;
+
+      site.progress = Math.min(1, site.progress + progressPerSec * dt);
+      site.updateAnim(dt, elapsed, duskGlow);
+
+      if (site.progress >= 1) {
+        site.freshAgeSec = 0;
+        site.setStage('fresh');
+
+        // Relocate roadwork to a DIFFERENT random avenue strictly >= 32m away from player!
+        const farCandidates = roadworkSites
+          .map((s, idx) => ({ s, idx }))
+          .filter(
+            ({ s, idx }) =>
+              idx !== i &&
+              s.stage === 'inactive' &&
+              Math.hypot(s.spec.x - playerX, s.spec.z - playerZ) >= 32
+          );
+        const fallbackCandidates = roadworkSites
+          .map((s, idx) => ({ s, idx }))
+          .filter(({ idx }) => idx !== i);
+        const pool = farCandidates.length > 0 ? farCandidates : fallbackCandidates;
+        const picked = pool[Math.floor(Math.random() * pool.length)];
+
+        if (picked) {
+          activeRoadworkIdx = picked.idx;
+          picked.s.progress = 0.01;
+          picked.s.freshAgeSec = 0;
+          picked.s.setStage('digging');
+          syncRoadworkCollider(picked.s);
+        } else {
+          activeRoadworkIdx = -1;
+          syncRoadworkCollider(null);
+        }
+
+        completionEvent = {
+          completedRoad: site.spec.roadName,
+          nextRoad: picked ? picked.s.spec.roadName : 'Kota Sinarjaya',
+          x: site.spec.x,
+          z: site.spec.z,
+        };
+        break;
+      } else {
+        const nextStage =
+          site.progress < 0.34 ? 'digging' : site.progress < 0.74 ? 'paving' : 'marking';
+        if (nextStage !== site.stage) {
+          site.setStage(nextStage);
+        }
+      }
+    }
+    return completionEvent;
+  };
+
   const namedFrontageSpecs: {
     gx: number;
     gz: number;
@@ -2669,25 +3406,15 @@ export function buildMiniBandungWorld(
     { gx: 31.5, gz: 2.5, w: 4.0, h: 3.6, d: 2.5, rotY: 0, seed: 1, kind: 'ruko', sign: { text: 'ROASTERY UTARA', bg: '#5e3726', fg: '#fff6e0', accent: '#f2b84b' } },
     { gx: 40.5, gz: 2.5, w: 4.0, h: 3.5, d: 2.5, rotY: 0, seed: 3, kind: 'modern', sign: { text: 'BARBERSHOP KOTA', bg: '#233245', fg: '#ffffff', accent: '#d9534f' } },
     { gx: 49.5, gz: 2.5, w: 4.0, h: 3.7, d: 2.5, rotY: 0, seed: 0, kind: 'ruko', sign: { text: 'RESTO SUNDA', bg: '#266341', fg: '#fff8e6', accent: '#f2b84b' } },
-    { gx: 61.5, gz: 2.5, w: 4.0, h: 3.4, d: 2.5, rotY: 0, seed: 4, kind: 'kampung' },
-    { gx: 74.5, gz: 2.5, w: 3.8, h: 3.2, d: 2.5, rotY: 0, seed: 2, kind: 'kampung' },
-    { gx: 85.0, gz: 2.5, w: 3.8, h: 3.2, d: 2.5, rotY: 0, seed: 1, kind: 'kampung' },
-    // Jl. Kaliwangi & Pasar Selatan Shops (Block gx 17..28, gz 52..64 & gz 71..82).
-    { gx: 20.0, gz: 54.0, w: 3.8, h: 3.8, d: 2.8, rotY: Math.PI, seed: 3, kind: 'modern', sign: { text: 'WARNET & PRINT', bg: '#293d6b', fg: '#ffffff', accent: '#54c4ff' } },
-    { gx: 25.4, gz: 54.0, w: 3.8, h: 4.0, d: 2.8, rotY: Math.PI, seed: 1, kind: 'ruko', sign: { text: 'TOKO SEPEDA', bg: '#8a392b', fg: '#fff6e0', accent: '#f2b84b' } },
-    { gx: 20.0, gz: 62.0, w: 3.8, h: 4.0, d: 2.8, rotY: 0, seed: 0, kind: 'modern', sign: { text: 'AGEN PAKET', bg: '#1e5b7a', fg: '#ffffff', accent: '#f2b84b' } },
-    { gx: 25.4, gz: 62.0, w: 3.8, h: 3.9, d: 2.8, rotY: 0, seed: 4, kind: 'ruko', sign: { text: 'TOKO SEMBAKO', bg: '#2b6b45', fg: '#fff6e0', accent: '#f2c14e' } },
-    { gx: 20.0, gz: 73.5, w: 3.8, h: 3.8, d: 2.8, rotY: Math.PI, seed: 2, kind: 'ruko', sign: { text: 'PASAR BUAH', bg: '#2b6b42', fg: '#ffffff', accent: '#f5b942' } },
-    { gx: 25.4, gz: 73.5, w: 3.8, h: 3.9, d: 2.8, rotY: Math.PI, seed: 0, kind: 'modern', sign: { text: 'TOKO OBAT 24J', bg: '#1a5a8a', fg: '#ffffff', accent: '#7ce3b4' } },
-    // Jl. Pasar Selatan Outer South Strip (facing North toward Jl. Pasar Selatan gz 84..87).
-    { gx: 14.0, gz: 91.5, w: 4.0, h: 3.4, d: 2.5, rotY: Math.PI, seed: 0, kind: 'kampung' },
-    { gx: 23.0, gz: 91.5, w: 4.0, h: 3.6, d: 2.5, rotY: Math.PI, seed: 2, kind: 'modern', sign: { text: 'KEDAI KOPI', bg: '#4f3526', fg: '#fff6e0', accent: '#e89b3c' } },
-    { gx: 33.0, gz: 91.5, w: 4.0, h: 3.6, d: 2.5, rotY: Math.PI, seed: 1, kind: 'ruko', sign: { text: 'TOKO KUE LAMA', bg: '#8a3e38', fg: '#fff6e0', accent: '#f2c14e' } },
-    { gx: 43.0, gz: 91.5, w: 4.0, h: 3.6, d: 2.5, rotY: Math.PI, seed: 3, kind: 'modern', sign: { text: 'MARTABAK BOS', bg: '#a33524', fg: '#ffffff', accent: '#f5c445' } },
-    { gx: 53.0, gz: 91.5, w: 4.0, h: 3.5, d: 2.5, rotY: Math.PI, seed: 4, kind: 'ruko', sign: { text: 'TOKO PLASTIK', bg: '#264d73', fg: '#ffffff', accent: '#f2b84b' } },
-    { gx: 63.0, gz: 91.5, w: 3.8, h: 3.2, d: 2.5, rotY: Math.PI, seed: 2, kind: 'kampung' },
-    { gx: 74.5, gz: 91.5, w: 3.8, h: 3.1, d: 2.5, rotY: Math.PI, seed: 0, kind: 'kampung' },
-    { gx: 85.0, gz: 91.5, w: 3.8, h: 3.1, d: 2.5, rotY: Math.PI, seed: 1, kind: 'kampung' },
+    // Jl. Kaliwangi South Shops (South of TB. Sinar Bangunan mega compound!).
+    { gx: 20.0, gz: 62.2, w: 3.8, h: 4.0, d: 2.8, rotY: 0, seed: 0, kind: 'modern', sign: { text: 'AGEN PAKET', bg: '#1e5b7a', fg: '#ffffff', accent: '#f2b84b' } },
+    { gx: 25.4, gz: 62.2, w: 3.8, h: 3.9, d: 2.8, rotY: 0, seed: 4, kind: 'ruko', sign: { text: 'TOKO SEMBAKO', bg: '#2b6b45', fg: '#fff6e0', accent: '#f2c14e' } },
+    { gx: 47.0, gz: 62.5, w: 3.8, h: 3.9, d: 2.8, rotY: 0, seed: 0, kind: 'modern', sign: { text: 'TOKO OBAT 24J', bg: '#1a5a8a', fg: '#ffffff', accent: '#7ce3b4' } },
+    // Jl. Pasar Selatan Outer South Strip (flanking relocated South logistics warehouses!).
+    { gx: 14.0, gz: 91.5, w: 4.0, h: 3.6, d: 2.5, rotY: Math.PI, seed: 2, kind: 'ruko', sign: { text: 'PASAR BUAH', bg: '#2b6b42', fg: '#ffffff', accent: '#f5b942' } },
+    { gx: 61.8, gz: 91.5, w: 4.0, h: 3.6, d: 2.5, rotY: Math.PI, seed: 1, kind: 'ruko', sign: { text: 'TOKO KUE LAMA', bg: '#8a3e38', fg: '#fff6e0', accent: '#f2c14e' } },
+    { gx: 68.5, gz: 91.5, w: 4.0, h: 3.6, d: 2.5, rotY: Math.PI, seed: 2, kind: 'modern', sign: { text: 'KEDAI KOPI', bg: '#4f3526', fg: '#fff6e0', accent: '#e89b3c' } },
+    { gx: 75.2, gz: 91.5, w: 4.0, h: 3.6, d: 2.5, rotY: Math.PI, seed: 3, kind: 'modern', sign: { text: 'MARTABAK BOS', bg: '#a33524', fg: '#ffffff', accent: '#f5c445' } },
   ];
 
   for (const b of namedFrontageSpecs) {
@@ -2830,6 +3557,43 @@ export function buildMiniBandungWorld(
   fillUrbanBlocks(3, 3, 3.6, 2.8);
   // Pass 2: Compact 2x2 infill shops & kampung homes.
   fillUrbanBlocks(2, 2, 2.35, 2.05);
+
+  paveAccessPadAt(mini1Pos.x - 2.8, mini1Pos.z, 1);
+  paveAccessPadAt(mini2Pos.x, mini2Pos.z - 2.8, 1);
+  paveAccessPadAt(warkop1Bay.x, warkop1Bay.z, 1);
+  paveAccessPadAt(warkop2Bay.x, warkop2Bay.z, 1);
+  paveAccessPadAt(outdoorCafeBay.x, outdoorCafeBay.z, 1);
+  paveAccessPadAt(bengkelZonePos.x, bengkelZonePos.z, 1);
+
+  // Render all automatic shop & landmark entrance access walkways (warm conblock paving linking door -> sidewalk!).
+  if (accessWalkwayTiles.length > 0) {
+    const accessWalkwayMat = new THREE.MeshLambertMaterial({
+      map: texPack.sidewalkMap,
+      color: '#e5d8c0',
+    });
+    const perChunkWalkways = new Map<WorldChunk, { x: number; z: number }[]>();
+    for (const pt of accessWalkwayTiles) {
+      const ch = getChunkAtWorld(pt.x, pt.z);
+      let arr = perChunkWalkways.get(ch);
+      if (!arr) {
+        arr = [];
+        perChunkWalkways.set(ch, arr);
+      }
+      arr.push(pt);
+    }
+    for (const [ch, pts] of perChunkWalkways) {
+      const inst = new THREE.InstancedMesh(tileGeom, accessWalkwayMat, pts.length);
+      inst.receiveShadow = true;
+      pts.forEach((pt, idx) => {
+        dummy.position.set(pt.x, 0.023, pt.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      ch.group.add(inst);
+    }
+  }
 
   // --- 11. SEAMLESS HORIZON PERIMETER SKYLINE RING (Hides Map Borders Completely!) ---
   let rimSeed = 41;
@@ -3367,6 +4131,1243 @@ export function buildMiniBandungWorld(
     { id: 'pol_selatan', name: 'Pos Pasar Selatan', ...gridToWorld(50.8, 83.2), radius: 12.5 },
   ];
 
+  // --- 14c. LIVING STOREFRONT & COMPOUND ACTORS (22 Animated Staff, Kuli, Passengers & Customers!) ---
+  const livingShopActors: LivingShopActor[] = [];
+  const addLivingShopActor = (spec: {
+    id: string;
+    name: string;
+    role: LivingShopActor['role'];
+    x: number;
+    z: number;
+    yaw: number;
+    patrolEndX?: number;
+    patrolEndZ?: number;
+    greeting: string;
+    shirt: string;
+    pants: string;
+    skin?: string;
+    hair?: string;
+    vestAccent?: string;
+    hatColor?: string;
+    hasBackpack?: boolean;
+    hasBriefcase?: boolean;
+    hasBasket?: boolean;
+    hasCoffeeCup?: boolean;
+    hasBroom?: boolean;
+    hasCrate?: boolean;
+    hasLongHair?: boolean;
+    seed: number;
+  }) => {
+    const rig = createHumanNpcRig(texPack, mats, {
+      shirt: spec.shirt,
+      pants: spec.pants,
+      skin: spec.skin ?? '#e0af89',
+      hair: spec.hair ?? '#1e1917',
+      vestAccent: spec.vestAccent,
+      hatColor: spec.hatColor,
+      hasBackpack: spec.hasBackpack,
+      hasBriefcase: spec.hasBriefcase,
+      hasBasket: spec.hasBasket,
+      hasCoffeeCup: spec.hasCoffeeCup,
+      hasBroom: spec.hasBroom,
+      hasCrate: spec.hasCrate,
+      hasLongHair: spec.hasLongHair,
+      seed: spec.seed,
+    });
+    rig.root.position.set(spec.x, 0, spec.z);
+    rig.root.rotation.y = spec.yaw;
+    if (spec.role === 'sit') {
+      rig.bodyPivot.position.y = -0.22;
+      rig.leftLegPivot.rotation.x = -1.25;
+      rig.rightLegPivot.rotation.x = -1.25;
+    }
+    getChunkAtWorld(spec.x, spec.z).group.add(rig.root);
+    livingShopActors.push({
+      id: spec.id,
+      name: spec.name,
+      rig,
+      role: spec.role,
+      baseX: spec.x,
+      baseZ: spec.z,
+      baseYaw: spec.yaw,
+      patrolEndX: spec.patrolEndX,
+      patrolEndZ: spec.patrolEndZ,
+      greeting: spec.greeting,
+      phase: (spec.seed * 0.73) % (Math.PI * 2),
+    });
+  };
+
+  // A. TERMINAL BUS SINARJAYA LIVE CREW (8 animated staff, kernet & passengers!)
+  addLivingShopActor({
+    id: 'term_loket',
+    name: 'Petugas Loket Terminal',
+    role: 'wave',
+    x: terminalCenter.x - 1.8,
+    z: terminalCenter.z - 5.2,
+    yaw: 0,
+    greeting: 'Loket AKAP buka Kang! Ada paket kiriman bus juga di sini.',
+    shirt: '#1d4f8a',
+    pants: '#222b3a',
+    hatColor: '#153d73',
+    seed: 701,
+  });
+  addLivingShopActor({
+    id: 'term_kernet',
+    name: 'Kernet Bus AKAP',
+    role: 'wave',
+    x: terminalCenter.x - 2.6,
+    z: terminalCenter.z + 2.8,
+    yaw: 0.25,
+    greeting: 'Sinarjaya - Selatan! Langsung berangkat Kang, gak pakai ngetem!',
+    shirt: '#d97828',
+    pants: '#252c38',
+    vestAccent: '#f2be42',
+    hatColor: '#222a36',
+    seed: 702,
+  });
+  addLivingShopActor({
+    id: 'term_kios',
+    name: 'Penjual Kios Terminal',
+    role: 'wave',
+    x: terminalCenter.x + 4.2,
+    z: terminalCenter.z - 5.1,
+    yaw: 0,
+    greeting: 'Mampir dulu Kang, kopi panas & roti peron buat ganjal perut!',
+    shirt: '#b84b36',
+    pants: '#2c303c',
+    hasLongHair: true,
+    hasCoffeeCup: true,
+    seed: 703,
+  });
+  addLivingShopActor({
+    id: 'term_retribusi',
+    name: 'Petugas Pos Retribusi',
+    role: 'wave',
+    x: terminalCenter.x - 5.4,
+    z: terminalCenter.z + 6.4,
+    yaw: Math.PI * 0.45,
+    greeting: 'Masuk pelan-pelan Kang, banyak bus besar parkir di dalam!',
+    shirt: '#235a9c',
+    pants: '#1d2432',
+    vestAccent: '#f2c14e',
+    hatColor: '#153d73',
+    seed: 704,
+  });
+  addLivingShopActor({
+    id: 'term_pass_sit1',
+    name: 'Penumpang Bus',
+    role: 'sit',
+    x: terminalCenter.x - 4.6,
+    z: terminalCenter.z - 5.5,
+    yaw: 0,
+    greeting: 'Lagi nunggu Bus AKAP Biru berangkat ke kota sebelah.',
+    shirt: '#3b7d64',
+    pants: '#283040',
+    hasBackpack: true,
+    seed: 705,
+  });
+  addLivingShopActor({
+    id: 'term_pass_sit2',
+    name: 'Penumpang Bus',
+    role: 'sit',
+    x: terminalCenter.x + 6.8,
+    z: terminalCenter.z - 5.5,
+    yaw: 0,
+    greeting: 'Enak sekarang Terminal Sinarjaya luas dan teduh ya Kang!',
+    shirt: '#8c4e75',
+    pants: '#282d38',
+    hasLongHair: true,
+    seed: 706,
+  });
+  addLivingShopActor({
+    id: 'term_pass_walk1',
+    name: 'Penumpang Koper',
+    role: 'pace',
+    x: terminalCenter.x - 3.4,
+    z: terminalCenter.z - 4.0,
+    yaw: Math.PI / 2,
+    patrolEndX: terminalCenter.x + 2.4,
+    patrolEndZ: terminalCenter.z - 4.0,
+    greeting: 'Permisi Kang, mau cari bus Patas jurusan Selatan!',
+    shirt: '#3c6896',
+    pants: '#242b38',
+    hasBriefcase: true,
+    seed: 707,
+  });
+  addLivingShopActor({
+    id: 'term_pass_walk2',
+    name: 'Penumpang Ransel',
+    role: 'pace',
+    x: terminalCenter.x + 1.4,
+    z: terminalCenter.z + 3.4,
+    yaw: Math.PI / 2,
+    patrolEndX: terminalCenter.x + 5.2,
+    patrolEndZ: terminalCenter.z + 3.4,
+    greeting: 'Baru turun bus nih Kang, rame banget terminal hari ini.',
+    shirt: '#c45b43',
+    pants: '#2a2e38',
+    hasBackpack: true,
+    hasLongHair: true,
+    seed: 708,
+  });
+  // Extra bustling Terminal Bus Sinarjaya crowd (+7 live people -> 15 total at Terminal!)
+  addLivingShopActor({
+    id: 'term_pass_sit3',
+    name: 'Penumpang Tunggu',
+    role: 'sit',
+    x: terminalCenter.x + 0.6,
+    z: terminalCenter.z - 5.5,
+    yaw: 0,
+    greeting: 'Bus Patas jurusan kota sebelah bentar lagi berangkat.',
+    shirt: '#4c759e',
+    pants: '#252c3a',
+    hasBriefcase: true,
+    seed: 731,
+  });
+  addLivingShopActor({
+    id: 'term_pass_sit4',
+    name: 'Penumpang Ibu',
+    role: 'sit',
+    x: terminalCenter.x + 1.65,
+    z: terminalCenter.z - 5.5,
+    yaw: 0,
+    greeting: 'Nunggu di peron adem banget, gak kena panas.',
+    shirt: '#d1784b',
+    pants: '#2d2834',
+    hasLongHair: true,
+    hasBasket: true,
+    seed: 732,
+  });
+  addLivingShopActor({
+    id: 'term_asongan',
+    name: 'Pedagang Asongan Terminal',
+    role: 'pace',
+    x: terminalCenter.x - 4.4,
+    z: terminalCenter.z + 3.5,
+    yaw: Math.PI / 2,
+    patrolEndX: terminalCenter.x + 0.5,
+    patrolEndZ: terminalCenter.z + 3.5,
+    greeting: 'Mizone, kacang, tahu sumedang! Buat bekal di bus Kang!',
+    shirt: '#d98a2b',
+    pants: '#2b303c',
+    hatColor: '#233245',
+    hasBasket: true,
+    seed: 733,
+  });
+  addLivingShopActor({
+    id: 'term_boarding1',
+    name: 'Penumpang Naik Bus Biru',
+    role: 'pace',
+    x: terminalCenter.x - 5.0,
+    z: terminalCenter.z - 3.6,
+    yaw: 0,
+    patrolEndX: terminalCenter.x - 4.6,
+    patrolEndZ: terminalCenter.z - 1.3,
+    greeting: 'Permisi Kang, mau naik Bus AKAP Biru dulu!',
+    shirt: '#2b7a5e',
+    pants: '#232a36',
+    hasBackpack: true,
+    seed: 734,
+  });
+  addLivingShopActor({
+    id: 'term_boarding2',
+    name: 'Penumpang Naik Bus Merah',
+    role: 'pace',
+    x: terminalCenter.x + 0.2,
+    z: terminalCenter.z - 3.6,
+    yaw: 0,
+    patrolEndX: terminalCenter.x + 0.4,
+    patrolEndZ: terminalCenter.z - 1.4,
+    greeting: 'Tiketnya udah siap, tinggal naik bus!',
+    shirt: '#8c5385',
+    pants: '#262b38',
+    hasLongHair: true,
+    hasBriefcase: true,
+    seed: 735,
+  });
+  addLivingShopActor({
+    id: 'term_driver_emerald',
+    name: 'Sopir Bus Pariwisata',
+    role: 'wave',
+    x: terminalCenter.x + 5.6,
+    z: terminalCenter.z - 2.2,
+    yaw: 0,
+    greeting: 'Lagi cek mesin Bus Hijau sebelum jalan nih Kang!',
+    shirt: '#1d6e52',
+    pants: '#1f2633',
+    hatColor: '#1a2230',
+    seed: 736,
+  });
+  addLivingShopActor({
+    id: 'term_ojol_standby',
+    name: 'Rekan Ojol Terminal',
+    role: 'wave',
+    x: terminalCenter.x - 2.8,
+    z: terminalCenter.z + 7.2,
+    yaw: 0.3,
+    greeting: 'Gacor di sini Kang, penumpang turun bus terus!',
+    shirt: '#2ea853',
+    pants: '#222a36',
+    vestAccent: '#f2c14e',
+    hatColor: '#1f7a3d',
+    seed: 737,
+  });
+
+  // A2. LAHAN PARKIR & POOL TERMINAL BARAT LIVE CREW (6 animated NPCs facing EAST +X straight into ISO camera!)
+  addLivingShopActor({
+    id: 'tpark_tukang_parkir',
+    name: 'Juru Parkir Terminal',
+    role: 'wave',
+    x: -71.3,
+    z: termParkCenter.z - 5.4,
+    yaw: Math.PI / 2,
+    greeting: 'Terus... terus... parkir terminal aman di sini Kang!',
+    shirt: '#233b5c',
+    pants: '#222936',
+    vestAccent: '#f28c28',
+    hatColor: '#1b355c',
+    seed: 741,
+  });
+  addLivingShopActor({
+    id: 'tpark_driver1',
+    name: 'Pengemudi Mobil Parkir',
+    role: 'pace',
+    x: -71.4,
+    z: termParkCenter.z - 2.6,
+    yaw: 0,
+    patrolEndX: -71.4,
+    patrolEndZ: termParkCenter.z + 1.4,
+    greeting: 'Lagi jemput keluarga yang turun di Terminal Sinarjaya.',
+    shirt: '#547396',
+    pants: '#252c38',
+    seed: 742,
+  });
+  addLivingShopActor({
+    id: 'tpark_wait1',
+    name: 'Penunggu Jemputan',
+    role: 'wave',
+    x: -71.5,
+    z: termParkCenter.z + 2.6,
+    yaw: Math.PI / 2,
+    greeting: 'Enak banget ada gazebo parkir seberang Jl. Lingkar Barat.',
+    shirt: '#b85b48',
+    pants: '#2c303c',
+    hasLongHair: true,
+    seed: 743,
+  });
+  addLivingShopActor({
+    id: 'tpark_wait2',
+    name: 'Penumpang Istirahat',
+    role: 'browse',
+    x: -71.5,
+    z: termParkCenter.z + 4.1,
+    yaw: Math.PI / 2,
+    greeting: 'Lagi ngopi bentar sambil nunggu bus cadangan.',
+    shirt: '#3b7562',
+    pants: '#262b38',
+    hasCoffeeCup: true,
+    seed: 744,
+  });
+  addLivingShopActor({
+    id: 'tpark_bus_crew',
+    name: 'Kru Pool Bus',
+    role: 'wave',
+    x: -71.6,
+    z: termParkCenter.z + 5.6,
+    yaw: Math.PI / 2,
+    greeting: 'Cek ban bus cadangan buat shift sore nanti.',
+    shirt: '#1d4f8a',
+    pants: '#202633',
+    hatColor: '#f2be42',
+    seed: 745,
+  });
+  addLivingShopActor({
+    id: 'tpark_walker',
+    name: 'Warga Parkir',
+    role: 'pace',
+    x: -71.2,
+    z: termParkCenter.z + 6.4,
+    yaw: Math.PI,
+    patrolEndX: -71.2,
+    patrolEndZ: termParkCenter.z + 2.8,
+    greeting: 'Rame banget parkir barat terminal hari ini!',
+    shirt: '#8a5d3b',
+    pants: '#262c38',
+    hasBackpack: true,
+    seed: 746,
+  });
+
+  // B. TB. SINAR BANGUNAN (TOKO MATERIAL BESAR) LIVE CREW (6 animated workers, kuli & buyers!)
+  addLivingShopActor({
+    id: 'mat_mandor',
+    name: 'Mandor TB. Sinar Bangunan',
+    role: 'wave',
+    x: materialCenter.x - 1.8,
+    z: materialCenter.z - 1.9,
+    yaw: 0,
+    greeting: 'Cari semen, cat, atau kunci tambal darurat Kang? Parkir sini aja!',
+    shirt: '#7a3324',
+    pants: '#2b2d36',
+    vestAccent: '#f28c28',
+    hatColor: '#f2c14e',
+    seed: 711,
+  });
+  addLivingShopActor({
+    id: 'mat_kuli_pasir',
+    name: 'Kuli Pasir Material',
+    role: 'shovel',
+    x: materialCenter.x - 3.3,
+    z: materialCenter.z + 1.9,
+    yaw: -2.2,
+    greeting: 'Lagi ngayak pasir cor buat truk Colt Diesel nih Kang!',
+    shirt: '#4f5d6b',
+    pants: '#36312c',
+    vestAccent: '#e89b3c',
+    hatColor: '#d9534f',
+    hasBroom: true,
+    seed: 712,
+  });
+  addLivingShopActor({
+    id: 'mat_kuli_semen',
+    name: 'Kuli Angkut Semen',
+    role: 'carry',
+    x: materialCenter.x + 4.2,
+    z: materialCenter.z - 1.5,
+    yaw: 0,
+    patrolEndX: materialCenter.x + 4.0,
+    patrolEndZ: materialCenter.z + 1.4,
+    greeting: 'Hati-hati Kang, lagi muat sak semen ke truk Engkel!',
+    shirt: '#546b5c',
+    pants: '#2b2d35',
+    vestAccent: '#f2c14e',
+    hatColor: '#f2b84b',
+    hasCrate: true,
+    seed: 713,
+  });
+  addLivingShopActor({
+    id: 'mat_sopir',
+    name: 'Sopir Truk Colt Diesel',
+    role: 'wave',
+    x: materialCenter.x + 2.9,
+    z: materialCenter.z + 4.2,
+    yaw: -Math.PI * 0.4,
+    greeting: 'Siap kirim pasir ke proyek kota nih Kang, gass!',
+    shirt: '#2a5a82',
+    pants: '#222836',
+    hatColor: '#252c38',
+    seed: 714,
+  });
+  addLivingShopActor({
+    id: 'mat_buyer1',
+    name: 'Pembeli Cat & Pipa',
+    role: 'browse',
+    x: materialCenter.x - 6.2,
+    z: materialCenter.z - 1.85,
+    yaw: Math.PI,
+    greeting: 'Lagi pilih cat tembok sama pipa PVC buat renovasi rumah.',
+    shirt: '#2e7054',
+    pants: '#2a303d',
+    seed: 715,
+  });
+  addLivingShopActor({
+    id: 'mat_buyer2',
+    name: 'Tukang Borongan',
+    role: 'browse',
+    x: materialCenter.x + 0.6,
+    z: materialCenter.z - 1.85,
+    yaw: Math.PI,
+    greeting: 'Komplit banget nih di TB. Sinar Bangunan, semua barang proyek ada.',
+    shirt: '#8f5d32',
+    pants: '#2e2b29',
+    hatColor: '#424752',
+    seed: 716,
+  });
+  // Extra bustling TB. Sinar Bangunan crew (+6 live workers & buyers -> 12 total!)
+  addLivingShopActor({
+    id: 'mat_kasir',
+    name: 'Kasir TB. Sinar Bangunan',
+    role: 'wave',
+    x: materialCenter.x - 3.8,
+    z: materialCenter.z - 2.1,
+    yaw: 0,
+    greeting: 'Nota proyek & perkakas darurat langsung bayar di sini ya Kang!',
+    shirt: '#c95b3c',
+    pants: '#262c38',
+    hasLongHair: true,
+    seed: 751,
+  });
+  addLivingShopActor({
+    id: 'mat_kuli_bata',
+    name: 'Kuli Angkut Bata',
+    role: 'carry',
+    x: materialCenter.x - 2.3,
+    z: materialCenter.z + 5.8,
+    yaw: Math.PI / 2,
+    patrolEndX: materialCenter.x - 2.2,
+    patrolEndZ: materialCenter.z + 2.3,
+    greeting: 'Lagi susun bata merah sama pasir buat kiriman siang!',
+    shirt: '#6b4d38',
+    pants: '#2e2b28',
+    vestAccent: '#f28c28',
+    hatColor: '#e8a82e',
+    hasCrate: true,
+    seed: 752,
+  });
+  addLivingShopActor({
+    id: 'mat_kuli_batu',
+    name: 'Kuli Batu Split',
+    role: 'shovel',
+    x: materialCenter.x - 5.2,
+    z: materialCenter.z + 1.8,
+    yaw: -2.8,
+    greeting: 'Batu split sama pasir cor baru turun satu truk tadi pagi.',
+    shirt: '#47596b',
+    pants: '#2e2c2a',
+    vestAccent: '#f2c14e',
+    hasBroom: true,
+    seed: 753,
+  });
+  addLivingShopActor({
+    id: 'mat_sopir_engkel',
+    name: 'Sopir Truk Engkel',
+    role: 'wave',
+    x: materialCenter.x + 8.3,
+    z: materialCenter.z + 3.4,
+    yaw: -Math.PI / 2,
+    greeting: 'Bentar lagi truk Engkel berangkat bawa semen & besi beton!',
+    shirt: '#236875',
+    pants: '#202633',
+    hatColor: '#222a36',
+    seed: 754,
+  });
+  addLivingShopActor({
+    id: 'mat_buyer3',
+    name: 'Pemborong Pickup',
+    role: 'browse',
+    x: materialCenter.x + 4.8,
+    z: materialCenter.z - 0.1,
+    yaw: Math.PI / 2,
+    greeting: 'Muat cat tembok sama paralon ke Pickup L300 dulu.',
+    shirt: '#3b6b8c',
+    pants: '#252c38',
+    hatColor: '#363b47',
+    seed: 755,
+  });
+  addLivingShopActor({
+    id: 'mat_buyer4',
+    name: 'Warga Beli Perkakas',
+    role: 'pace',
+    x: materialCenter.x - 7.8,
+    z: materialCenter.z + 0.5,
+    yaw: Math.PI / 2,
+    patrolEndX: materialCenter.x - 4.4,
+    patrolEndZ: materialCenter.z + 0.5,
+    greeting: 'Beli kuas, cat, sama semen instan di TB. Sinar Bangunan.',
+    shirt: '#7a4b68',
+    pants: '#282e3b',
+    hasBasket: true,
+    seed: 756,
+  });
+
+  // B2. SINARMART GROSIR 24J (NORTH SHOWCASE BOULEVARD — 100% OPEN TO ISOMETRIC CAMERA, 8 animated NPCs!)
+  addLivingShopActor({
+    id: 'grosir_satpam',
+    name: 'Satpam Sinarmart Grosir',
+    role: 'wave',
+    x: grosirCenter.x - 2.9,
+    z: grosirCenter.z + 0.45,
+    yaw: 0,
+    greeting: 'Selamat datang di Sinarmart Grosir 24J! Parkir luas & aman.',
+    shirt: '#1c3e75',
+    pants: '#1a2230',
+    hatColor: '#152e59',
+    seed: 761,
+  });
+  addLivingShopActor({
+    id: 'grosir_kasir',
+    name: 'Kasir Sinarmart Grosir',
+    role: 'wave',
+    x: grosirCenter.x + 2.8,
+    z: grosirCenter.z + 0.45,
+    yaw: 0,
+    greeting: 'Promo minuman dingin & paket grosir 24 jam Kang!',
+    shirt: '#184b96',
+    pants: '#1e2536',
+    vestAccent: '#f2bd3a',
+    hasLongHair: true,
+    seed: 762,
+  });
+  addLivingShopActor({
+    id: 'grosir_shopper1',
+    name: 'Pembeli Grosir 1',
+    role: 'pace',
+    x: grosirCenter.x - 4.4,
+    z: grosirCenter.z + 2.1,
+    yaw: Math.PI / 2,
+    patrolEndX: grosirCenter.x - 0.8,
+    patrolEndZ: grosirCenter.z + 1.2,
+    greeting: 'Belanja bulanan di Sinarmart Grosir praktis, parkirnya gede!',
+    shirt: '#c45447',
+    pants: '#282e3b',
+    hasLongHair: true,
+    hasBasket: true,
+    seed: 763,
+  });
+  addLivingShopActor({
+    id: 'grosir_shopper2',
+    name: 'Pembeli Grosir 2',
+    role: 'pace',
+    x: grosirCenter.x + 4.2,
+    z: grosirCenter.z + 2.2,
+    yaw: -Math.PI / 2,
+    patrolEndX: grosirCenter.x + 1.1,
+    patrolEndZ: grosirCenter.z + 1.1,
+    greeting: 'Borong air mineral sama roti buat stok rumah.',
+    shirt: '#2e7858',
+    pants: '#242b38',
+    hasBasket: true,
+    seed: 764,
+  });
+  addLivingShopActor({
+    id: 'grosir_atm_user',
+    name: 'Nasabah ATM 24J',
+    role: 'browse',
+    x: grosirCenter.x - 9.8,
+    z: grosirCenter.z - 0.4,
+    yaw: Math.PI,
+    greeting: 'Enak ada ATM 24 jam di sebelah Sinarmart Grosir.',
+    shirt: '#4a6b8f',
+    pants: '#252c38',
+    seed: 765,
+  });
+  addLivingShopActor({
+    id: 'grosir_promo_buyer',
+    name: 'Pembeli Promo Minuman',
+    role: 'browse',
+    x: grosirCenter.x - 4.5,
+    z: grosirCenter.z + 0.55,
+    yaw: Math.PI,
+    greeting: 'Lagi liat promo minuman dingin di rak depan.',
+    shirt: '#9c5a38',
+    pants: '#282d38',
+    hasLongHair: true,
+    seed: 766,
+  });
+  addLivingShopActor({
+    id: 'grosir_parkir',
+    name: 'Juru Parkir Grosir',
+    role: 'wave',
+    x: grosirCenter.x + 9.4,
+    z: grosirCenter.z - 0.4,
+    yaw: 0,
+    greeting: 'Parkir motor & mobil rapi di sebelah sini ya Kang!',
+    shirt: '#233b5c',
+    pants: '#1e2536',
+    vestAccent: '#f28c28',
+    hatColor: '#1b355c',
+    seed: 767,
+  });
+  addLivingShopActor({
+    id: 'grosir_loader',
+    name: 'Karyawan Stok Grosir',
+    role: 'carry',
+    x: grosirCenter.x + 6.4,
+    z: grosirCenter.z + 0.35,
+    yaw: -Math.PI / 2,
+    patrolEndX: grosirCenter.x + 4.0,
+    patrolEndZ: grosirCenter.z + 0.35,
+    greeting: 'Restok kardus minuman ke rak grosir!',
+    shirt: '#184b96',
+    pants: '#1f2634',
+    hasCrate: true,
+    seed: 768,
+  });
+
+  // B3. WEST REST AREA & NORTH PASAR PAGI LIVE CROWD (8 animated NPCs facing directly into ISO camera!)
+  addLivingShopActor({
+    id: 'rest_kios',
+    name: 'Penjual Kopi Rest Area',
+    role: 'wave',
+    x: -71.5,
+    z: restBaratCenter.z,
+    yaw: Math.PI / 2,
+    greeting: 'Ngopi hangat dulu Kang di Rest Area & Kuliner Barat!',
+    shirt: '#266341',
+    pants: '#282e3b',
+    hasCoffeeCup: true,
+    hasLongHair: true,
+    seed: 771,
+  });
+  addLivingShopActor({
+    id: 'rest_driver1',
+    name: 'Sopir Truk Istirahat',
+    role: 'wave',
+    x: -71.4,
+    z: restBaratCenter.z - 3.6,
+    yaw: Math.PI / 2,
+    greeting: 'Baru istirahat abis kirim logistik lewat Jl. Lingkar Barat.',
+    shirt: '#a86b28',
+    pants: '#232a36',
+    hatColor: '#252c38',
+    seed: 772,
+  });
+  addLivingShopActor({
+    id: 'rest_driver2',
+    name: 'Sopir Truk Box',
+    role: 'browse',
+    x: -71.4,
+    z: restBaratCenter.z + 3.6,
+    yaw: Math.PI / 2,
+    greeting: 'Cek muatan truk dulu sambil ngopi di Rest Area Barat.',
+    shirt: '#266f7a',
+    pants: '#242b38',
+    seed: 773,
+  });
+  addLivingShopActor({
+    id: 'rest_parkir',
+    name: 'Petugas Parkir Rest Area',
+    role: 'pace',
+    x: -71.2,
+    z: restBaratCenter.z - 2.0,
+    yaw: 0,
+    patrolEndX: -71.2,
+    patrolEndZ: restBaratCenter.z + 2.0,
+    greeting: 'Parkiran Rest Area Barat aman terkendali Kang!',
+    shirt: '#1e3c6b',
+    pants: '#1e2536',
+    vestAccent: '#f28c28',
+    seed: 774,
+  });
+  addLivingShopActor({
+    id: 'pasar_utara_seller1',
+    name: 'Pedagang Pasar Pagi 1',
+    role: 'wave',
+    x: pasarUtaraCenter.x - 6.8,
+    z: pasarUtaraCenter.z - 0.85,
+    yaw: 0,
+    greeting: 'Sayur segar & buah Bukit Cemara masih seger-seger!',
+    shirt: '#b84b36',
+    pants: '#2c303c',
+    hasLongHair: true,
+    seed: 775,
+  });
+  addLivingShopActor({
+    id: 'pasar_utara_seller2',
+    name: 'Pedagang Pasar Pagi 2',
+    role: 'wave',
+    x: pasarUtaraCenter.x,
+    z: pasarUtaraCenter.z - 0.85,
+    yaw: 0,
+    greeting: 'Mampir Kang, jajanan pasar hangat baru mateng!',
+    shirt: '#276b4c',
+    pants: '#252c38',
+    seed: 776,
+  });
+  addLivingShopActor({
+    id: 'pasar_utara_buyer1',
+    name: 'Pembeli Pasar Pagi 1',
+    role: 'pace',
+    x: pasarUtaraCenter.x - 4.2,
+    z: pasarUtaraCenter.z + 0.5,
+    yaw: Math.PI / 2,
+    patrolEndX: pasarUtaraCenter.x + 3.8,
+    patrolEndZ: pasarUtaraCenter.z + 0.5,
+    greeting: 'Rame banget Pasar Pagi Bukit Cemara!',
+    shirt: '#8c5385',
+    pants: '#282d38',
+    hasBasket: true,
+    hasLongHair: true,
+    seed: 777,
+  });
+  addLivingShopActor({
+    id: 'pasar_utara_buyer2',
+    name: 'Pembeli Pasar Pagi 2',
+    role: 'browse',
+    x: pasarUtaraCenter.x + 6.8,
+    z: pasarUtaraCenter.z - 0.4,
+    yaw: Math.PI,
+    greeting: 'Pilih jajanan dulu buat sarapan keluarga.',
+    shirt: '#3b6b94',
+    pants: '#252c38',
+    hasBasket: true,
+    seed: 778,
+  });
+
+  // B4. WEST & EAST PERIMETER LOADING/PARKING CREW (6 animated workers & residents!)
+  const westDock1Pt = { x: -71.5, z: gridToWorld(0, 27.0).z };
+  addLivingShopActor({
+    id: 'west_dock_worker1',
+    name: 'Petugas Bongkar Muat Barat',
+    role: 'wave',
+    x: westDock1Pt.x,
+    z: westDock1Pt.z,
+    yaw: Math.PI / 2,
+    greeting: 'Lagi bongkar paket logistik di Jl. Lingkar Barat!',
+    shirt: '#2b5485',
+    pants: '#202633',
+    vestAccent: '#f2c14e',
+    hasCrate: true,
+    seed: 781,
+  });
+  const westDock2Pt = { x: -71.5, z: gridToWorld(0, 46.5).z };
+  addLivingShopActor({
+    id: 'west_dock_worker2',
+    name: 'Sopir Truk Logistik Barat',
+    role: 'wave',
+    x: westDock2Pt.x,
+    z: westDock2Pt.z,
+    yaw: Math.PI / 2,
+    greeting: 'Banyak truk parkir antre bongkar barang di sini Kang.',
+    shirt: '#8f5d32',
+    pants: '#242b38',
+    hatColor: '#252c38',
+    seed: 782,
+  });
+  const westDock3Pt = { x: -71.5, z: gridToWorld(0, 66.2).z };
+  addLivingShopActor({
+    id: 'west_dock_worker3',
+    name: 'Kurir Gudang Ekspedisi',
+    role: 'browse',
+    x: westDock3Pt.x,
+    z: westDock3Pt.z,
+    yaw: Math.PI / 2,
+    greeting: 'Paket-paket gudang barat udah siap disortir!',
+    shirt: '#1d4f8a',
+    pants: '#202633',
+    vestAccent: '#f28c28',
+    seed: 783,
+  });
+  const eastPark1Pt = { x: 71.5, z: gridToWorld(0, 27.5).z };
+  addLivingShopActor({
+    id: 'east_park_res1',
+    name: 'Warga Parkir Timur',
+    role: 'wave',
+    x: eastPark1Pt.x,
+    z: eastPark1Pt.z,
+    yaw: -Math.PI / 2,
+    greeting: 'Enak sekarang pinggir Gang Timur ada tempat parkir rapi!',
+    shirt: '#3b7d64',
+    pants: '#282e3b',
+    seed: 784,
+  });
+  const eastPark2Pt = { x: 71.5, z: gridToWorld(0, 50.0).z };
+  addLivingShopActor({
+    id: 'east_park_res2',
+    name: 'Penjaga Parkir Warga',
+    role: 'wave',
+    x: eastPark2Pt.x,
+    z: eastPark2Pt.z,
+    yaw: -Math.PI / 2,
+    greeting: 'Santai sore di parkiran warga Gang Timur Kang!',
+    shirt: '#b85b48',
+    pants: '#2a2e38',
+    hasCoffeeCup: true,
+    seed: 785,
+  });
+  const eastPark3Pt = { x: 71.5, z: gridToWorld(0, 76.5).z };
+  addLivingShopActor({
+    id: 'east_park_res3',
+    name: 'Pekerja Logistik Timur',
+    role: 'browse',
+    x: eastPark3Pt.x,
+    z: eastPark3Pt.z,
+    yaw: -Math.PI / 2,
+    greeting: 'Lagi siapin mobil barang di ujung selatan timur.',
+    shirt: '#4c6b8f',
+    pants: '#242b38',
+    hatColor: '#f2c14e',
+    seed: 786,
+  });
+
+  // C. CITYWIDE LIVING STOREFRONTS (8 clerks, pharmacists, baristas & shoppers so shops feel alive!)
+  addLivingShopActor({
+    id: 'shop_mini1_clerk',
+    name: 'Kasir Sinarmart 24J',
+    role: 'wave',
+    x: mini1Pos.x - 1.9,
+    z: mini1Pos.z - 1.2,
+    yaw: -Math.PI / 2,
+    greeting: 'Selamat datang di Sinarmart 24J! Minuman dingin & roti ready Kang.',
+    shirt: '#1c4d96',
+    pants: '#1e2536',
+    vestAccent: '#f2b84b',
+    hasLongHair: true,
+    seed: 721,
+  });
+  addLivingShopActor({
+    id: 'shop_mini1_buyer',
+    name: 'Pembeli Sinarmart',
+    role: 'pace',
+    x: mini1Pos.x - 3.6,
+    z: mini1Pos.z - 0.8,
+    yaw: 0,
+    patrolEndX: mini1Pos.x - 3.6,
+    patrolEndZ: mini1Pos.z + 1.4,
+    greeting: 'Beli minum dingin dulu, panas banget jalanan siang ini.',
+    shirt: '#c45b43',
+    pants: '#252c38',
+    hasBasket: true,
+    seed: 722,
+  });
+  addLivingShopActor({
+    id: 'shop_mini2_clerk',
+    name: 'Kasir Sinarmart Barat',
+    role: 'wave',
+    x: mini2Pos.x + 1.2,
+    z: mini2Pos.z - 1.9,
+    yaw: Math.PI,
+    greeting: 'Buka 24 jam Kang, silakan mampir belanja!',
+    shirt: '#b8322a',
+    pants: '#1e2536',
+    vestAccent: '#f2c14e',
+    seed: 723,
+  });
+  addLivingShopActor({
+    id: 'shop_clinic_nurse',
+    name: 'Apoteker Klinik 24J',
+    role: 'wave',
+    x: clinicPos.x + 2.8,
+    z: clinicPos.z + 1.2,
+    yaw: Math.PI / 2,
+    greeting: 'Jaga kesehatan Kang! Ada vitamin & tolak angin 24 jam di sini.',
+    shirt: '#eef4f7',
+    pants: '#264f47',
+    vestAccent: '#2ab37a',
+    hasLongHair: true,
+    seed: 724,
+  });
+  addLivingShopActor({
+    id: 'shop_mosque_jamaah',
+    name: 'Pengurus Masjid Agung',
+    role: 'wave',
+    x: mushola1Pos.x - 3.4,
+    z: mushola1Pos.z + 1.5,
+    yaw: -Math.PI / 2,
+    greeting: 'Silakan rehat sejenak di serambi Masjid Agung ya Kang.',
+    shirt: '#eef2eb',
+    pants: '#26332c',
+    hatColor: '#1a1c24',
+    seed: 725,
+  });
+  const kafeKencanaPt = gridToWorld(57.2, 41.2);
+  addLivingShopActor({
+    id: 'shop_kafe_barista',
+    name: 'Barista Kafe Kencana',
+    role: 'wave',
+    x: kafeKencanaPt.x,
+    z: kafeKencanaPt.z,
+    yaw: -Math.PI / 2,
+    greeting: 'Kopi susu gula aren baru diseduh nih Kang, orderan lancar!',
+    shirt: '#4f3526',
+    pants: '#232833',
+    vestAccent: '#d9913b',
+    hasCoffeeCup: true,
+    seed: 726,
+  });
+  const tokoRotiPt = gridToWorld(50.4, 62.6);
+  addLivingShopActor({
+    id: 'shop_roti_clerk',
+    name: 'Penjual Toko Roti Klasik',
+    role: 'wave',
+    x: tokoRotiPt.x,
+    z: tokoRotiPt.z,
+    yaw: Math.PI / 2,
+    greeting: 'Roti hangat baru keluar oven nih, harumnya sampai jalan raya!',
+    shirt: '#c96f2e',
+    pants: '#2b2d38',
+    hatColor: '#f5f0e4',
+    hasLongHair: true,
+    seed: 727,
+  });
+  const distroPt = gridToWorld(57.2, 29.8);
+  addLivingShopActor({
+    id: 'shop_distro_staff',
+    name: 'Penjaga Distro Kencana',
+    role: 'browse',
+    x: distroPt.x,
+    z: distroPt.z,
+    yaw: -Math.PI / 2,
+    greeting: 'Banyak paket kaus distro siap kirim hari ini Kang!',
+    shirt: '#2a4a73',
+    pants: '#1f2430',
+    hatColor: '#d9534f',
+    seed: 728,
+  });
+  // Extra citywide shop, clinic, school, warung, market & GOR crowd (+11 live people!)
+  addLivingShopActor({
+    id: 'shop_mini2_buyer',
+    name: 'Pembeli Sinarmart Barat',
+    role: 'pace',
+    x: mini2Pos.x - 1.6,
+    z: mini2Pos.z - 2.6,
+    yaw: Math.PI / 2,
+    patrolEndX: mini2Pos.x + 1.4,
+    patrolEndZ: mini2Pos.z - 2.6,
+    greeting: 'Habis beli minum dingin di Sinarmart Barat.',
+    shirt: '#d47432',
+    pants: '#282e3b',
+    hasBasket: true,
+    seed: 791,
+  });
+  addLivingShopActor({
+    id: 'shop_clinic_visitor',
+    name: 'Pengunjung Klinik 24J',
+    role: 'pace',
+    x: clinicPos.x + 3.6,
+    z: clinicPos.z - 1.4,
+    yaw: 0,
+    patrolEndX: clinicPos.x + 3.6,
+    patrolEndZ: clinicPos.z + 1.4,
+    greeting: 'Beli vitamin di Klinik 24J biar fit terus.',
+    shirt: '#4c759e',
+    pants: '#252c38',
+    hasLongHair: true,
+    seed: 792,
+  });
+  addLivingShopActor({
+    id: 'school_student1',
+    name: 'Siswa Sekolah Negeri 1',
+    role: 'wave',
+    x: schoolBay.x - 2.2,
+    z: schoolBay.z - 1.0,
+    yaw: 0,
+    greeting: 'Pagi Kang kurir! Semangat nariknya!',
+    shirt: '#f0f4fa',
+    pants: '#233b6e',
+    hasBackpack: true,
+    seed: 793,
+  });
+  addLivingShopActor({
+    id: 'school_student2',
+    name: 'Siswa Sekolah Negeri 2',
+    role: 'pace',
+    x: schoolBay.x + 1.2,
+    z: schoolBay.z - 0.8,
+    yaw: Math.PI / 2,
+    patrolEndX: schoolBay.x + 3.6,
+    patrolEndZ: schoolBay.z - 0.8,
+    greeting: 'Nunggu jemputan ojek di gerbang sekolah nih!',
+    shirt: '#f0f4fa',
+    pants: '#233b6e',
+    hasBackpack: true,
+    hasLongHair: true,
+    seed: 794,
+  });
+  addLivingShopActor({
+    id: 'warung_patron1',
+    name: 'Pelanggan Warung Bu Tati',
+    role: 'wave',
+    x: warungBay.x - 2.0,
+    z: warungBay.z - 1.1,
+    yaw: 0.3,
+    greeting: 'Nasi rames Bu Tati juaranya di Pasar Selatan Kang!',
+    shirt: '#3b7562',
+    pants: '#282e3b',
+    hasCoffeeCup: true,
+    seed: 795,
+  });
+  addLivingShopActor({
+    id: 'warung_patron2',
+    name: 'Pembeli Warung Bu Tati',
+    role: 'browse',
+    x: warungBay.x + 2.1,
+    z: warungBay.z - 1.0,
+    yaw: -0.3,
+    greeting: 'Lagi bungkus nasi buat makan siang di kantor.',
+    shirt: '#b84b36',
+    pants: '#262b38',
+    hasLongHair: true,
+    seed: 796,
+  });
+  addLivingShopActor({
+    id: 'pasar_induk_porter',
+    name: 'Kuli Pasar Induk',
+    role: 'carry',
+    x: -71.5,
+    z: pasarIndukPos.z - 2.4,
+    yaw: 0,
+    patrolEndX: -71.5,
+    patrolEndZ: pasarIndukPos.z + 2.4,
+    greeting: 'Sayur & buah segar baru turun di Pasar Induk Sinar!',
+    shirt: '#2b7858',
+    pants: '#262c38',
+    hatColor: '#f2c14e',
+    hasCrate: true,
+    seed: 797,
+  });
+  addLivingShopActor({
+    id: 'pasar_induk_seller',
+    name: 'Pedagang Pasar Induk',
+    role: 'wave',
+    x: -71.6,
+    z: pasarIndukPos.z + 0.6,
+    yaw: Math.PI / 2,
+    greeting: 'Buah & sayur segar grosiran langsung dari Pasar Induk!',
+    shirt: '#c45b43',
+    pants: '#2a2e38',
+    hasLongHair: true,
+    seed: 802,
+  });
+  addLivingShopActor({
+    id: 'pasar_induk_buyer',
+    name: 'Pembeli Pasar Induk',
+    role: 'browse',
+    x: -71.3,
+    z: pasarIndukPos.z - 3.6,
+    yaw: -Math.PI / 2,
+    greeting: 'Borong buah buat warung di Pasar Induk Sinar.',
+    shirt: '#4c759e',
+    pants: '#252c38',
+    hasBasket: true,
+    seed: 803,
+  });
+  addLivingShopActor({
+    id: 'gor_visitor1',
+    name: 'Pengunjung GOR Sinarjaya',
+    role: 'pace',
+    x: gorPos.x - 2.2,
+    z: gorPos.z + 3.2,
+    yaw: Math.PI / 2,
+    patrolEndX: gorPos.x + 2.4,
+    patrolEndZ: gorPos.z + 3.2,
+    greeting: 'Habis main badminton di GOR Sinarjaya, seger!',
+    shirt: '#2f8fd4',
+    pants: '#1f2533',
+    hasBackpack: true,
+    seed: 798,
+  });
+  addLivingShopActor({
+    id: 'shop_barber_staff',
+    name: 'Barber Kota Utara',
+    role: 'wave',
+    x: gridToWorld(40.5, 4.4).x,
+    z: gridToWorld(40.5, 4.4).z,
+    yaw: 0,
+    greeting: 'Cukur rapi biar makin ganteng narik ojol Kang!',
+    shirt: '#233245',
+    pants: '#1e2536',
+    vestAccent: '#d9534f',
+    seed: 799,
+  });
+  addLivingShopActor({
+    id: 'shop_laundry_staff',
+    name: 'Penjaga Laundry Barat',
+    role: 'wave',
+    x: gridToWorld(10.4, 20.0).x,
+    z: gridToWorld(10.4, 20.0).z,
+    yaw: Math.PI / 2,
+    greeting: 'Laundry kilat wangi seharian di Arteri Barat!',
+    shirt: '#4b6c94',
+    pants: '#252c38',
+    hasLongHair: true,
+    seed: 800,
+  });
+  addLivingShopActor({
+    id: 'shop_agen_paket',
+    name: 'Petugas Agen Paket',
+    role: 'wave',
+    x: gridToWorld(20.0, 64.4).x,
+    z: gridToWorld(20.0, 64.4).z,
+    yaw: 0,
+    greeting: 'Banyak paket kiriman siap dijemput dari Agen Kaliwangi!',
+    shirt: '#1e5b7a',
+    pants: '#202633',
+    hasCrate: true,
+    seed: 801,
+  });
+
+  const updateLivingShopActors = (
+    dt: number,
+    elapsed: number,
+    playerX: number,
+    playerZ: number
+  ) => {
+    for (const actor of livingShopActors) {
+      if (!actor.rig.root.parent?.visible) continue;
+      const r = actor.rig;
+      const pos = r.root.position;
+      const dist = Math.hypot(playerX - pos.x, playerZ - pos.z);
+      const t = elapsed + actor.phase;
+
+      if (actor.role === 'pace' || actor.role === 'carry') {
+        const endX = actor.patrolEndX ?? actor.baseX + 2.5;
+        const endZ = actor.patrolEndZ ?? actor.baseZ;
+        const cycleSpeed = actor.role === 'carry' ? 0.24 : 0.28;
+        const pingPong = 0.5 - 0.5 * Math.cos(t * cycleSpeed * Math.PI);
+        const velSign = Math.sin(t * cycleSpeed * Math.PI);
+        const nx = actor.baseX + (endX - actor.baseX) * pingPong;
+        const nz = actor.baseZ + (endZ - actor.baseZ) * pingPong;
+        pos.x = nx;
+        pos.z = nz;
+        const dirX = (endX - actor.baseX) * (velSign >= 0 ? 1 : -1);
+        const dirZ = (endZ - actor.baseZ) * (velSign >= 0 ? 1 : -1);
+        if (Math.hypot(dirX, dirZ) > 0.01) {
+          r.root.rotation.y = Math.atan2(dirX, dirZ);
+        }
+        const stride = Math.min(1, Math.abs(velSign) * 1.8);
+        const walkSwing = Math.sin(t * 7.2) * 0.52 * stride;
+        r.leftLegPivot.rotation.x = walkSwing;
+        r.rightLegPivot.rotation.x = -walkSwing;
+        if (actor.role === 'carry') {
+          r.leftArmPivot.rotation.x = -0.95;
+          r.rightArmPivot.rotation.x = -0.95;
+          r.torsoPivot.rotation.x = 0.08;
+        } else {
+          r.leftArmPivot.rotation.x = -walkSwing * 0.55;
+          r.rightArmPivot.rotation.x = walkSwing * 0.55;
+        }
+        r.bodyPivot.position.y = Math.abs(Math.sin(t * 7.2)) * 0.045 * stride;
+        r.expression.update(dt, elapsed, 0);
+      } else if (actor.role === 'shovel') {
+        const scoop = Math.sin(t * 3.1);
+        r.torsoPivot.rotation.x = 0.18 + Math.max(0, scoop) * 0.28;
+        r.rightArmPivot.rotation.x = -0.55 - scoop * 0.65;
+        r.leftArmPivot.rotation.x = -0.45 - scoop * 0.45;
+        r.bodyPivot.position.y = Math.abs(scoop) * 0.02;
+        r.expression.update(dt, elapsed, Math.sin(t * 0.8) * 0.2);
+      } else if (actor.role === 'sit') {
+        let yaw = Math.sin(t * 0.65) * 0.35;
+        if (dist < 8.5) {
+          yaw = Math.atan2(playerX - pos.x, playerZ - pos.z) - r.root.rotation.y;
+          while (yaw > Math.PI) yaw -= Math.PI * 2;
+          while (yaw < -Math.PI) yaw += Math.PI * 2;
+        }
+        r.torsoPivot.rotation.z = Math.sin(t * 1.1) * 0.028;
+        r.leftArmPivot.rotation.x = -0.32 + Math.sin(t * 1.4) * 0.05;
+        r.rightArmPivot.rotation.x = -0.32 - Math.sin(t * 1.4) * 0.05;
+        r.expression.update(dt, elapsed, yaw);
+      } else if (actor.role === 'browse') {
+        let yaw = Math.sin(t * 0.9) * 0.38;
+        if (dist < 6.5) {
+          yaw = Math.atan2(playerX - pos.x, playerZ - pos.z) - r.root.rotation.y;
+          while (yaw > Math.PI) yaw -= Math.PI * 2;
+          while (yaw < -Math.PI) yaw += Math.PI * 2;
+        }
+        r.rightArmPivot.rotation.x = -0.38 + Math.sin(t * 2.1) * 0.22;
+        r.leftArmPivot.rotation.x = Math.sin(t * 1.4) * 0.08;
+        r.torsoPivot.rotation.z = Math.sin(t * 1.1) * 0.03;
+        r.bodyPivot.position.y = Math.sin(t * 2.0) * 0.012;
+        r.expression.update(dt, elapsed, yaw);
+      } else {
+        // 'wave' — warm shopkeeper / kernet / mandor waving when player approaches!
+        let yaw = Math.sin(t * 0.8) * 0.28;
+        if (dist < 10.5) {
+          yaw = Math.atan2(playerX - pos.x, playerZ - pos.z) - r.root.rotation.y;
+          while (yaw > Math.PI) yaw -= Math.PI * 2;
+          while (yaw < -Math.PI) yaw += Math.PI * 2;
+        }
+        const wantRightX = dist < 8.5 ? -2.05 : -0.15 + Math.sin(t * 1.9) * 0.1;
+        const wantRightZ = dist < 8.5 ? Math.sin(t * 7.4) * 0.34 : -0.06;
+        r.rightArmPivot.rotation.x += (wantRightX - r.rightArmPivot.rotation.x) * Math.min(1, dt * 8);
+        r.rightArmPivot.rotation.z += (wantRightZ - r.rightArmPivot.rotation.z) * Math.min(1, dt * 8);
+        r.leftArmPivot.rotation.x = Math.sin(t * 1.5) * 0.08;
+        r.torsoPivot.rotation.z = Math.sin(t * 1.15) * 0.032;
+        r.bodyPivot.position.y = Math.sin(t * 2.3) * 0.012;
+        r.expression.update(dt, elapsed, yaw);
+      }
+    }
+  };
+
   const homePoint: FacilitySpot = {
     id: 'home_kontrakan',
     type: 'home',
@@ -3397,6 +5398,11 @@ export function buildMiniBandungWorld(
     { id: 'sekolah_negeri', type: 'school', name: 'Sekolah Negeri Sinarjaya', x: schoolBay.x, z: schoolBay.z, radius: 3.5 },
     { id: 'mini_kencana', type: 'minimarket', name: 'Sinarmart Sinar 24J', x: mini1Pos.x - 2.8, z: mini1Pos.z, radius: 3.4 },
     { id: 'mini_barat', type: 'minimarket', name: 'Sinarmart Barat 24J', x: mini2Pos.x, z: mini2Pos.z - 2.8, radius: 3.4 },
+    { id: 'mini_grosir', type: 'minimarket', name: 'Sinarmart Grosir 24J', x: grosirBay.x, z: grosirBay.z, radius: 4.2 },
+    { id: 'rest_utara', type: 'warkop', name: 'Rest Area & Kuliner Barat', x: restUtaraBay.x, z: restUtaraBay.z, radius: 4.0 },
+    { id: 'terminal_bus', type: 'terminal', name: 'Terminal Bus Sinarjaya', x: terminalBay.x, z: terminalBay.z, radius: 4.4 },
+    { id: 'toko_material', type: 'material', name: 'TB. Sinar Bangunan', x: materialBay.x, z: materialBay.z, radius: 4.2 },
+    { id: 'klinik_24j', type: 'clinic', name: 'Klinik & Apotek Sinar 24J', x: clinicBay.x, z: clinicBay.z, radius: 3.4 },
     { id: 'mushola_rt04', type: 'mushola', name: 'Masjid Agung Sinarjaya', x: mushola1Pos.x - 3.6, z: mushola1Pos.z, radius: 3.6 },
     { id: 'mushola_cemara', type: 'mushola', name: 'Mushola Bukit Cemara', x: mushola2Pos.x, z: mushola2Pos.z + 3.2, radius: 3.4 },
     { id: 'pos_ronda_melati', type: 'pos_ronda', name: 'Pos Ronda Kampung Melati', x: posRondaBuild.x - 2.4, z: posRondaBuild.z, radius: 3.4 },
@@ -3413,6 +5419,8 @@ export function buildMiniBandungWorld(
     { x: spbuCenter.x, z: spbuCenter.z, radius: 4.8, name: 'Kanopi SPBU Sinarjaya' },
     { x: homeBay.x, z: homeBay.z, radius: 3.6, name: 'Teras Kontrakan RT 04' },
     { x: bengkelZonePos.x, z: bengkelZonePos.z, radius: 3.8, name: 'Kanopi Bengkel Kang Ujang' },
+    { x: terminalCenter.x, z: terminalCenter.z - 4.8, radius: 7.5, name: 'Kanopi Peron Terminal Bus Sinarjaya' },
+    { x: materialCenter.x - 2.5, z: materialCenter.z - 2.2, radius: 5.5, name: 'Kanopi TB. Sinar Bangunan' },
     ...halteSpots.map((h) => ({ x: h.shelterX, z: h.shelterZ, radius: 3.0, name: h.name })),
   ];
 
@@ -3466,6 +5474,11 @@ export function buildMiniBandungWorld(
     { id: 'm_gang_kuliner', name: 'Lapak Kuliner Gang RT 04', zone: 'timur', gx: 68.5, gz: 55.5, facingAngle: Math.PI / 2, shirt: '#c45447', isPkl: true },
     { id: 'm_selatan_martabak', name: 'Kuliner Pasar Selatan', zone: 'selatan', gx: 43.2, gz: 84.4, facingAngle: 0, shirt: '#d4862f', isPkl: true },
     { id: 'm_selatan_warung', name: 'Warung Makan Bu Tati', zone: 'selatan', gx: 39.0, gz: 84.4, facingAngle: 0, shirt: '#2b7858', isPkl: true },
+    { id: 'm_barat_material', name: 'TB. Sinar Bangunan (Material)', zone: 'barat', gx: 15.2, gz: 55.5, facingAngle: Math.PI / 2, shirt: '#b84b36' },
+    { id: 'm_barat_terminal', name: 'Loket Paket Terminal Bus', zone: 'barat', gx: 22.0, gz: 84.4, facingAngle: Math.PI, shirt: '#1d4f8a' },
+    { id: 'm_barat_ekspedisi', name: 'Gudang Ekspedisi Sinar', zone: 'selatan', gx: 7.0, gz: 87.2, facingAngle: Math.PI, shirt: '#2b5485' },
+    { id: 'm_selatan_grosir', name: 'Sinarmart Grosir 24J', zone: 'utara', gx: 62.5, gz: 6.4, facingAngle: 0, shirt: '#184b96' },
+    { id: 'm_selatan_induk', name: 'Pasar Induk Sinar', zone: 'barat', gx: 4.5, gz: 17.5, facingAngle: Math.PI / 2, shirt: '#2b7858' },
   ];
 
   const merchantSpots: DeliverySpot[] = rawMerchants.map((m) => {
@@ -3510,9 +5523,13 @@ export function buildMiniBandungWorld(
     { id: 'c_gang_kosan', name: 'Kosan Gang RT 04', zone: 'timur', gx: 69.0, gz: 62.5, facingAngle: -Math.PI / 2, shirt: '#4e7c9e' },
     { id: 'c_gang_pos', name: 'Pos Ronda Melati', zone: 'timur', gx: 81.0, gz: 35.5, facingAngle: -Math.PI / 2, shirt: '#3c7a58' },
     { id: 'c_gang_timur', name: 'Rumah Ujung Gang Timur', zone: 'timur', gx: 90.5, gz: 41.0, facingAngle: -Math.PI / 2, shirt: '#d48238' },
-    { id: 'c_selatan_buah', name: 'Pasar Buah Selatan', zone: 'selatan', gx: 20.0, gz: 69.0, facingAngle: Math.PI, shirt: '#3f6e8f' },
+    { id: 'c_selatan_buah', name: 'Pasar Buah Selatan', zone: 'selatan', gx: 14.0, gz: 87.0, facingAngle: Math.PI, shirt: '#3f6e8f' },
     { id: 'c_selatan_taman', name: 'Taman Pasar Selatan', zone: 'selatan', gx: 46.2, gz: 84.4, facingAngle: 0, shirt: '#c95c40' },
-    { id: 'c_selatan_kopi', name: 'Kedai Kopi Selatan', zone: 'selatan', gx: 23.0, gz: 87.0, facingAngle: Math.PI, shirt: '#347d5a' },
+    { id: 'c_selatan_grosir', name: 'Sinarmart Grosir 24J', zone: 'utara', gx: 62.5, gz: 6.4, facingAngle: 0, shirt: '#184b96' },
+    { id: 'c_selatan_kopi', name: 'Kedai Kopi Selatan', zone: 'selatan', gx: 68.5, gz: 87.0, facingAngle: Math.PI, shirt: '#347d5a' },
+    { id: 'c_barat_terminal', name: 'Terminal Bus Sinarjaya', zone: 'selatan', gx: 15.2, gz: 76.8, facingAngle: Math.PI / 2, shirt: '#24588a' },
+    { id: 'c_barat_material', name: 'Mandor TB. Sinar Bangunan', zone: 'barat', gx: 30.2, gz: 55.5, facingAngle: -Math.PI / 2, shirt: '#8a3d2b' },
+    { id: 'c_utara_gor', name: 'GOR Sinarjaya', zone: 'utara', gx: 7.5, gz: 6.4, facingAngle: 0, shirt: '#1f6e68' },
   ];
 
   const deliverySpots: DeliverySpot[] = rawSpots.map((s, idx) => {
@@ -3573,6 +5590,10 @@ export function buildMiniBandungWorld(
     { x: outdoorCafeBay.x, z: outdoorCafeBay.z, radius: 10.5, name: 'Kopi Senja Outdoor' },
     { x: kopdarPos.x, z: kopdarPos.z, radius: 10.5, name: 'Basecamp Kopdar Motor' },
     { x: spbuCenter.x, z: spbuCenter.z, radius: 11.0, name: 'SPBU Sinarjaya' },
+    { x: terminalCenter.x, z: terminalCenter.z, radius: 13.5, name: 'Terminal Bus Sinarjaya' },
+    { x: materialCenter.x, z: materialCenter.z, radius: 12.5, name: 'TB. Sinar Bangunan' },
+    { x: grosirCenter.x, z: grosirCenter.z, radius: 13.0, name: 'Sinarmart Grosir 24J' },
+    { x: restBaratCenter.x + 4.0, z: restBaratCenter.z, radius: 11.0, name: 'Rest Area & Kuliner Barat' },
     { x: homeBay.x, z: homeBay.z, radius: 9.5, name: 'Kontrakan RT 04' },
   ];
 
@@ -3653,9 +5674,15 @@ export function buildMiniBandungWorld(
     updateScheduledVendors,
     constructionSites,
     updateConstructionSites,
+    roadworkSites,
+    roadworkCollider,
+    getActiveRoadwork,
+    updateRoadworkSites,
     bengkelPoint: { x: bengkelZonePos.x, z: bengkelZonePos.z, radius: 3.0 },
     bengkelMechanic,
     ibuKontrakan,
+    livingShopActors,
+    updateLivingShopActors,
     warkopSpots,
     halteSpots,
     outdoorCafePos,

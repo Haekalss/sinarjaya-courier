@@ -54,6 +54,9 @@ export interface HudCallbacks {
   onBuyEceranFuel: (useKasbon?: boolean) => void;
   onBuyFoodOrCoffee: (kind: 'coffee' | 'pkl' | 'meal', useKasbon?: boolean) => void;
   onBuyVendorDish: (facility: FacilitySpot, useKasbon?: boolean) => void;
+  onBuyMaterialKit: (kind: 'tools' | 'gloves', useKasbon?: boolean) => void;
+  onBuyClinicVitamin: (useKasbon?: boolean) => void;
+  onRequestTerminalOrder: () => void;
   onGetWarkopIntel: () => string;
   onCloseBengkel: () => void;
   onServiceMotor: (tier: 'light' | 'full', useKasbon?: boolean) => void;
@@ -1627,6 +1630,101 @@ export class BandungHudController {
           'btn-ghost',
           false,
           () => this.callbacks.onBuyFoodOrCoffee('coffee', true)
+        );
+      }
+    } else if (facility.type === 'terminal') {
+      this.facPlaqueCode.textContent = 'TERMINAL AKAP';
+      this.facPlaqueName.textContent = 'TERMINAL BUS SINARJAYA';
+      this.facTitle.textContent = 'Peron & Kios Terminal Bus';
+      this.facSubtitle.textContent = 'Ramai penumpang turun bus AKAP & titipan paket loket';
+      this.facStatusPill.textContent = `Stamina ${save.stamina}%`;
+
+      const canCoffee = save.cash >= SCOOTER_PHYSICS.coffeeCost;
+      const canSnack = save.cash >= SCOOTER_PHYSICS.pklSnackCost;
+      addAction(
+        'Ngetem Cari Penumpang / Paket Bus',
+        'Panggil kernet peron agar orderan terminal cepat masuk',
+        'Ngetem (Gratis)',
+        'btn-primary',
+        false,
+        () => this.callbacks.onRequestTerminalOrder()
+      );
+      addAction(
+        'Kopi Panas Kios Terminal (+35% Stamina)',
+        'Biar melek sambil tunggu bus AKAP masuk peron',
+        `Beli (${formatRupiah(SCOOTER_PHYSICS.coffeeCost)})`,
+        'btn-secondary',
+        !canCoffee,
+        () => this.callbacks.onBuyFoodOrCoffee('coffee', false)
+      );
+      addAction(
+        'Roti & Nasi Bungkus Peron (+35% Stamina)',
+        'Praktis dibawa sambil lanjut narik',
+        `Beli (${formatRupiah(SCOOTER_PHYSICS.pklSnackCost)})`,
+        'btn-secondary',
+        !canSnack,
+        () => this.callbacks.onBuyFoodOrCoffee('pkl', false)
+      );
+    } else if (facility.type === 'material') {
+      this.facPlaqueCode.textContent = 'TOKO MATERIAL';
+      this.facPlaqueName.textContent = 'TB. SINAR BANGUNAN';
+      this.facTitle.textContent = 'Kasir & Gudang Material';
+      this.facSubtitle.textContent = 'Tersedia perkakas darurat motor, semen, pasir & cat proyek';
+      this.facStatusPill.textContent = `Motor ${Math.round(save.durability)}%`;
+
+      const needRepair = save.durability < 99;
+      const canTools = needRepair && save.cash >= 8000;
+      const canGloves = save.cash >= 5000;
+      addAction(
+        'Paket Kunci & Tambal Darurat (+40% Kondisi Motor)',
+        needRepair ? 'Perbaikan darurat langsung di halaman material' : 'Kondisi motor sudah prima',
+        `Beli (${formatRupiah(8000)})`,
+        'btn-primary',
+        !canTools,
+        () => this.callbacks.onBuyMaterialKit('tools', false)
+      );
+      addAction(
+        'Sarung Tangan & Es Teh Proyek (+30% Stamina)',
+        'Biar pegangan stang mantap dan badan segar',
+        `Beli (${formatRupiah(5000)})`,
+        'btn-secondary',
+        !canGloves,
+        () => this.callbacks.onBuyMaterialKit('gloves', false)
+      );
+      if (needRepair && save.cash < 8000) {
+        addAction(
+          'Kasbon Kunci Darurat (+40% Kondisi Motor)',
+          `Dicatat ke hutang +10% (${formatRupiah(8800)})`,
+          'Pakai Kasbon',
+          'btn-ghost',
+          false,
+          () => this.callbacks.onBuyMaterialKit('tools', true)
+        );
+      }
+    } else if (facility.type === 'clinic') {
+      this.facPlaqueCode.textContent = 'APOTEK 24J';
+      this.facPlaqueName.textContent = 'KLINIK & APOTEK SINAR';
+      this.facTitle.textContent = 'Apotek & Vitamin Kurir 24J';
+      this.facSubtitle.textContent = 'Pulihkan tenaga cepat setelah kehujanan atau lembur';
+      this.facStatusPill.textContent = `Stamina ${save.stamina}%`;
+
+      const canVit = save.cash >= 7000;
+      addAction(
+        'Paket Vitamin & Tolak Angin (+55% Stamina)',
+        'Efektif cegah masuk angin dan bikin badan kembali bugar',
+        `Beli (${formatRupiah(7000)})`,
+        'btn-primary',
+        !canVit,
+        () => this.callbacks.onBuyClinicVitamin(false)
+      );
+      if (!canVit) {
+        addAction(
+          'Kasbon Vitamin Darurat (+55% Stamina)',
+          `Dicatat ke hutang +10% (${formatRupiah(7700)})`,
+          'Pakai Kasbon',
+          'btn-ghost',
+          false,
+          () => this.callbacks.onBuyClinicVitamin(true)
         );
       }
     }

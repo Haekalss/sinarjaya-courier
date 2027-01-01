@@ -6,6 +6,8 @@ import type {
   CourierProfile,
   FaceState,
   PackageType,
+  RoadworkPlotSpec,
+  RoadworkStage,
   ScheduledVendorSpec,
   SignalColor,
   TwistPerkId,
@@ -2629,28 +2631,80 @@ export function createAngsanaTree(
   const root = new THREE.Group();
   root.add(createContactAo(mats, 2.5 * scale, 2.5 * scale));
 
-  // Detailed textured bark trunk with subtle root flare.
-  const trunkGeom = mergeTaggedBoxes([
-    { geom: getSharedBoxGeometry(0.42 * scale, 2.2 * scale, 0.42 * scale), matIdx: 0, pos: [0, 1.1 * scale, 0] },
-    { geom: getSharedBoxGeometry(0.62 * scale, 0.36 * scale, 0.62 * scale), matIdx: 0, pos: [0, 0.18 * scale, 0] },
-  ]);
-  const trunk = new THREE.Mesh(trunkGeom, [mats.barkMat]);
+  const variant = Math.abs(Math.round(seed * 13)) % 3;
+  const s = scale;
+
+  // Grounded square stone planter box (bak pohon kotak) + chunky branching voxel bark trunk!
+  const trunkParts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    { geom: getSharedBoxGeometry(1.18 * s, 0.24 * s, 1.18 * s), matIdx: 1, pos: [0, 0.12 * s, 0] },
+    { geom: getSharedBoxGeometry(0.92 * s, 0.18 * s, 0.92 * s), matIdx: 2, pos: [0, 0.2 * s, 0] },
+    { geom: getSharedBoxGeometry(0.42 * s, 2.25 * s, 0.42 * s), matIdx: 0, pos: [0, 1.25 * s, 0] },
+  ];
+  if (variant === 0) {
+    // Sturdy angled voxel side branches supporting broad Angsana shade crown.
+    trunkParts.push(
+      { geom: getSharedBoxGeometry(0.24 * s, 0.65 * s, 0.24 * s), matIdx: 0, pos: [0.34 * s, 2.05 * s, 0.14 * s], rot: [0, 0, -0.45] },
+      { geom: getSharedBoxGeometry(0.24 * s, 0.62 * s, 0.24 * s), matIdx: 0, pos: [-0.32 * s, 1.98 * s, -0.16 * s], rot: [0, 0, 0.42] }
+    );
+  } else if (variant === 1) {
+    // Forked twin-branch voxel Tabebuya flowering street tree.
+    trunkParts.push(
+      { geom: getSharedBoxGeometry(0.24 * s, 0.78 * s, 0.24 * s), matIdx: 0, pos: [-0.28 * s, 2.15 * s, 0.22 * s], rot: [0.32, 0, 0.35] },
+      { geom: getSharedBoxGeometry(0.24 * s, 0.72 * s, 0.24 * s), matIdx: 0, pos: [0.28 * s, 2.1 * s, -0.2 * s], rot: [-0.3, 0, -0.35] }
+    );
+  }
+  const soilDark = mats.getFabricMat('#4a3a2b');
+  const trunk = new THREE.Mesh(mergeTaggedBoxes(trunkParts), [mats.barkMat, mats.stoneTrimMat, soilDark]);
   trunk.castShadow = true;
+  trunk.receiveShadow = true;
   root.add(trunk);
 
-  // Merged 3-tier organic foliage crown with pixel leaf texture (1 draw call for entire canopy!).
+  // Strictly blocky voxel multi-cluster foliage canopies (3 distinct Indonesian urban tree species!).
   const canopyPivot = new THREE.Group();
-  canopyPivot.position.y = 2.1 * scale;
+  canopyPivot.position.y = 2.15 * s;
   root.add(canopyPivot);
 
-  const canopyGeom = mergeTaggedBoxes([
-    { geom: getSharedBoxGeometry(2.45 * scale, 0.95 * scale, 2.45 * scale), matIdx: 0, pos: [0, 0.45 * scale, 0] },
-    { geom: getSharedBoxGeometry(1.9 * scale, 0.85 * scale, 1.9 * scale), matIdx: 1, pos: [0.16 * scale, 1.12 * scale, -0.1 * scale] },
-    { geom: getSharedBoxGeometry(1.25 * scale, 0.55 * scale, 1.25 * scale), matIdx: 1, pos: [-0.2 * scale, 1.62 * scale, 0.15 * scale] },
-  ]);
-  const canopyMesh = new THREE.Mesh(canopyGeom, [mats.foliageLowerMat, mats.foliageUpperMat]);
-  canopyMesh.castShadow = true;
-  canopyPivot.add(canopyMesh);
+  if (variant === 0) {
+    // Species A: Lush multi-cluster voxel Angsana shade tree (7 asymmetrical stepped cubes!).
+    const canopyGeom = mergeTaggedBoxes([
+      { geom: getSharedBoxGeometry(2.25 * s, 0.78 * s, 2.15 * s), matIdx: 0, pos: [0, 0.42 * s, 0] },
+      { geom: getSharedBoxGeometry(1.35 * s, 0.72 * s, 1.35 * s), matIdx: 0, pos: [0.78 * s, 0.52 * s, 0.45 * s] },
+      { geom: getSharedBoxGeometry(1.25 * s, 0.68 * s, 1.3 * s), matIdx: 0, pos: [-0.75 * s, 0.48 * s, -0.42 * s] },
+      { geom: getSharedBoxGeometry(1.75 * s, 0.72 * s, 1.65 * s), matIdx: 1, pos: [0.12 * s, 1.05 * s, -0.08 * s] },
+      { geom: getSharedBoxGeometry(1.12 * s, 0.58 * s, 1.12 * s), matIdx: 1, pos: [-0.55 * s, 1.12 * s, 0.48 * s] },
+      { geom: getSharedBoxGeometry(1.05 * s, 0.52 * s, 1.05 * s), matIdx: 1, pos: [0.22 * s, 1.56 * s, 0.1 * s] },
+    ]);
+    const canopyMesh = new THREE.Mesh(canopyGeom, [mats.foliageLowerMat, mats.foliageUpperMat]);
+    canopyMesh.castShadow = true;
+    canopyPivot.add(canopyMesh);
+  } else if (variant === 1) {
+    // Species B: Voxel Tabebuya tree dotted with crisp blocky yellow/pink flower clusters!
+    const blossomMat = mats.getFabricMat(Math.round(seed * 7) % 2 === 0 ? '#f0c446' : '#e88aa6');
+    const canopyGeom = mergeTaggedBoxes([
+      { geom: getSharedBoxGeometry(2.1 * s, 0.7 * s, 2.05 * s), matIdx: 0, pos: [0, 0.45 * s, 0] },
+      { geom: getSharedBoxGeometry(1.55 * s, 0.66 * s, 1.55 * s), matIdx: 1, pos: [-0.15 * s, 1.02 * s, 0.12 * s] },
+      { geom: getSharedBoxGeometry(0.95 * s, 0.48 * s, 0.95 * s), matIdx: 1, pos: [0.2 * s, 1.48 * s, -0.1 * s] },
+      // Blocky blossom accents across crown corners
+      { geom: getSharedBoxGeometry(0.68 * s, 0.36 * s, 0.68 * s), matIdx: 2, pos: [0.85 * s, 0.72 * s, 0.58 * s] },
+      { geom: getSharedBoxGeometry(0.64 * s, 0.36 * s, 0.64 * s), matIdx: 2, pos: [-0.82 * s, 0.75 * s, -0.45 * s] },
+      { geom: getSharedBoxGeometry(0.58 * s, 0.34 * s, 0.58 * s), matIdx: 2, pos: [-0.35 * s, 1.38 * s, 0.55 * s] },
+      { geom: getSharedBoxGeometry(0.54 * s, 0.32 * s, 0.54 * s), matIdx: 2, pos: [0.48 * s, 1.32 * s, -0.52 * s] },
+    ]);
+    const canopyMesh = new THREE.Mesh(canopyGeom, [mats.foliageLowerMat, mats.foliageUpperMat, blossomMat]);
+    canopyMesh.castShadow = true;
+    canopyPivot.add(canopyMesh);
+  } else {
+    // Species C: Tall stepped Ketapang Kencana / Cemara voxel tier tree (4 crisp layered square tiers!).
+    const canopyGeom = mergeTaggedBoxes([
+      { geom: getSharedBoxGeometry(2.35 * s, 0.46 * s, 2.35 * s), matIdx: 0, pos: [0, 0.25 * s, 0] },
+      { geom: getSharedBoxGeometry(1.85 * s, 0.46 * s, 1.85 * s), matIdx: 0, pos: [0, 0.82 * s, 0] },
+      { geom: getSharedBoxGeometry(1.32 * s, 0.44 * s, 1.32 * s), matIdx: 1, pos: [0, 1.36 * s, 0] },
+      { geom: getSharedBoxGeometry(0.76 * s, 0.44 * s, 0.76 * s), matIdx: 1, pos: [0, 1.86 * s, 0] },
+    ]);
+    const canopyMesh = new THREE.Mesh(canopyGeom, [mats.foliageLowerMat, mats.foliageUpperMat]);
+    canopyMesh.castShadow = true;
+    canopyPivot.add(canopyMesh);
+  }
 
   return { root, canopyPivot, phase: seed };
 }
@@ -4847,4 +4901,1430 @@ export function createIntroRoomDiorama(
       actor.applyProfile(profile);
     },
   };
+}
+
+// =============================================================================
+// LARGE PERIMETER ANCHOR COMPLEXES (Terminal, Toko Material, Gudang, GOR, Pasar Induk, Pabrik/Pool)
+// =============================================================================
+
+export interface MegaCompoundBuilt {
+  root: THREE.Group;
+  fadeableBuilding?: {
+    mesh: THREE.Mesh;
+    opaqueMaterials: THREE.Material[];
+    cutawayMaterials: THREE.Material[];
+    localBounds: THREE.Box3;
+  };
+  subColliders: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+    kind: 'building' | 'prop';
+    tag: string;
+  }[];
+}
+
+// 1. MASSIVE Full-Block Drive-In Terminal Bus Sinarjaya (~18.4m x 18.4m: grand vaulted concourse, 9.4m clock tower, 3 AKAP Buses, Angkot, Loket, Kios & Pos Retribusi!).
+export function createMegaTerminalCompound(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): MegaCompoundBuilt {
+  const root = new THREE.Group();
+  const transitBlue = mats.getFabricMat('#1b4c8a');
+  const transitYellow = mats.getFabricMat('#f0b132');
+  const concreteLight = mats.getFabricMat('#c7cdd4');
+  const asphaltApron = mats.getFabricMat('#353e4a');
+  const busBlue = mats.getFabricMat('#1d6c8c');
+  const busRed = mats.getFabricMat('#b8342b');
+  const busEmerald = mats.getFabricMat('#1e7a56');
+  const angkotGreen = mats.getFabricMat('#20824d');
+  const barrierRed = mats.getFabricMat('#d93829');
+  const creamWhite = mats.getFabricMat('#f0ece0');
+  const kiosOrange = mats.getFabricMat('#d97828');
+  const boardLed = mats.getFabricMat('#182436');
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    // Massive 18.4m x 18.4m dark asphalt bus emplasemen + yellow parking bay dividers & zebra crossing!
+    { geom: getSharedBoxGeometry(18.4, 0.08, 18.4), matIdx: 3, pos: [0, 0.04, 0] },
+    // Yellow bus bay lines & drive-through lane markings
+    { geom: getSharedBoxGeometry(0.18, 0.1, 5.4), matIdx: 1, pos: [-8.1, 0.05, 0.7] },
+    { geom: getSharedBoxGeometry(0.18, 0.1, 5.4), matIdx: 1, pos: [-2.75, 0.05, 0.7] },
+    { geom: getSharedBoxGeometry(0.18, 0.1, 5.4), matIdx: 1, pos: [2.45, 0.05, 0.7] },
+    { geom: getSharedBoxGeometry(0.18, 0.1, 5.4), matIdx: 1, pos: [8.0, 0.05, 0.7] },
+    // White pedestrian zebra stripes linking Peron -> bus bays
+    { geom: getSharedBoxGeometry(1.1, 0.1, 0.34), matIdx: 9, pos: [-4.6, 0.052, -3.5] },
+    { geom: getSharedBoxGeometry(1.1, 0.1, 0.34), matIdx: 9, pos: [-2.6, 0.052, -3.5] },
+    { geom: getSharedBoxGeometry(1.1, 0.1, 0.34), matIdx: 9, pos: [-0.6, 0.052, -3.5] },
+    { geom: getSharedBoxGeometry(1.1, 0.1, 0.34), matIdx: 9, pos: [1.4, 0.052, -3.5] },
+    { geom: getSharedBoxGeometry(1.1, 0.1, 0.34), matIdx: 9, pos: [3.4, 0.052, -3.5] },
+    // Perimeter low safety curbs (leaving wide West entry & wide South drive-in exit completely open!)
+    { geom: getSharedBoxGeometry(18.4, 0.24, 0.35), matIdx: 2, pos: [0, 0.12, -9.02] },
+    { geom: getSharedBoxGeometry(0.35, 0.24, 18.4), matIdx: 2, pos: [9.02, 0.12, 0] },
+    { geom: getSharedBoxGeometry(0.35, 0.24, 6.2), matIdx: 2, pos: [-9.02, 0.12, -6.1] },
+    { geom: getSharedBoxGeometry(5.2, 0.24, 0.35), matIdx: 2, pos: [6.5, 0.12, 9.02] },
+
+    // Elevated Concrete Boarding Peron along full North Concourse (16.4m wide!)
+    { geom: getSharedBoxGeometry(16.4, 0.3, 3.6), matIdx: 2, pos: [0, 0.15, -6.7] },
+    { geom: getSharedBoxGeometry(16.4, 0.08, 0.22), matIdx: 1, pos: [0, 0.31, -4.96] },
+
+    // Grand Stepped Vaulted Terminal Roof Canopy spanning entire concourse + overhanging peron!
+    { geom: getSharedBoxGeometry(16.8, 0.32, 6.2), matIdx: 0, pos: [0, 4.45, -6.1] },
+    { geom: getSharedBoxGeometry(15.2, 0.52, 3.8), matIdx: 0, pos: [0, 4.92, -6.5] },
+    { geom: getSharedBoxGeometry(17.0, 0.2, 6.3), matIdx: 1, pos: [0, 4.22, -6.1] },
+    // Open steel-truss yellow terminal columns (airy, clearly a grand bus station!)
+    { geom: getSharedBoxGeometry(0.34, 4.2, 0.34), matIdx: 1, pos: [-7.7, 2.1, -8.3] },
+    { geom: getSharedBoxGeometry(0.34, 4.2, 0.34), matIdx: 1, pos: [-3.8, 2.1, -8.3] },
+    { geom: getSharedBoxGeometry(0.34, 4.2, 0.34), matIdx: 1, pos: [0.2, 2.1, -8.3] },
+    { geom: getSharedBoxGeometry(0.34, 4.2, 0.34), matIdx: 1, pos: [4.2, 2.1, -8.3] },
+    { geom: getSharedBoxGeometry(0.34, 4.2, 0.34), matIdx: 1, pos: [7.7, 2.1, -8.3] },
+    { geom: getSharedBoxGeometry(0.3, 4.2, 0.3), matIdx: 4, pos: [-7.7, 2.1, -3.5] },
+    { geom: getSharedBoxGeometry(0.3, 4.2, 0.3), matIdx: 4, pos: [-2.5, 2.1, -3.5] },
+    { geom: getSharedBoxGeometry(0.3, 4.2, 0.3), matIdx: 4, pos: [2.5, 2.1, -3.5] },
+    { geom: getSharedBoxGeometry(0.3, 4.2, 0.3), matIdx: 4, pos: [7.7, 2.1, -3.5] },
+
+    // Iconic 9.2m Tall Terminal Clock & Dispatch Control Tower (North-West!)
+    { geom: getSharedBoxGeometry(2.8, 8.6, 2.6), matIdx: 9, pos: [-6.8, 4.3, -7.1] },
+    { geom: getSharedBoxGeometry(3.15, 0.45, 2.95), matIdx: 0, pos: [-6.8, 8.8, -7.1] },
+    { geom: getSharedBoxGeometry(3.2, 0.16, 3.0), matIdx: 1, pos: [-6.8, 8.48, -7.1] },
+    // Clock face South + West + roof beacon spire
+    { geom: getSharedBoxGeometry(1.75, 1.55, 0.16), matIdx: 5, pos: [-6.8, 7.1, -5.76] },
+    { geom: getSharedBoxGeometry(0.14, 0.56, 0.2), matIdx: 4, pos: [-6.8, 7.28, -5.68] },
+    { geom: getSharedBoxGeometry(0.46, 0.12, 0.2), matIdx: 4, pos: [-6.62, 7.1, -5.68] },
+    { geom: getSharedBoxGeometry(0.16, 1.55, 1.75), matIdx: 5, pos: [-8.24, 7.1, -7.1] },
+    { geom: getSharedBoxGeometry(0.22, 1.15, 0.22), matIdx: 4, pos: [-6.8, 9.55, -7.1] },
+    { geom: getSharedBoxGeometry(0.42, 0.35, 0.42), matIdx: 10, pos: [-6.8, 10.15, -7.1] },
+
+    // Open-front Loket Tiket AKAP & Informasi Hall (center-left peron)
+    { geom: getSharedBoxGeometry(4.4, 2.6, 2.1), matIdx: 9, pos: [-1.8, 1.6, -7.25] },
+    { geom: getSharedBoxGeometry(3.6, 1.15, 0.16), matIdx: 5, pos: [-1.8, 1.95, -6.16] },
+    { geom: getSharedBoxGeometry(3.8, 0.18, 0.46), matIdx: 1, pos: [-1.8, 1.32, -6.02] },
+    // Glowing LED Departure Schedule Board suspended above Peron
+    { geom: getSharedBoxGeometry(3.4, 0.9, 0.18), matIdx: 12, pos: [1.1, 3.35, -5.85] },
+    { geom: getSharedBoxGeometry(2.8, 0.12, 0.22), matIdx: 1, pos: [1.1, 3.55, -5.82] },
+    { geom: getSharedBoxGeometry(2.4, 0.1, 0.22), matIdx: 5, pos: [0.9, 3.32, -5.82] },
+    { geom: getSharedBoxGeometry(2.6, 0.1, 0.22), matIdx: 1, pos: [1.0, 3.1, -5.82] },
+
+    // Kios Minuman & Roti Terminal (right peron — lively warm awning + wooden snack counter!)
+    { geom: getSharedBoxGeometry(3.8, 2.45, 2.0), matIdx: 9, pos: [4.2, 1.52, -7.25] },
+    { geom: getSharedBoxGeometry(4.1, 0.28, 1.3), matIdx: 11, pos: [4.2, 2.68, -6.05] },
+    { geom: getSharedBoxGeometry(3.4, 0.95, 0.65), matIdx: 11, pos: [4.2, 0.78, -6.0] },
+    { geom: getSharedBoxGeometry(0.42, 0.55, 0.42), matIdx: 1, pos: [3.2, 1.48, -5.98] },
+    { geom: getSharedBoxGeometry(0.38, 0.48, 0.38), matIdx: 6, pos: [3.85, 1.44, -5.98] },
+    { geom: getSharedBoxGeometry(0.44, 0.52, 0.42), matIdx: 10, pos: [4.55, 1.46, -5.98] },
+
+    // Orange Terminal Passenger Waiting Benches + Suitcases on Peron!
+    { geom: getSharedBoxGeometry(2.3, 0.46, 0.56), matIdx: 1, pos: [-4.6, 0.53, -5.55] },
+    { geom: getSharedBoxGeometry(2.3, 0.46, 0.56), matIdx: 1, pos: [1.1, 0.53, -5.55] },
+    { geom: getSharedBoxGeometry(2.2, 0.46, 0.56), matIdx: 1, pos: [6.8, 0.53, -5.55] },
+    { geom: getSharedBoxGeometry(0.54, 0.62, 0.34), matIdx: 6, pos: [-3.25, 0.61, -5.5] },
+    { geom: getSharedBoxGeometry(0.48, 0.52, 0.32), matIdx: 10, pos: [7.95, 0.56, -5.45] },
+
+    // Pos Retribusi & Red-White Entry Portal Gate at South-West Driveway!
+    { geom: getSharedBoxGeometry(1.75, 2.35, 1.75), matIdx: 0, pos: [-7.0, 1.18, 6.8] },
+    { geom: getSharedBoxGeometry(2.05, 0.24, 2.05), matIdx: 1, pos: [-7.0, 2.46, 6.8] },
+    { geom: getSharedBoxGeometry(1.1, 0.85, 0.16), matIdx: 5, pos: [-7.0, 1.56, 7.68] },
+    { geom: getSharedBoxGeometry(0.16, 0.85, 1.1), matIdx: 5, pos: [-6.12, 1.56, 6.8] },
+    { geom: getSharedBoxGeometry(2.7, 0.14, 0.14), matIdx: 10, pos: [-4.9, 1.25, 7.15], rot: [0, 0, 0.26] },
+
+    // BIG INTERCITY AKAP BUS #1: Executive Blue-Yellow AC Bus (Bay 1!)
+    { geom: getSharedBoxGeometry(5.5, 2.15, 1.92), matIdx: 6, pos: [-5.4, 1.52, 0.8], rot: [0, 0.34, 0] },
+    { geom: getSharedBoxGeometry(5.54, 0.28, 1.96), matIdx: 1, pos: [-5.4, 1.08, 0.8], rot: [0, 0.34, 0] },
+    { geom: getSharedBoxGeometry(2.5, 0.32, 1.28), matIdx: 9, pos: [-5.4, 2.74, 0.8], rot: [0, 0.34, 0] },
+    { geom: getSharedBoxGeometry(4.7, 0.72, 1.98), matIdx: 5, pos: [-5.4, 2.0, 0.8], rot: [0, 0.34, 0] },
+    { geom: getSharedBoxGeometry(0.78, 0.64, 2.04), matIdx: 4, pos: [-6.95, 0.44, 1.35], rot: [0, 0.34, 0] },
+    { geom: getSharedBoxGeometry(0.78, 0.64, 2.04), matIdx: 4, pos: [-3.85, 0.44, 0.25], rot: [0, 0.34, 0] },
+
+    // BIG INTERCITY AKAP BUS #2: Red-Cream Patas Bus (Bay 2!)
+    { geom: getSharedBoxGeometry(5.4, 2.1, 1.9), matIdx: 7, pos: [-0.2, 1.48, 0.6], rot: [0, 0.36, 0] },
+    { geom: getSharedBoxGeometry(5.44, 0.34, 1.94), matIdx: 9, pos: [-0.2, 1.72, 0.6], rot: [0, 0.36, 0] },
+    { geom: getSharedBoxGeometry(2.3, 0.28, 1.2), matIdx: 9, pos: [-0.2, 2.66, 0.6], rot: [0, 0.36, 0] },
+    { geom: getSharedBoxGeometry(4.55, 0.68, 1.96), matIdx: 5, pos: [-0.2, 1.96, 0.6], rot: [0, 0.36, 0] },
+    { geom: getSharedBoxGeometry(0.76, 0.62, 2.02), matIdx: 4, pos: [-1.72, 0.43, 1.18], rot: [0, 0.36, 0] },
+    { geom: getSharedBoxGeometry(0.76, 0.62, 2.02), matIdx: 4, pos: [1.32, 0.43, 0.02], rot: [0, 0.36, 0] },
+
+    // BIG INTERCITY AKAP BUS #3: Emerald-White Pariwisata Bus (Bay 3!)
+    { geom: getSharedBoxGeometry(5.3, 2.05, 1.88), matIdx: 8, pos: [5.2, 1.46, 0.5], rot: [0, 0.3, 0] },
+    { geom: getSharedBoxGeometry(5.34, 0.3, 1.92), matIdx: 9, pos: [5.2, 1.04, 0.5], rot: [0, 0.3, 0] },
+    { geom: getSharedBoxGeometry(2.2, 0.26, 1.18), matIdx: 9, pos: [5.2, 2.6, 0.5], rot: [0, 0.3, 0] },
+    { geom: getSharedBoxGeometry(4.5, 0.68, 1.94), matIdx: 5, pos: [5.2, 1.92, 0.5], rot: [0, 0.3, 0] },
+    { geom: getSharedBoxGeometry(0.74, 0.6, 2.0), matIdx: 4, pos: [3.7, 0.42, 0.96], rot: [0, 0.3, 0] },
+    { geom: getSharedBoxGeometry(0.74, 0.6, 2.0), matIdx: 4, pos: [6.7, 0.42, 0.04], rot: [0, 0.3, 0] },
+
+    // Green Feeder Angkot parked at East Drop-off Bay!
+    { geom: getSharedBoxGeometry(2.9, 1.38, 1.38), matIdx: 13, pos: [6.6, 1.02, 5.8], rot: [0, -0.22, 0] },
+    { geom: getSharedBoxGeometry(2.94, 0.18, 1.42), matIdx: 1, pos: [6.6, 0.88, 5.8], rot: [0, -0.22, 0] },
+    { geom: getSharedBoxGeometry(2.2, 0.44, 1.44), matIdx: 5, pos: [6.6, 1.34, 5.8], rot: [0, -0.22, 0] },
+  ];
+
+  const mainMesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    transitBlue,
+    transitYellow,
+    concreteLight,
+    asphaltApron,
+    sharedDarkMetalMat,
+    mats.windowMat,
+    busBlue,
+    busRed,
+    busEmerald,
+    creamWhite,
+    barrierRed,
+    kiosOrange,
+    boardLed,
+    angkotGreen,
+  ]);
+  mainMesh.castShadow = true;
+  mainMesh.receiveShadow = true;
+  root.add(mainMesh);
+
+  if (texPack) {
+    // Grand Front Terminal Fascia Board facing South (into the huge bus emplasemen & Jl. Pasar Selatan!)
+    attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'TERMINAL BUS SINARJAYA', bg: '#153d73', fg: '#ffffff', accent: '#f2be42' },
+      9.4,
+      1.05,
+      0.8,
+      5.25,
+      -2.92
+    );
+    // Secondary Side Signboard facing West toward Jl. Arteri Barat
+    const sideSign = attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'TERMINAL BUS', bg: '#153d73', fg: '#ffffff', accent: '#f2be42' },
+      4.6,
+      0.78,
+      -8.55,
+      4.95,
+      -6.1
+    );
+    sideSign.rotation.y = -Math.PI / 2;
+    // Loket & Kios sub-signs on peron
+    attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'LOKET TIKET AKAP', bg: '#1b4c8a', fg: '#fff8e6', accent: '#f2be42' },
+      3.4,
+      0.48,
+      -1.8,
+      3.08,
+      -6.1
+    );
+    attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'KIOS TERMINAL', bg: '#a84819', fg: '#fff8e6', accent: '#f5c445' },
+      3.1,
+      0.46,
+      4.2,
+      3.02,
+      -5.42
+    );
+  }
+
+  return {
+    root,
+    subColliders: [
+      { minX: -8.3, maxX: 8.3, minZ: -8.6, maxZ: -4.8, kind: 'building', tag: 'Gedung Terminal Bus Sinarjaya' },
+      { minX: -8.0, maxX: -6.0, minZ: 5.8, maxZ: 7.8, kind: 'building', tag: 'Pos Retribusi Terminal' },
+      { minX: -7.9, maxX: -2.9, minZ: -0.9, maxZ: 2.5, kind: 'prop', tag: 'Bus AKAP Biru' },
+      { minX: -2.6, maxX: 2.2, minZ: -1.1, maxZ: 2.3, kind: 'prop', tag: 'Bus AKAP Merah' },
+      { minX: 2.7, maxX: 7.7, minZ: -1.2, maxZ: 2.2, kind: 'prop', tag: 'Bus AKAP Hijau' },
+      { minX: 5.2, maxX: 8.0, minZ: 4.8, maxZ: 6.8, kind: 'prop', tag: 'Angkot Feeder Terminal' },
+    ],
+  };
+}
+
+// 2. MASSIVE Full-Block Dirty & Gritty TB. Sinar Bangunan (18.4m x 15.2m: muddy drive-in yard, warehouse + open hardware counter, open steel cement hangar, giant voxel sand/gravel quarry, red bricks, culvert pipes, 3 heavy trucks!).
+export function createMegaMaterialDepotCompound(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): MegaCompoundBuilt {
+  const root = new THREE.Group();
+  const dirtySlab = mats.getFabricMat('#6e685f');
+  const mudDirt = mats.getFabricMat('#614a34');
+  const dustGray = mats.getFabricMat('#a39f97');
+  const brickRed = mats.getFabricMat('#b8442e');
+  const sandGold = mats.getFabricMat('#cfa45c');
+  const roofRust = mats.getFabricMat('#823526');
+  const wallWeathered = mats.getFabricMat('#d6ceb8');
+  const truckYellow = mats.getFabricMat('#eab026');
+  const truckTeal = mats.getFabricMat('#276c7a');
+  const drumBlue = mats.getFabricMat('#2568a8');
+  const paintRed = mats.getFabricMat('#d43f35');
+  const truckWhite = mats.getFabricMat('#ecefe9');
+  const gravelDark = mats.getFabricMat('#52565e');
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    // Massive 18.4m x 15.2m stained dirty concrete builders' yard + muddy dirt spills, cement dust, sand trails & tire tracks!
+    { geom: getSharedBoxGeometry(18.4, 0.1, 15.2), matIdx: 0, pos: [0, 0.05, 0] },
+    { geom: getSharedBoxGeometry(6.8, 0.13, 4.4), matIdx: 1, pos: [-5.2, 0.065, 4.4] },
+    { geom: getSharedBoxGeometry(5.6, 0.13, 3.6), matIdx: 1, pos: [1.4, 0.065, 4.6] },
+    { geom: getSharedBoxGeometry(4.8, 0.13, 2.8), matIdx: 1, pos: [-5.5, 0.065, -0.6] },
+    { geom: getSharedBoxGeometry(5.2, 0.14, 3.2), matIdx: 2, pos: [5.4, 0.07, -2.2] },
+    { geom: getSharedBoxGeometry(4.6, 0.14, 2.4), matIdx: 4, pos: [-4.2, 0.07, 2.2] },
+    { geom: getSharedBoxGeometry(3.8, 0.13, 1.9), matIdx: 2, pos: [-1.4, 0.065, -1.6] },
+    // Muddy truck tire-track smears across the drive-in lane
+    { geom: getSharedBoxGeometry(11.5, 0.125, 0.55), matIdx: 1, pos: [-1.8, 0.062, 0.8] },
+    { geom: getSharedBoxGeometry(11.5, 0.125, 0.55), matIdx: 1, pos: [-1.8, 0.062, -0.4] },
+
+    // GIANT Main Hardware Warehouse & Open Sales Counter (North-West 10.4m x 4.6m!)
+    { geom: getSharedBoxGeometry(10.2, 3.9, 3.6), matIdx: 6, pos: [-3.4, 2.0, -5.2] },
+    { geom: getSharedBoxGeometry(10.8, 0.65, 4.2), matIdx: 5, pos: [-3.4, 4.25, -5.2] },
+    // Wide open front corrugated storefront awning sheltering display racks & cashier!
+    { geom: getSharedBoxGeometry(10.6, 0.2, 2.0), matIdx: 5, pos: [-3.4, 3.18, -2.6] },
+    { geom: getSharedBoxGeometry(0.22, 3.15, 0.22), matIdx: 10, pos: [-8.3, 1.62, -1.75] },
+    { geom: getSharedBoxGeometry(0.22, 3.15, 0.22), matIdx: 10, pos: [-3.4, 1.62, -1.75] },
+    { geom: getSharedBoxGeometry(0.22, 3.15, 0.22), matIdx: 10, pos: [1.5, 1.62, -1.75] },
+    // Open iron rolling shutter & dusty sales counter desk + hardware displays
+    { geom: getSharedBoxGeometry(4.2, 2.2, 0.16), matIdx: 2, pos: [-5.6, 1.25, -3.36] },
+    { geom: getSharedBoxGeometry(3.4, 1.0, 0.72), matIdx: 11, pos: [-1.8, 0.58, -2.9] },
+    // Stacks of colorful paint buckets (red, yellow, blue, white) & upright PVC pipe racks!
+    { geom: getSharedBoxGeometry(0.46, 0.52, 0.46), matIdx: 13, pos: [-7.4, 0.36, -2.7] },
+    { geom: getSharedBoxGeometry(0.46, 0.52, 0.46), matIdx: 7, pos: [-6.8, 0.36, -2.7] },
+    { geom: getSharedBoxGeometry(0.46, 0.52, 0.46), matIdx: 9, pos: [-6.2, 0.36, -2.7] },
+    { geom: getSharedBoxGeometry(0.44, 0.48, 0.44), matIdx: 14, pos: [-7.1, 0.86, -2.7] },
+    { geom: getSharedBoxGeometry(0.44, 0.48, 0.44), matIdx: 13, pos: [-6.5, 0.86, -2.7] },
+    { geom: getSharedBoxGeometry(0.22, 2.4, 0.22), matIdx: 14, pos: [0.6, 1.3, -2.8] },
+    { geom: getSharedBoxGeometry(0.22, 2.6, 0.22), matIdx: 2, pos: [0.95, 1.4, -2.8] },
+    { geom: getSharedBoxGeometry(0.22, 2.2, 0.22), matIdx: 14, pos: [1.28, 1.2, -2.8] },
+
+    // TALL Open-Sided Steel Material Hangar / Los Semen (North-East 5.8m x 5.2m!)
+    { geom: getSharedBoxGeometry(6.0, 0.28, 5.4), matIdx: 5, pos: [5.7, 4.45, -4.6] },
+    { geom: getSharedBoxGeometry(0.26, 4.35, 0.26), matIdx: 10, pos: [2.9, 2.22, -7.0] },
+    { geom: getSharedBoxGeometry(0.26, 4.35, 0.26), matIdx: 10, pos: [8.45, 2.22, -7.0] },
+    { geom: getSharedBoxGeometry(0.26, 4.35, 0.26), matIdx: 10, pos: [2.9, 2.22, -2.1] },
+    { geom: getSharedBoxGeometry(0.26, 4.35, 0.26), matIdx: 10, pos: [8.45, 2.22, -2.1] },
+    // Towering Pallets of Gray Cement Sacks, Batako Concrete Blocks, Timber Beams & Blue Water Drums inside hangar!
+    { geom: getSharedBoxGeometry(2.2, 1.45, 1.65), matIdx: 2, pos: [4.3, 0.82, -5.6] },
+    { geom: getSharedBoxGeometry(2.0, 1.18, 1.5), matIdx: 2, pos: [6.8, 0.69, -5.6] },
+    { geom: getSharedBoxGeometry(1.9, 1.05, 1.35), matIdx: 15, pos: [4.3, 0.62, -3.5] },
+    { geom: getSharedBoxGeometry(2.4, 0.72, 1.1), matIdx: 11, pos: [6.9, 0.46, -3.6] },
+    { geom: getSharedBoxGeometry(0.6, 0.92, 0.6), matIdx: 9, pos: [2.6, 0.56, -5.8] },
+    { geom: getSharedBoxGeometry(0.6, 0.92, 0.6), matIdx: 9, pos: [2.6, 0.56, -4.95] },
+
+    // MASSIVE Outdoor Quarry Stockpile Yard (South-West!)
+    // 4-Tier Stepped VOXEL Golden Sand Mountain (Gunung Pasir Cor 4.2m x 3.2m x 2.25m!)
+    { geom: getSharedBoxGeometry(4.2, 0.62, 3.2), matIdx: 4, pos: [-6.1, 0.4, 4.9] },
+    { geom: getSharedBoxGeometry(3.2, 0.6, 2.4), matIdx: 4, pos: [-6.1, 1.0, 4.9] },
+    { geom: getSharedBoxGeometry(2.1, 0.56, 1.6), matIdx: 4, pos: [-6.1, 1.58, 4.9] },
+    { geom: getSharedBoxGeometry(1.1, 0.46, 0.9), matIdx: 4, pos: [-6.1, 2.08, 4.9] },
+    // Wooden Sand Sieve (Ayakan Pasir) + Red Wheelbarrow (Gerobak Dorong) beside sand mound!
+    { geom: getSharedBoxGeometry(1.15, 0.14, 1.55), matIdx: 11, pos: [-3.9, 0.78, 3.45], rot: [0.55, 0.2, 0] },
+    { geom: getSharedBoxGeometry(0.86, 0.44, 0.62), matIdx: 13, pos: [-3.6, 0.48, 2.75], rot: [0, -0.4, 0] },
+    { geom: getSharedBoxGeometry(0.32, 0.32, 0.22), matIdx: 10, pos: [-3.18, 0.22, 2.55] },
+    // Dark Split-Stone Gravel Mound (Batu Split) + Stacked Red Bricks (Bata Merah) + Concrete Culvert Pipes!
+    { geom: getSharedBoxGeometry(2.5, 0.58, 2.1), matIdx: 15, pos: [-6.8, 0.38, 2.7] },
+    { geom: getSharedBoxGeometry(1.65, 0.5, 1.4), matIdx: 15, pos: [-6.8, 0.92, 2.7] },
+    { geom: getSharedBoxGeometry(0.9, 0.38, 0.8), matIdx: 15, pos: [-6.8, 1.36, 2.7] },
+    { geom: getSharedBoxGeometry(1.65, 1.05, 1.15), matIdx: 3, pos: [-3.3, 0.62, 6.1] },
+    { geom: getSharedBoxGeometry(1.3, 0.78, 0.95), matIdx: 3, pos: [-4.9, 0.49, 6.4] },
+    { geom: getSharedBoxGeometry(0.5, 0.26, 0.4), matIdx: 3, pos: [-4.1, 0.23, 6.95] },
+    { geom: getSharedBoxGeometry(0.96, 0.96, 1.25), matIdx: 2, pos: [-8.1, 0.58, 5.8] },
+    { geom: getSharedBoxGeometry(0.96, 0.96, 1.25), matIdx: 2, pos: [-8.1, 0.58, 4.4] },
+
+    // HEAVY VEHICLE #1: Classic Yellow-Cab Indonesian Colt Diesel Dump Truck overflowing with sand!
+    { geom: getSharedBoxGeometry(1.52, 1.78, 1.82), matIdx: 7, pos: [1.55, 1.36, 4.15], rot: [0, 0.2, 0] },
+    { geom: getSharedBoxGeometry(0.18, 0.7, 1.62), matIdx: 12, pos: [2.32, 1.66, 4.0], rot: [0, 0.2, 0] },
+    { geom: getSharedBoxGeometry(3.15, 1.28, 1.86), matIdx: 11, pos: [-0.72, 1.18, 4.62], rot: [0, 0.2, 0] },
+    { geom: getSharedBoxGeometry(2.65, 0.62, 1.56), matIdx: 4, pos: [-0.72, 2.02, 4.62], rot: [0, 0.2, 0] },
+    { geom: getSharedBoxGeometry(0.74, 0.66, 1.98), matIdx: 10, pos: [1.5, 0.46, 4.15], rot: [0, 0.2, 0] },
+    { geom: getSharedBoxGeometry(0.74, 0.66, 1.98), matIdx: 10, pos: [-1.25, 0.46, 4.74], rot: [0, 0.2, 0] },
+
+    // HEAVY VEHICLE #2: Teal Engkel Flatbed Material Truck loaded with cement sacks & long iron rebar!
+    { geom: getSharedBoxGeometry(1.36, 1.56, 1.66), matIdx: 8, pos: [6.85, 1.22, 4.1], rot: [0, -0.34, 0] },
+    { geom: getSharedBoxGeometry(0.16, 0.62, 1.46), matIdx: 12, pos: [7.52, 1.48, 4.35], rot: [0, -0.34, 0] },
+    { geom: getSharedBoxGeometry(2.8, 0.64, 1.68), matIdx: 10, pos: [4.88, 0.82, 3.38], rot: [0, -0.34, 0] },
+    { geom: getSharedBoxGeometry(2.15, 0.65, 1.3), matIdx: 2, pos: [4.88, 1.42, 3.38], rot: [0, -0.34, 0] },
+    { geom: getSharedBoxGeometry(3.2, 0.18, 0.3), matIdx: 10, pos: [5.05, 1.84, 3.32], rot: [0, -0.34, 0] },
+    { geom: getSharedBoxGeometry(0.66, 0.58, 1.8), matIdx: 10, pos: [6.75, 0.42, 4.05], rot: [0, -0.34, 0] },
+    { geom: getSharedBoxGeometry(0.66, 0.58, 1.8), matIdx: 10, pos: [4.45, 0.42, 3.22], rot: [0, -0.34, 0] },
+
+    // HEAVY VEHICLE #3: White Pickup L300 Material Delivery loaded with paint cans & PVC pipes!
+    { geom: getSharedBoxGeometry(1.15, 1.32, 1.44), matIdx: 14, pos: [6.4, 1.02, -0.82], rot: [0, -1.52, 0] },
+    { geom: getSharedBoxGeometry(1.85, 0.62, 1.44), matIdx: 14, pos: [6.48, 0.72, 0.62], rot: [0, -1.52, 0] },
+    { geom: getSharedBoxGeometry(0.45, 0.48, 0.45), matIdx: 13, pos: [6.3, 1.24, 0.5] },
+    { geom: getSharedBoxGeometry(0.45, 0.48, 0.45), matIdx: 7, pos: [6.75, 1.24, 0.68] },
+    { geom: getSharedBoxGeometry(0.54, 0.48, 1.54), matIdx: 10, pos: [6.42, 0.36, -0.78], rot: [0, -1.52, 0] },
+    { geom: getSharedBoxGeometry(0.54, 0.48, 1.54), matIdx: 10, pos: [6.48, 0.36, 0.75], rot: [0, -1.52, 0] },
+  ];
+
+  const mainMesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    dirtySlab,
+    mudDirt,
+    dustGray,
+    brickRed,
+    sandGold,
+    roofRust,
+    wallWeathered,
+    truckYellow,
+    truckTeal,
+    drumBlue,
+    sharedDarkMetalMat,
+    mats.woodPlankMat,
+    mats.windowMat,
+    paintRed,
+    truckWhite,
+    gravelDark,
+  ]);
+  mainMesh.castShadow = true;
+  mainMesh.receiveShadow = true;
+  root.add(mainMesh);
+
+  if (texPack) {
+    attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'TB. SINAR BANGUNAN', bg: '#73291b', fg: '#fff6e0', accent: '#f2b84b' },
+      8.6,
+      0.98,
+      -3.4,
+      4.95,
+      -2.92
+    );
+    const westSign = attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'TOKO MATERIAL', bg: '#73291b', fg: '#fff6e0', accent: '#f2b84b' },
+      4.2,
+      0.74,
+      -8.75,
+      4.55,
+      -5.2
+    );
+    westSign.rotation.y = -Math.PI / 2;
+    attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'GUDANG SEMEN & BESI', bg: '#3b3733', fg: '#fff6e0', accent: '#eab026' },
+      4.4,
+      0.56,
+      5.7,
+      4.85,
+      -1.82
+    );
+  }
+
+  return {
+    root,
+    subColliders: [
+      { minX: -8.6, maxX: 1.8, minZ: -7.2, maxZ: -2.6, kind: 'building', tag: 'Toko Utama TB. Sinar Bangunan' },
+      { minX: 2.8, maxX: 8.6, minZ: -7.2, maxZ: -2.0, kind: 'building', tag: 'Los Semen TB. Sinar Bangunan' },
+      { minX: -8.6, maxX: -2.4, minZ: 2.4, maxZ: 7.0, kind: 'prop', tag: 'Gunung Pasir & Bata Material' },
+      { minX: -2.0, maxX: 2.6, minZ: 2.8, maxZ: 6.2, kind: 'prop', tag: 'Truk Dump Colt Diesel' },
+      { minX: 3.4, maxX: 8.0, minZ: 1.8, maxZ: 5.4, kind: 'prop', tag: 'Truk Engkel Material' },
+      { minX: 5.2, maxX: 7.8, minZ: -1.6, maxZ: 1.4, kind: 'prop', tag: 'Pickup L300 Material' },
+    ],
+  };
+}
+
+// 2b. MASSIVE North-Edge Supermarket + Wide Drive-In Parking Lot (SINARMART GROSIR 24J, 23.6m x 7.2m, facing SOUTH +Z straight into the isometric camera!).
+export function createMegaSupermarketCompound(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): MegaCompoundBuilt {
+  const root = new THREE.Group();
+  const lotAsphalt = mats.getFabricMat('#3a4350');
+  const stripeWhite = mats.getFabricMat('#ebeff5');
+  const facadeCream = mats.getFabricMat('#ebe6da');
+  const brandBlue = mats.getFabricMat('#184b96');
+  const brandRed = mats.getFabricMat('#c4322a');
+  const brandYellow = mats.getFabricMat('#f2bd3a');
+  const carWhite = mats.getFabricMat('#eef2f6');
+  const carRed = mats.getFabricMat('#b83c34');
+  const carSilver = mats.getFabricMat('#8a96a6');
+  const bikeTeal = mats.getFabricMat('#2b8a78');
+  const crateGreen = mats.getFabricMat('#2e8253');
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    // Wide 23.6m x 7.0m paved drive-in parking & supermarket forecourt (building on North -Z, wide open parking on South +Z!)
+    { geom: getSharedBoxGeometry(23.6, 0.08, 7.0), matIdx: 0, pos: [0, 0.04, 0.1] },
+    // Crisp white parking bay lines along South front parking lot (100% open to isometric camera!)
+    { geom: getSharedBoxGeometry(0.14, 0.1, 2.7), matIdx: 1, pos: [-10.6, 0.05, 1.9] },
+    { geom: getSharedBoxGeometry(0.14, 0.1, 2.7), matIdx: 1, pos: [-8.0, 0.05, 1.9] },
+    { geom: getSharedBoxGeometry(0.14, 0.1, 2.7), matIdx: 1, pos: [-5.4, 0.05, 1.9] },
+    { geom: getSharedBoxGeometry(0.14, 0.1, 2.7), matIdx: 1, pos: [5.4, 0.05, 1.9] },
+    { geom: getSharedBoxGeometry(0.14, 0.1, 2.7), matIdx: 1, pos: [8.0, 0.05, 1.9] },
+    { geom: getSharedBoxGeometry(0.14, 0.1, 2.7), matIdx: 1, pos: [10.6, 0.05, 1.9] },
+    // Pedestrian crosswalk leading straight into supermarket glass doors
+    { geom: getSharedBoxGeometry(0.62, 0.1, 1.15), matIdx: 1, pos: [-1.8, 0.052, 2.4] },
+    { geom: getSharedBoxGeometry(0.62, 0.1, 1.15), matIdx: 1, pos: [-0.6, 0.052, 2.4] },
+    { geom: getSharedBoxGeometry(0.62, 0.1, 1.15), matIdx: 1, pos: [0.6, 0.052, 2.4] },
+    { geom: getSharedBoxGeometry(0.62, 0.1, 1.15), matIdx: 1, pos: [1.8, 0.052, 2.4] },
+
+    // MASSIVE Supermarket Hall along North back (15.8m wide x 3.0m deep x 4.4m tall — front doors face SOUTH +Z directly into camera!)
+    { geom: getSharedBoxGeometry(15.8, 3.8, 3.0), matIdx: 2, pos: [0, 1.9, -2.0] },
+    // Bold Blue-Red-Yellow Supermarket Fascia Crown
+    { geom: getSharedBoxGeometry(16.2, 0.78, 3.3), matIdx: 3, pos: [0, 4.08, -2.0] },
+    { geom: getSharedBoxGeometry(16.3, 0.24, 3.36), matIdx: 4, pos: [0, 3.62, -2.0] },
+    { geom: getSharedBoxGeometry(16.3, 0.2, 3.36), matIdx: 5, pos: [0, 3.4, -2.0] },
+    // Bright glazed automatic double entrance doors + entrance awning (facing South -> z = -0.48)
+    { geom: getSharedBoxGeometry(4.4, 2.45, 0.18), matIdx: 6, pos: [0, 1.3, -0.48] },
+    { geom: getSharedBoxGeometry(5.6, 0.22, 1.45), matIdx: 3, pos: [0, 2.82, 0.22] },
+    { geom: getSharedBoxGeometry(0.22, 2.75, 0.22), matIdx: 7, pos: [-2.6, 1.4, 0.85] },
+    { geom: getSharedBoxGeometry(0.22, 2.75, 0.22), matIdx: 7, pos: [2.6, 1.4, 0.85] },
+    // Panoramic storefront display windows left & right (100% visible in ISO!)
+    { geom: getSharedBoxGeometry(4.4, 1.75, 0.16), matIdx: 6, pos: [-5.1, 1.62, -0.48] },
+    { geom: getSharedBoxGeometry(4.4, 1.75, 0.16), matIdx: 6, pos: [5.1, 1.62, -0.48] },
+    // Outdoor promo racks (water gallons, colorful drink crates, shopping carts corral!)
+    { geom: getSharedBoxGeometry(1.5, 0.85, 0.68), matIdx: 12, pos: [-5.1, 0.48, -0.02] },
+    { geom: getSharedBoxGeometry(1.3, 0.8, 0.68), matIdx: 4, pos: [-3.5, 0.45, -0.02] },
+    { geom: getSharedBoxGeometry(2.0, 0.74, 0.76), matIdx: 10, pos: [4.6, 0.42, 0.02] },
+    { geom: getSharedBoxGeometry(2.1, 0.12, 0.86), matIdx: 3, pos: [4.6, 0.84, 0.02] },
+
+    // Dedicated ATM CENTER 24J glass kiosk on North-West wing (facing South!)
+    { geom: getSharedBoxGeometry(2.5, 2.95, 2.2), matIdx: 3, pos: [-9.8, 1.48, -2.05] },
+    { geom: getSharedBoxGeometry(2.7, 0.32, 2.4), matIdx: 5, pos: [-9.8, 3.1, -2.05] },
+    { geom: getSharedBoxGeometry(1.75, 1.65, 0.16), matIdx: 6, pos: [-9.8, 1.42, -0.92] },
+
+    // Pos Parkir booth on North-East wing (facing South!)
+    { geom: getSharedBoxGeometry(1.6, 2.25, 1.6), matIdx: 3, pos: [9.8, 1.12, -2.05] },
+    { geom: getSharedBoxGeometry(1.85, 0.22, 1.85), matIdx: 5, pos: [9.8, 2.34, -2.05] },
+    { geom: getSharedBoxGeometry(1.0, 0.76, 0.14), matIdx: 6, pos: [9.8, 1.46, -1.22] },
+
+    // 3 Parked Customer Cars with painted voxel roof caps in South front bays!
+    // Car 1 (White MPV, West bay 1)
+    { geom: getSharedBoxGeometry(1.68, 0.72, 2.7), matIdx: 8, pos: [-9.3, 0.54, 1.9] },
+    { geom: getSharedBoxGeometry(1.48, 0.54, 1.7), matIdx: 6, pos: [-9.3, 1.12, 1.85] },
+    { geom: getSharedBoxGeometry(1.52, 0.12, 1.76), matIdx: 8, pos: [-9.3, 1.44, 1.85] },
+    { geom: getSharedBoxGeometry(1.78, 0.42, 0.54), matIdx: 7, pos: [-9.3, 0.25, 1.05] },
+    { geom: getSharedBoxGeometry(1.78, 0.42, 0.54), matIdx: 7, pos: [-9.3, 0.25, 2.75] },
+    // Car 2 (Red Sedan, West bay 2)
+    { geom: getSharedBoxGeometry(1.66, 0.68, 2.65), matIdx: 9, pos: [-6.7, 0.52, 1.9] },
+    { geom: getSharedBoxGeometry(1.46, 0.48, 1.5), matIdx: 6, pos: [-6.7, 1.06, 1.88] },
+    { geom: getSharedBoxGeometry(1.5, 0.11, 1.56), matIdx: 9, pos: [-6.7, 1.35, 1.88] },
+    { geom: getSharedBoxGeometry(1.76, 0.4, 0.52), matIdx: 7, pos: [-6.7, 0.24, 1.08] },
+    { geom: getSharedBoxGeometry(1.76, 0.4, 0.52), matIdx: 7, pos: [-6.7, 0.24, 2.72] },
+    // Car 3 (Silver Hatchback, East bay 1)
+    { geom: getSharedBoxGeometry(1.66, 0.7, 2.65), matIdx: 10, pos: [6.7, 0.52, 1.9] },
+    { geom: getSharedBoxGeometry(1.46, 0.5, 1.6), matIdx: 6, pos: [6.7, 1.08, 1.85] },
+    { geom: getSharedBoxGeometry(1.5, 0.11, 1.66), matIdx: 10, pos: [6.7, 1.38, 1.85] },
+    { geom: getSharedBoxGeometry(1.76, 0.4, 0.52), matIdx: 7, pos: [6.7, 0.24, 1.08] },
+    { geom: getSharedBoxGeometry(1.76, 0.4, 0.52), matIdx: 7, pos: [6.7, 0.24, 2.72] },
+
+    // 3 Parked Customer Motorbikes in East motorcycle bay!
+    { geom: getSharedBoxGeometry(0.54, 0.76, 1.4), matIdx: 11, pos: [8.6, 0.5, 1.95] },
+    { geom: getSharedBoxGeometry(0.54, 0.76, 1.4), matIdx: 4, pos: [9.45, 0.5, 1.95] },
+    { geom: getSharedBoxGeometry(0.54, 0.76, 1.4), matIdx: 3, pos: [10.3, 0.5, 1.95] },
+  ];
+
+  const mainMesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    lotAsphalt,
+    stripeWhite,
+    facadeCream,
+    brandBlue,
+    brandRed,
+    brandYellow,
+    mats.windowMat,
+    sharedDarkMetalMat,
+    carWhite,
+    carRed,
+    carSilver,
+    bikeTeal,
+    crateGreen,
+  ]);
+  mainMesh.castShadow = true;
+  mainMesh.receiveShadow = true;
+  root.add(mainMesh);
+
+  if (texPack) {
+    attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'SINARMART GROSIR 24J', bg: '#184b96', fg: '#ffffff', accent: '#f2bd3a' },
+      10.2,
+      0.98,
+      0,
+      4.55,
+      -0.32,
+      0
+    );
+    attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'ATM 24J', bg: '#12366e', fg: '#ffffff', accent: '#f2bd3a' },
+      2.3,
+      0.48,
+      -9.8,
+      3.48,
+      -0.84,
+      0
+    );
+  }
+
+  return {
+    root,
+    subColliders: [
+      { minX: -8.0, maxX: 8.0, minZ: -3.4, maxZ: -0.4, kind: 'building', tag: 'Sinarmart Grosir 24J' },
+      { minX: -11.1, maxX: -8.5, minZ: -3.1, maxZ: -0.8, kind: 'building', tag: 'ATM Center 24J' },
+      { minX: 8.9, maxX: 10.7, minZ: -2.9, maxZ: -1.1, kind: 'building', tag: 'Pos Parkir Grosir' },
+      { minX: -10.3, maxX: -5.6, minZ: 0.6, maxZ: 3.1, kind: 'prop', tag: 'Parkir Mobil Barat Grosir' },
+      { minX: 5.7, maxX: 10.7, minZ: 0.6, maxZ: 3.1, kind: 'prop', tag: 'Parkir Mobil & Motor Timur Grosir' },
+    ],
+  };
+}
+
+// 2c. Lively West-Edge Terminal Overflow Parking & Bus Pool Bay (14.8m x 6.0m, rotated facing EAST +X directly toward the isometric camera & across from Terminal Bus!).
+export function createTerminalParkingHubCompound(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): THREE.Mesh {
+  const lotAsphalt = mats.getFabricMat('#363f4c');
+  const stripeYellow = mats.getFabricMat('#f0b636');
+  const stripeWhite = mats.getFabricMat('#e8edf5');
+  const busBlue = mats.getFabricMat('#1f6e8f');
+  const creamWhite = mats.getFabricMat('#f0ece0');
+  const roofBlue = mats.getFabricMat('#1b4c8a');
+  const carCharcoal = mats.getFabricMat('#475261');
+  const carCream = mats.getFabricMat('#dcd2b8');
+  const barrierRed = mats.getFabricMat('#d93829');
+  const bikeGreen = mats.getFabricMat('#2b7556');
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    // Wide 14.8m x 6.0m asphalt bus pool & public parking bay (back on -Z, open street entrance on +Z!)
+    { geom: getSharedBoxGeometry(14.8, 0.1, 6.0), matIdx: 0, pos: [0, 0.05, 0] },
+    // Crisp painted parking stripes
+    { geom: getSharedBoxGeometry(0.16, 0.12, 3.8), matIdx: 1, pos: [-7.0, 0.06, 0.5] },
+    { geom: getSharedBoxGeometry(0.16, 0.12, 3.8), matIdx: 1, pos: [-1.2, 0.06, 0.5] },
+    { geom: getSharedBoxGeometry(0.14, 0.12, 3.4), matIdx: 2, pos: [1.6, 0.06, 0.7] },
+    { geom: getSharedBoxGeometry(0.14, 0.12, 3.4), matIdx: 2, pos: [4.3, 0.06, 0.7] },
+
+    // GIANT Standby Intercity Bus parked cleanly in Bay 1 (facing camera!)
+    { geom: getSharedBoxGeometry(5.2, 2.05, 1.88), matIdx: 3, pos: [-4.1, 1.46, -0.3], rot: [0, 0.16, 0] },
+    { geom: getSharedBoxGeometry(5.24, 0.28, 1.92), matIdx: 4, pos: [-4.1, 1.06, -0.3], rot: [0, 0.16, 0] },
+    { geom: getSharedBoxGeometry(2.2, 0.26, 1.15), matIdx: 4, pos: [-4.1, 2.6, -0.3], rot: [0, 0.16, 0] },
+    { geom: getSharedBoxGeometry(4.4, 0.66, 1.94), matIdx: 10, pos: [-4.1, 1.92, -0.3], rot: [0, 0.16, 0] },
+    { geom: getSharedBoxGeometry(0.72, 0.58, 2.0), matIdx: 11, pos: [-5.5, 0.4, -0.08], rot: [0, 0.16, 0] },
+    { geom: getSharedBoxGeometry(0.72, 0.58, 2.0), matIdx: 11, pos: [-2.7, 0.4, -0.52], rot: [0, 0.16, 0] },
+
+    // Shaded Gazebo Tunggu & Signboard (center back!)
+    { geom: getSharedBoxGeometry(4.2, 0.26, 2.5), matIdx: 5, pos: [1.4, 3.15, -1.45] },
+    { geom: getSharedBoxGeometry(4.35, 0.14, 2.65), matIdx: 1, pos: [1.4, 2.98, -1.45] },
+    { geom: getSharedBoxGeometry(0.2, 3.0, 0.2), matIdx: 11, pos: [-0.5, 1.5, -2.5] },
+    { geom: getSharedBoxGeometry(0.2, 3.0, 0.2), matIdx: 11, pos: [3.3, 1.5, -2.5] },
+    { geom: getSharedBoxGeometry(0.2, 3.0, 0.2), matIdx: 11, pos: [-0.5, 1.5, -0.4] },
+    { geom: getSharedBoxGeometry(0.2, 3.0, 0.2), matIdx: 11, pos: [3.3, 1.5, -0.4] },
+    { geom: getSharedBoxGeometry(3.0, 0.48, 0.62), matIdx: 1, pos: [1.4, 0.34, -1.85] },
+
+    // 2 Parked Cars with painted roofs + 3 Scooters
+    { geom: getSharedBoxGeometry(1.68, 0.7, 2.75), matIdx: 6, pos: [0.2, 0.52, 1.1] },
+    { geom: getSharedBoxGeometry(1.48, 0.5, 1.6), matIdx: 10, pos: [0.2, 1.08, 1.08] },
+    { geom: getSharedBoxGeometry(1.52, 0.11, 1.66), matIdx: 6, pos: [0.2, 1.38, 1.08] },
+    { geom: getSharedBoxGeometry(1.68, 0.7, 2.75), matIdx: 7, pos: [2.95, 0.52, 1.1] },
+    { geom: getSharedBoxGeometry(1.48, 0.5, 1.6), matIdx: 10, pos: [2.95, 1.08, 1.08] },
+    { geom: getSharedBoxGeometry(1.52, 0.11, 1.66), matIdx: 7, pos: [2.95, 1.38, 1.08] },
+    { geom: getSharedBoxGeometry(0.54, 0.76, 1.38), matIdx: 1, pos: [4.8, 0.48, -1.5] },
+    { geom: getSharedBoxGeometry(0.54, 0.76, 1.38), matIdx: 9, pos: [5.65, 0.48, -1.5] },
+
+    // Pos Parkir & Red-White Entry Barrier Gate (front right!)
+    { geom: getSharedBoxGeometry(1.6, 2.25, 1.6), matIdx: 5, pos: [6.2, 1.12, 1.5] },
+    { geom: getSharedBoxGeometry(1.85, 0.22, 1.85), matIdx: 1, pos: [6.2, 2.34, 1.5] },
+    { geom: getSharedBoxGeometry(0.95, 0.75, 0.14), matIdx: 10, pos: [6.2, 1.46, 2.32] },
+    { geom: getSharedBoxGeometry(2.3, 0.13, 0.13), matIdx: 8, pos: [4.4, 1.16, 2.0], rot: [0, 0, 0.22] },
+  ];
+
+  const mainMesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    lotAsphalt,
+    stripeYellow,
+    stripeWhite,
+    busBlue,
+    creamWhite,
+    roofBlue,
+    carCharcoal,
+    carCream,
+    barrierRed,
+    bikeGreen,
+    mats.windowMat,
+    sharedDarkMetalMat,
+  ]);
+  mainMesh.castShadow = true;
+  mainMesh.receiveShadow = true;
+
+  if (texPack) {
+    attachSignboard(
+      mainMesh,
+      texPack,
+      { text: 'PARKIR & POOL TERMINAL', bg: '#153d73', fg: '#ffffff', accent: '#f2be42' },
+      5.2,
+      0.66,
+      1.4,
+      3.55,
+      -0.12,
+      0
+    );
+  }
+  return mainMesh;
+}
+
+// 2d. Versatile Perimeter Parking, Truck Rest Area & Loading Yards (eliminates empty grass stretches on North, West & East edges!).
+export function createPerimeterParkingYard(
+  mats: SharedMaterialLibrary,
+  texPack: ProceduralTexturePack | undefined,
+  variant: 'truck_rest' | 'market_park' | 'west_dock' | 'west_rest' | 'east_park'
+): MegaCompoundBuilt {
+  const root = new THREE.Group();
+  const asphalt = mats.getFabricMat('#3a4350');
+  const concrete = mats.getFabricMat('#8a8880');
+  const yellow = mats.getFabricMat('#ebb332');
+  const white = mats.getFabricMat('#eef2f6');
+  const teal = mats.getFabricMat('#266f7a');
+  const red = mats.getFabricMat('#b83c32');
+  const green = mats.getFabricMat('#2a7852');
+  const blue = mats.getFabricMat('#1f5a96');
+  const brown = mats.getFabricMat('#9c6e44');
+
+  if (variant === 'west_rest') {
+    const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+      // 14.2m x 5.8m West-Edge Rest Area & Kuliner Barat (rotated facing EAST +X directly into ISO camera!)
+      { geom: getSharedBoxGeometry(14.2, 0.1, 5.8), matIdx: 0, pos: [0, 0.05, 0] },
+      { geom: getSharedBoxGeometry(0.16, 0.12, 3.8), matIdx: 2, pos: [-2.4, 0.06, 0.4] },
+      { geom: getSharedBoxGeometry(0.16, 0.12, 3.8), matIdx: 2, pos: [2.8, 0.06, 0.4] },
+      // Shaded Warung Kopi & Rest Shelter (center back)
+      { geom: getSharedBoxGeometry(4.8, 2.55, 2.2), matIdx: 3, pos: [0.2, 1.32, -1.6] },
+      { geom: getSharedBoxGeometry(5.4, 0.34, 3.1), matIdx: 6, pos: [0.2, 2.82, -1.35] },
+      { geom: getSharedBoxGeometry(3.6, 0.82, 0.6), matIdx: 8, pos: [0.2, 0.46, -0.25] },
+      // Parked Yellow-Cab Cargo Truck (left bay)
+      { geom: getSharedBoxGeometry(1.38, 1.56, 1.65), matIdx: 2, pos: [-3.4, 1.18, 0.2] },
+      { geom: getSharedBoxGeometry(2.9, 1.68, 1.7), matIdx: 3, pos: [-5.55, 1.28, 0.2] },
+      { geom: getSharedBoxGeometry(0.64, 0.56, 1.8), matIdx: 9, pos: [-3.4, 0.38, 0.2] },
+      { geom: getSharedBoxGeometry(0.64, 0.56, 1.8), matIdx: 9, pos: [-6.0, 0.38, 0.2] },
+      // Parked Teal Truck + Benches (right bay)
+      { geom: getSharedBoxGeometry(1.32, 1.48, 1.6), matIdx: 4, pos: [3.8, 1.12, 0.2] },
+      { geom: getSharedBoxGeometry(2.6, 1.42, 1.64), matIdx: 7, pos: [5.75, 1.14, 0.2] },
+      { geom: getSharedBoxGeometry(0.62, 0.54, 1.74), matIdx: 9, pos: [3.8, 0.36, 0.2] },
+      { geom: getSharedBoxGeometry(0.62, 0.54, 1.74), matIdx: 9, pos: [6.0, 0.36, 0.2] },
+    ];
+    const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+      asphalt,
+      concrete,
+      yellow,
+      white,
+      teal,
+      red,
+      green,
+      blue,
+      brown,
+      sharedDarkMetalMat,
+    ]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    if (texPack) {
+      attachSignboard(
+        mesh,
+        texPack,
+        { text: 'REST AREA & KULINER BARAT', bg: '#1e5c3e', fg: '#fff8e6', accent: '#f2c14e' },
+        5.2,
+        0.62,
+        0.2,
+        3.32,
+        0.24
+      );
+    }
+    return {
+      root,
+      subColliders: [
+        { minX: -6.8, maxX: 6.8, minZ: -2.6, maxZ: 2.6, kind: 'building', tag: 'Rest Area & Kuliner Barat' },
+      ],
+    };
+  }
+
+  if (variant === 'truck_rest') {
+    const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+      // 21.6m x 6.4m North-Edge Truck Rest Area & Parking Lot
+      { geom: getSharedBoxGeometry(21.6, 0.08, 6.4), matIdx: 0, pos: [0, 0.04, 0] },
+      { geom: getSharedBoxGeometry(0.16, 0.1, 4.2), matIdx: 2, pos: [-9.8, 0.05, 0.2] },
+      { geom: getSharedBoxGeometry(0.16, 0.1, 4.2), matIdx: 2, pos: [-3.8, 0.05, 0.2] },
+      { geom: getSharedBoxGeometry(0.16, 0.1, 4.2), matIdx: 2, pos: [3.8, 0.05, 0.2] },
+      { geom: getSharedBoxGeometry(0.16, 0.1, 4.2), matIdx: 2, pos: [9.8, 0.05, 0.2] },
+      // Shaded Warung & Gazebo Rest Shelter (center back)
+      { geom: getSharedBoxGeometry(5.6, 2.7, 2.4), matIdx: 3, pos: [0, 1.38, -1.8] },
+      { geom: getSharedBoxGeometry(6.2, 0.35, 3.4), matIdx: 6, pos: [0, 2.95, -1.5] },
+      { geom: getSharedBoxGeometry(4.2, 0.85, 0.65), matIdx: 8, pos: [0, 0.48, -0.35] },
+      // Parked Yellow-Cab Cargo Truck (West bay)
+      { geom: getSharedBoxGeometry(1.45, 1.65, 1.72), matIdx: 2, pos: [-5.2, 1.24, -0.35] },
+      { geom: getSharedBoxGeometry(3.2, 1.75, 1.78), matIdx: 3, pos: [-7.55, 1.35, -0.35] },
+      { geom: getSharedBoxGeometry(0.68, 0.6, 1.88), matIdx: 9, pos: [-5.2, 0.4, -0.35] },
+      { geom: getSharedBoxGeometry(0.68, 0.6, 1.88), matIdx: 9, pos: [-8.1, 0.4, -0.35] },
+      // Parked Teal Cargo Truck (East bay)
+      { geom: getSharedBoxGeometry(1.4, 1.55, 1.68), matIdx: 4, pos: [5.4, 1.18, -0.35] },
+      { geom: getSharedBoxGeometry(3.0, 1.55, 1.72), matIdx: 7, pos: [7.65, 1.22, -0.35] },
+      { geom: getSharedBoxGeometry(0.66, 0.58, 1.82), matIdx: 9, pos: [5.4, 0.38, -0.35] },
+      { geom: getSharedBoxGeometry(0.66, 0.58, 1.82), matIdx: 9, pos: [8.1, 0.38, -0.35] },
+    ];
+    const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+      asphalt,
+      concrete,
+      yellow,
+      white,
+      teal,
+      red,
+      green,
+      blue,
+      brown,
+      sharedDarkMetalMat,
+    ]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    if (texPack) {
+      attachSignboard(
+        mesh,
+        texPack,
+        { text: 'REST AREA & PARKIR TRUK', bg: '#1e5c3e', fg: '#fff8e6', accent: '#f2c14e' },
+        5.8,
+        0.64,
+        0,
+        3.48,
+        0.25
+      );
+    }
+    return {
+      root,
+      subColliders: [
+        { minX: -3.0, maxX: 3.0, minZ: -3.0, maxZ: -0.2, kind: 'building', tag: 'Rest Area Utara' },
+        { minX: -9.3, maxX: -4.3, minZ: -1.4, maxZ: 0.7, kind: 'prop', tag: 'Truk Parkir Rest Area Barat' },
+        { minX: 4.5, maxX: 9.3, minZ: -1.4, maxZ: 0.7, kind: 'prop', tag: 'Truk Parkir Rest Area Timur' },
+      ],
+    };
+  }
+
+  if (variant === 'market_park') {
+    const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+      // 21.6m x 6.4m North-East Market & Public Parking Plaza
+      { geom: getSharedBoxGeometry(21.6, 0.08, 6.4), matIdx: 1, pos: [0, 0.04, 0] },
+      // 3 Colorful Open-Air Market Canopies along back
+      { geom: getSharedBoxGeometry(4.6, 0.24, 2.8), matIdx: 5, pos: [-6.8, 2.85, -1.6] },
+      { geom: getSharedBoxGeometry(4.6, 0.24, 2.8), matIdx: 7, pos: [0, 2.85, -1.6] },
+      { geom: getSharedBoxGeometry(4.6, 0.24, 2.8), matIdx: 6, pos: [6.8, 2.85, -1.6] },
+      // Wooden market display counters underneath
+      { geom: getSharedBoxGeometry(3.8, 0.92, 1.15), matIdx: 8, pos: [-6.8, 0.5, -1.8] },
+      { geom: getSharedBoxGeometry(3.8, 0.92, 1.15), matIdx: 8, pos: [0, 0.5, -1.8] },
+      { geom: getSharedBoxGeometry(3.8, 0.92, 1.15), matIdx: 8, pos: [6.8, 0.5, -1.8] },
+      // Support posts
+      { geom: getSharedBoxGeometry(0.18, 2.8, 0.18), matIdx: 9, pos: [-8.9, 1.4, -2.8] },
+      { geom: getSharedBoxGeometry(0.18, 2.8, 0.18), matIdx: 9, pos: [-4.7, 1.4, -2.8] },
+      { geom: getSharedBoxGeometry(0.18, 2.8, 0.18), matIdx: 9, pos: [-2.1, 1.4, -2.8] },
+      { geom: getSharedBoxGeometry(0.18, 2.8, 0.18), matIdx: 9, pos: [2.1, 1.4, -2.8] },
+      { geom: getSharedBoxGeometry(0.18, 2.8, 0.18), matIdx: 9, pos: [4.7, 1.4, -2.8] },
+      { geom: getSharedBoxGeometry(0.18, 2.8, 0.18), matIdx: 9, pos: [8.9, 1.4, -2.8] },
+      // Parked visitor car & 4 scooters on plaza edge
+      { geom: getSharedBoxGeometry(3.0, 0.72, 1.65), matIdx: 3, pos: [-6.8, 0.52, 1.4] },
+      { geom: getSharedBoxGeometry(1.75, 0.55, 1.48), matIdx: 9, pos: [-6.8, 1.12, 1.4] },
+      { geom: getSharedBoxGeometry(0.55, 0.76, 1.4), matIdx: 2, pos: [4.6, 0.48, 1.4] },
+      { geom: getSharedBoxGeometry(0.55, 0.76, 1.4), matIdx: 5, pos: [5.6, 0.48, 1.4] },
+      { geom: getSharedBoxGeometry(0.55, 0.76, 1.4), matIdx: 4, pos: [6.6, 0.48, 1.4] },
+      { geom: getSharedBoxGeometry(0.55, 0.76, 1.4), matIdx: 7, pos: [7.6, 0.48, 1.4] },
+    ];
+    const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+      asphalt,
+      concrete,
+      yellow,
+      white,
+      teal,
+      red,
+      green,
+      blue,
+      brown,
+      sharedDarkMetalMat,
+    ]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    if (texPack) {
+      attachSignboard(
+        mesh,
+        texPack,
+        { text: 'PASAR PAGI & PARKIR UTARA', bg: '#1e4b85', fg: '#ffffff', accent: '#f2c14e' },
+        6.0,
+        0.64,
+        0,
+        3.35,
+        -0.18
+      );
+    }
+    return {
+      root,
+      subColliders: [
+        { minX: -9.0, maxX: -4.6, minZ: -2.9, maxZ: -1.1, kind: 'building', tag: 'Lapak Pasar Pagi Barat' },
+        { minX: -2.2, maxX: 2.2, minZ: -2.9, maxZ: -1.1, kind: 'building', tag: 'Lapak Pasar Pagi Tengah' },
+        { minX: 4.6, maxX: 9.0, minZ: -2.9, maxZ: -1.1, kind: 'building', tag: 'Lapak Pasar Pagi Timur' },
+        { minX: -8.5, maxX: -5.1, minZ: 0.5, maxZ: 2.3, kind: 'prop', tag: 'Mobil Parkir Pasar Pagi' },
+      ],
+    };
+  }
+
+  if (variant === 'west_dock') {
+    const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+      // 11.4m x 5.2m West Industrial Truck Loading & Parking Bay
+      { geom: getSharedBoxGeometry(11.4, 0.1, 5.2), matIdx: 0, pos: [0, 0.05, 0] },
+      { geom: getSharedBoxGeometry(0.16, 0.12, 3.8), matIdx: 2, pos: [-3.4, 0.06, 0.4] },
+      { geom: getSharedBoxGeometry(0.16, 0.12, 3.8), matIdx: 2, pos: [3.4, 0.06, 0.4] },
+      // Parked Box Cargo Truck
+      { geom: getSharedBoxGeometry(1.35, 1.55, 1.62), matIdx: 2, pos: [1.6, 1.15, 0.45] },
+      { geom: getSharedBoxGeometry(3.1, 1.8, 1.68), matIdx: 3, pos: [-0.65, 1.32, 0.45] },
+      { geom: getSharedBoxGeometry(0.62, 0.54, 1.78), matIdx: 9, pos: [1.6, 0.36, 0.45] },
+      { geom: getSharedBoxGeometry(0.62, 0.54, 1.78), matIdx: 9, pos: [-1.1, 0.36, 0.45] },
+      // Stacked Wooden Shipping Pallets & Blue Drums
+      { geom: getSharedBoxGeometry(1.45, 0.95, 1.25), matIdx: 8, pos: [-4.4, 0.56, -0.4] },
+      { geom: getSharedBoxGeometry(1.2, 0.72, 1.1), matIdx: 8, pos: [4.3, 0.44, -0.5] },
+      { geom: getSharedBoxGeometry(0.54, 0.85, 0.54), matIdx: 7, pos: [4.5, 0.5, 1.0] },
+      { geom: getSharedBoxGeometry(0.54, 0.85, 0.54), matIdx: 7, pos: [3.85, 0.5, 1.0] },
+    ];
+    const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+      asphalt,
+      concrete,
+      yellow,
+      white,
+      teal,
+      red,
+      green,
+      blue,
+      brown,
+      sharedDarkMetalMat,
+    ]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    return {
+      root,
+      subColliders: [
+        { minX: -5.4, maxX: 5.4, minZ: -2.2, maxZ: 2.2, kind: 'building', tag: 'Parkir Truk Barat' },
+      ],
+    };
+  }
+
+  // 'east_park': Cozy Kampung Motorbike Carport & Community Yard along Gang Timur!
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    { geom: getSharedBoxGeometry(11.4, 0.1, 5.2), matIdx: 1, pos: [0, 0.05, 0] },
+    // Shaded corrugated motorbike carport
+    { geom: getSharedBoxGeometry(6.2, 0.2, 2.8), matIdx: 6, pos: [-1.4, 2.55, -0.6] },
+    { geom: getSharedBoxGeometry(0.18, 2.5, 0.18), matIdx: 9, pos: [-4.3, 1.28, -1.8] },
+    { geom: getSharedBoxGeometry(0.18, 2.5, 0.18), matIdx: 9, pos: [1.5, 1.28, -1.8] },
+    { geom: getSharedBoxGeometry(0.18, 2.5, 0.18), matIdx: 9, pos: [-4.3, 1.28, 0.6] },
+    { geom: getSharedBoxGeometry(0.18, 2.5, 0.18), matIdx: 9, pos: [1.5, 1.28, 0.6] },
+    // 3 Parked Scooters + 1 Pickup + Community Bench
+    { geom: getSharedBoxGeometry(0.54, 0.76, 1.4), matIdx: 5, pos: [-3.2, 0.48, -0.4] },
+    { geom: getSharedBoxGeometry(0.54, 0.76, 1.4), matIdx: 7, pos: [-2.1, 0.48, -0.4] },
+    { geom: getSharedBoxGeometry(0.54, 0.76, 1.4), matIdx: 2, pos: [-1.0, 0.48, -0.4] },
+    { geom: getSharedBoxGeometry(2.6, 1.15, 1.42), matIdx: 3, pos: [3.6, 0.85, 0.2] },
+    { geom: getSharedBoxGeometry(2.2, 0.45, 0.55), matIdx: 8, pos: [-2.2, 0.3, 1.65] },
+  ];
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    asphalt,
+    concrete,
+    yellow,
+    white,
+    teal,
+    red,
+    green,
+    blue,
+    brown,
+    sharedDarkMetalMat,
+  ]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  root.add(mesh);
+  return {
+    root,
+    subColliders: [
+      { minX: -5.4, maxX: 5.4, minZ: -2.2, maxZ: 2.2, kind: 'building', tag: 'Parkir Warga Timur' },
+    ],
+  };
+}
+
+// 3. Gudang Ekspedisi & Logistik Sinar (13.6m x 5.8m industrial hub with 3 loading docks, parcel pallets & box truck!).
+export function createLogisticsWarehouseComplex(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): THREE.Mesh {
+  const steelBlue = mats.getFabricMat('#2b4666');
+  const wallLight = mats.getFabricMat('#d9dfe8');
+  const shutterGray = mats.getFabricMat('#626d7d');
+  const parcelBrown = mats.getFabricMat('#b88750');
+  const accentAmber = mats.getFabricMat('#e89b3c');
+  const truckWhite = mats.getFabricMat('#eef2f7');
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    // Raised concrete freight yard & loading dock platform
+    { geom: getSharedBoxGeometry(13.6, 0.22, 5.8), matIdx: 0, pos: [0, 0.11, 0] },
+    { geom: getSharedBoxGeometry(12.8, 0.65, 1.35), matIdx: 0, pos: [0, 0.45, 0.55] },
+    // Huge corrugated steel logistics hall
+    { geom: getSharedBoxGeometry(12.8, 4.6, 3.3), matIdx: 1, pos: [0, 2.5, -1.2] },
+    { geom: getSharedBoxGeometry(13.2, 0.65, 3.7), matIdx: 2, pos: [0, 5.05, -1.2] },
+    { geom: getSharedBoxGeometry(13.2, 0.2, 3.74), matIdx: 5, pos: [0, 4.65, -1.2] },
+    // 3 Wide steel roll-up loading bay doors + overhead rain canopy
+    { geom: getSharedBoxGeometry(2.6, 2.4, 0.16), matIdx: 3, pos: [-4.1, 1.9, 0.48] },
+    { geom: getSharedBoxGeometry(2.6, 2.4, 0.16), matIdx: 3, pos: [0, 1.9, 0.48] },
+    { geom: getSharedBoxGeometry(2.6, 2.4, 0.16), matIdx: 3, pos: [4.1, 1.9, 0.48] },
+    { geom: getSharedBoxGeometry(12.6, 0.18, 1.5), matIdx: 2, pos: [0, 3.35, 1.15] },
+    // Stacked brown delivery cardboard parcel pallets on dock!
+    { geom: getSharedBoxGeometry(1.1, 0.88, 0.9), matIdx: 4, pos: [-4.3, 1.2, 0.85] },
+    { geom: getSharedBoxGeometry(0.95, 0.72, 0.85), matIdx: 4, pos: [-2.8, 1.12, 0.88] },
+    { geom: getSharedBoxGeometry(1.2, 0.96, 0.9), matIdx: 4, pos: [4.1, 1.24, 0.85] },
+    { geom: getSharedBoxGeometry(0.85, 0.64, 0.8), matIdx: 4, pos: [5.4, 1.08, 0.9] },
+    // Parked Box Delivery Truck docked at center bay!
+    { geom: getSharedBoxGeometry(2.6, 1.75, 1.48), matIdx: 6, pos: [-0.3, 1.38, 1.92] },
+    { geom: getSharedBoxGeometry(2.64, 0.22, 1.52), matIdx: 5, pos: [-0.3, 1.38, 1.92] },
+    { geom: getSharedBoxGeometry(1.05, 1.32, 1.44), matIdx: 2, pos: [1.52, 1.06, 1.92] },
+    { geom: getSharedCylinderGeometry(0.28, 0.28, 1.56, 8), matIdx: 7, pos: [-1.1, 0.44, 1.92], rot: [Math.PI / 2, 0, 0] },
+    { geom: getSharedCylinderGeometry(0.28, 0.28, 1.56, 8), matIdx: 7, pos: [1.45, 0.44, 1.92], rot: [Math.PI / 2, 0, 0] },
+  ];
+
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    mats.stoneTrimMat,
+    wallLight,
+    steelBlue,
+    shutterGray,
+    parcelBrown,
+    accentAmber,
+    truckWhite,
+    sharedDarkMetalMat,
+  ]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (texPack) {
+    attachSignboard(
+      mesh,
+      texPack,
+      { text: 'GUDANG EKSPEDISI', bg: '#1e3554', fg: '#ffffff', accent: '#f2b149' },
+      6.4,
+      0.78,
+      0,
+      5.0,
+      0.68
+    );
+  }
+  return mesh;
+}
+
+// 4. GOR & Gedung Serbaguna Sinarjaya (11.2m x 5.0m grand vaulted civic sports arena!).
+export function createGorStadiumComplex(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): THREE.Mesh {
+  const arenaTeal = mats.getFabricMat('#1f615d');
+  const wallCream = mats.getFabricMat('#ebe5d8');
+  const goldAccent = mats.getFabricMat('#e5a535');
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    { geom: getSharedBoxGeometry(11.2, 0.28, 5.0), matIdx: 0, pos: [0, 0.14, 0] },
+    // Lower arena hall walls
+    { geom: getSharedBoxGeometry(10.6, 3.6, 4.2), matIdx: 1, pos: [0, 2.05, -0.2] },
+    // Stepped arched stadium dome crown
+    { geom: getSharedBoxGeometry(10.9, 0.85, 4.4), matIdx: 2, pos: [0, 4.25, -0.2] },
+    { geom: getSharedBoxGeometry(9.2, 0.9, 3.4), matIdx: 2, pos: [0, 5.1, -0.2] },
+    { geom: getSharedBoxGeometry(7.2, 0.55, 2.4), matIdx: 3, pos: [0, 5.8, -0.2] },
+    // Entrance colonnade porch & tall glowing lobby windows
+    { geom: getSharedBoxGeometry(5.0, 0.26, 1.25), matIdx: 2, pos: [0, 2.6, 2.3] },
+    { geom: getSharedBoxGeometry(0.28, 2.5, 0.28), matIdx: 0, pos: [-2.2, 1.35, 2.7] },
+    { geom: getSharedBoxGeometry(0.28, 2.5, 0.28), matIdx: 0, pos: [2.2, 1.35, 2.7] },
+    { geom: getSharedBoxGeometry(3.6, 1.65, 0.14), matIdx: 4, pos: [0, 1.35, 1.94] },
+    { geom: getSharedBoxGeometry(1.8, 1.45, 0.14), matIdx: 4, pos: [-3.7, 2.1, 1.94] },
+    { geom: getSharedBoxGeometry(1.8, 1.45, 0.14), matIdx: 4, pos: [3.7, 2.1, 1.94] },
+  ];
+
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    mats.stoneTrimMat,
+    wallCream,
+    arenaTeal,
+    goldAccent,
+    mats.windowMat,
+  ]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (texPack) {
+    attachSignboard(
+      mesh,
+      texPack,
+      { text: 'GOR SINARJAYA', bg: '#164d4a', fg: '#ffffff', accent: '#f2be42' },
+      5.2,
+      0.7,
+      0,
+      3.15,
+      2.94
+    );
+  }
+  return mesh;
+}
+
+// 5. Pasar Induk Sinar Selatan (11.2m x 5.2m twin-gabled wholesale produce market + colorful crates & pickup!).
+export function createWholesaleMarketComplex(
+  mats: SharedMaterialLibrary,
+  texPack?: ProceduralTexturePack
+): THREE.Mesh {
+  const roofClay = mats.getFabricMat('#a1422e');
+  const wallWarm = mats.getFabricMat('#ece0c8');
+  const crateGreen = mats.getFabricMat('#3a8a4e');
+  const crateOrange = mats.getFabricMat('#e07b28');
+  const pickupTeal = mats.getFabricMat('#296e5a');
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    { geom: getSharedBoxGeometry(11.2, 0.24, 5.2), matIdx: 0, pos: [0, 0.12, 0] },
+    // Main wholesale market shed
+    { geom: getSharedBoxGeometry(10.4, 3.2, 3.6), matIdx: 1, pos: [0, 1.8, -0.5] },
+    // Iconic twin-gabled pitched roofs
+    { geom: getSharedBoxGeometry(5.3, 0.9, 4.1), matIdx: 2, pos: [-2.65, 3.8, -0.5] },
+    { geom: getSharedBoxGeometry(5.3, 0.9, 4.1), matIdx: 2, pos: [2.65, 3.8, -0.5] },
+    { geom: getSharedBoxGeometry(4.0, 0.65, 3.2), matIdx: 2, pos: [-2.65, 4.5, -0.5] },
+    { geom: getSharedBoxGeometry(4.0, 0.65, 3.2), matIdx: 2, pos: [2.65, 4.5, -0.5] },
+    // Front awning & wide open vendor archways
+    { geom: getSharedBoxGeometry(10.6, 0.22, 1.5), matIdx: 3, pos: [0, 2.75, 1.8] },
+    { geom: getSharedBoxGeometry(2.4, 1.6, 0.14), matIdx: 5, pos: [-3.2, 1.2, 1.34] },
+    { geom: getSharedBoxGeometry(2.4, 1.6, 0.14), matIdx: 5, pos: [0, 1.2, 1.34] },
+    { geom: getSharedBoxGeometry(2.4, 1.6, 0.14), matIdx: 5, pos: [3.2, 1.2, 1.34] },
+    // Vibrant produce crates (sayur & buah!) lined along front veranda
+    { geom: getSharedBoxGeometry(1.1, 0.64, 0.8), matIdx: 3, pos: [-4.1, 0.56, 2.05] },
+    { geom: getSharedBoxGeometry(1.1, 0.72, 0.8), matIdx: 4, pos: [-2.7, 0.6, 2.05] },
+    { geom: getSharedBoxGeometry(1.1, 0.62, 0.8), matIdx: 4, pos: [3.8, 0.55, 2.05] },
+    // Parked wholesale pickup truck loaded with green veggie baskets
+    { geom: getSharedBoxGeometry(2.6, 0.85, 1.25), matIdx: 6, pos: [1.1, 0.78, 2.05] },
+    { geom: getSharedBoxGeometry(1.05, 0.68, 1.22), matIdx: 6, pos: [1.85, 1.32, 2.05] },
+    { geom: getSharedBoxGeometry(1.3, 0.45, 1.0), matIdx: 3, pos: [0.45, 1.35, 2.05] },
+  ];
+
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    mats.stoneTrimMat,
+    wallWarm,
+    roofClay,
+    crateGreen,
+    crateOrange,
+    mats.windowMat,
+    pickupTeal,
+  ]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (texPack) {
+    attachSignboard(
+      mesh,
+      texPack,
+      { text: 'PASAR INDUK SINAR', bg: '#7d2f1e', fg: '#fff8e6', accent: '#f5be42' },
+      5.8,
+      0.72,
+      0,
+      3.35,
+      2.56
+    );
+  }
+  return mesh;
+}
+
+// 6. Versatile East/South-East Perimeter Complex (Pabrik Tekstil / Gudang Sembako / Pool Angkot Selatan).
+export function createPerimeterIndustrialComplex(
+  mats: SharedMaterialLibrary,
+  texPack: ProceduralTexturePack | undefined,
+  variant: 'tekstil' | 'sembako' | 'pool'
+): THREE.Mesh {
+  const accentCol =
+    variant === 'tekstil' ? '#8c3d35' : variant === 'sembako' ? '#1c639c' : '#266b4c';
+  const accentMat = mats.getFabricMat(accentCol);
+  const trimYellow = mats.getFabricMat('#e8a832');
+  const wallMat = mats.getFabricMat('#e4dfd4');
+  const gallonBlue = mats.getFabricMat('#4ea9e8');
+
+  const parts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    { geom: getSharedBoxGeometry(12.6, 0.22, 5.4), matIdx: 0, pos: [0, 0.11, 0] },
+    { geom: getSharedBoxGeometry(11.8, 3.8, 3.4), matIdx: 1, pos: [0, 2.1, -0.8] },
+    { geom: getSharedBoxGeometry(12.2, 0.52, 3.8), matIdx: 2, pos: [0, 4.25, -0.8] },
+    { geom: getSharedBoxGeometry(3.2, 1.8, 0.14), matIdx: 4, pos: [-3.4, 1.5, 0.94] },
+    { geom: getSharedBoxGeometry(3.2, 1.8, 0.14), matIdx: 4, pos: [3.4, 1.5, 0.94] },
+  ];
+
+  if (variant === 'tekstil') {
+    // Sawtooth industrial factory bays + twin brick smokestacks!
+    parts.push(
+      { geom: getSharedBoxGeometry(3.6, 1.15, 3.4), matIdx: 2, pos: [-3.6, 5.05, -0.8] },
+      { geom: getSharedBoxGeometry(3.6, 1.15, 3.4), matIdx: 2, pos: [0.2, 5.05, -0.8] },
+      { geom: getSharedBoxGeometry(3.6, 1.15, 3.4), matIdx: 2, pos: [4.0, 5.05, -0.8] },
+      { geom: getSharedCylinderGeometry(0.42, 0.56, 3.4, 8), matIdx: 2, pos: [-4.8, 6.2, -1.8] },
+      { geom: getSharedCylinderGeometry(0.38, 0.5, 2.8, 8), matIdx: 2, pos: [-3.4, 5.9, -1.8] }
+    );
+  } else if (variant === 'sembako') {
+    // Stacked blue water gallon pallets + rice sacks out front!
+    parts.push(
+      { geom: getSharedBoxGeometry(11.4, 0.2, 1.6), matIdx: 2, pos: [0, 3.2, 1.55] },
+      { geom: getSharedBoxGeometry(2.0, 0.9, 1.0), matIdx: 5, pos: [-4.2, 0.68, 1.75] },
+      { geom: getSharedBoxGeometry(2.0, 0.9, 1.0), matIdx: 5, pos: [-1.8, 0.68, 1.75] },
+      { geom: getSharedBoxGeometry(2.2, 0.82, 1.0), matIdx: 1, pos: [3.2, 0.64, 1.75] }
+    );
+  } else {
+    // Pool Angkot Selatan: service canopy + 2 parked spare Angkots + tire stacks!
+    parts.push(
+      { geom: getSharedBoxGeometry(11.8, 0.24, 2.3), matIdx: 2, pos: [0, 3.5, 1.45] },
+      { geom: getSharedBoxGeometry(2.7, 1.25, 1.3), matIdx: 2, pos: [-3.1, 0.95, 1.65] },
+      { geom: getSharedBoxGeometry(2.74, 0.16, 1.34), matIdx: 3, pos: [-3.1, 0.82, 1.65] },
+      { geom: getSharedBoxGeometry(2.7, 1.25, 1.3), matIdx: 2, pos: [2.8, 0.95, 1.65] },
+      { geom: getSharedBoxGeometry(2.74, 0.16, 1.34), matIdx: 3, pos: [2.8, 0.82, 1.65] },
+      { geom: getSharedCylinderGeometry(0.36, 0.36, 0.52, 8), matIdx: 6, pos: [0, 0.48, 1.8] }
+    );
+  }
+
+  const mesh = new THREE.Mesh(mergeTaggedBoxes(parts), [
+    mats.stoneTrimMat,
+    wallMat,
+    accentMat,
+    trimYellow,
+    mats.windowMat,
+    gallonBlue,
+    sharedDarkMetalMat,
+  ]);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (texPack) {
+    const label =
+      variant === 'tekstil'
+        ? 'PABRIK TEKSTIL'
+        : variant === 'sembako'
+          ? 'GUDANG SEMBAKO'
+          : 'POOL ANGKOT SELATAN';
+    attachSignboard(
+      mesh,
+      texPack,
+      { text: label, bg: accentCol, fg: '#ffffff', accent: '#f2c14e' },
+      5.8,
+      0.72,
+      0,
+      4.15,
+      1.15
+    );
+  }
+  return mesh;
+}
+
+// =============================================================================
+// DYNAMIC ROTATING ROADWORK SITE (Perbaikan Jalan -> Penggalian -> Pengaspalan -> Marka -> Selesai!)
+// =============================================================================
+
+export interface RoadworkSiteRig {
+  spec: RoadworkPlotSpec;
+  root: THREE.Group;
+  stage: RoadworkStage;
+  progress: number;
+  freshAgeSec: number;
+  setStage: (stage: RoadworkStage) => void;
+  updateAnim: (dt: number, elapsed: number, duskGlow: number) => void;
+}
+
+export function createRoadworkSiteRig(
+  texPack: ProceduralTexturePack,
+  mats: SharedMaterialLibrary,
+  spec: RoadworkPlotSpec
+): RoadworkSiteRig {
+  const root = new THREE.Group();
+  root.position.set(spec.x, 0, spec.z);
+  root.rotation.y = spec.yaw;
+  root.visible = false;
+
+  const yellowWarn = mats.getFabricMat('#f2b632');
+  const coneOrange = mats.getFabricMat('#eb5e28');
+  const dirtDark = mats.getFabricMat('#4a392c');
+  const gravelGray = mats.getFabricMat('#7a7e86');
+  const hotmixMat = mats.getFabricMat('#1f232b');
+  const stripeWhite = mats.getFabricMat('#f2f0e8');
+
+  // 1. Active Work-Zone Perimeter (barricades, reflective cones, warning board, & blinking amber beacons!)
+  const workGroup = new THREE.Group();
+  const barrierParts: Parameters<typeof mergeTaggedBoxes>[0] = [
+    // Front & rear yellow-black striped roadwork barricades (along +-Z local road axis!)
+    { geom: getSharedBoxGeometry(2.15, 0.24, 0.14), matIdx: 0, pos: [0, 0.88, -2.55] },
+    { geom: getSharedBoxGeometry(2.15, 0.22, 0.14), matIdx: 1, pos: [0, 0.6, -2.55] },
+    { geom: getSharedBoxGeometry(0.12, 0.96, 0.12), matIdx: 1, pos: [-0.95, 0.48, -2.55] },
+    { geom: getSharedBoxGeometry(0.12, 0.96, 0.12), matIdx: 1, pos: [0.95, 0.48, -2.55] },
+    { geom: getSharedBoxGeometry(2.15, 0.24, 0.14), matIdx: 0, pos: [0, 0.88, 2.55] },
+    { geom: getSharedBoxGeometry(2.15, 0.22, 0.14), matIdx: 1, pos: [0, 0.6, 2.55] },
+    { geom: getSharedBoxGeometry(0.12, 0.96, 0.12), matIdx: 1, pos: [-0.95, 0.48, 2.55] },
+    { geom: getSharedBoxGeometry(0.12, 0.96, 0.12), matIdx: 1, pos: [0.95, 0.48, 2.55] },
+    // 4 Orange traffic cones lining the center-road edge (local -X side facing passing traffic!)
+    { geom: getSharedConeGeometry(0.18, 0.56, 6), matIdx: 2, pos: [-1.08, 0.28, -1.75] },
+    { geom: getSharedConeGeometry(0.18, 0.56, 6), matIdx: 2, pos: [-1.08, 0.28, -0.55] },
+    { geom: getSharedConeGeometry(0.18, 0.56, 6), matIdx: 2, pos: [-1.08, 0.28, 0.65] },
+    { geom: getSharedConeGeometry(0.18, 0.56, 6), matIdx: 2, pos: [-1.08, 0.28, 1.85] },
+    // Approach tripod stand for PERBAIKAN JALAN signboard
+    { geom: getSharedBoxGeometry(0.1, 1.65, 0.1), matIdx: 1, pos: [0.75, 0.82, -2.85] },
+  ];
+  const barrierMesh = new THREE.Mesh(mergeTaggedBoxes(barrierParts), [
+    yellowWarn,
+    sharedDarkMetalMat,
+    coneOrange,
+  ]);
+  barrierMesh.castShadow = true;
+  barrierMesh.receiveShadow = true;
+  workGroup.add(barrierMesh);
+
+  // Double-sided PERBAIKAN JALAN signboard so it reads crisply from both approach & isometric camera angles!
+  const rwSignTex = texPack.createSignTexture('PERBAIKAN JALAN', '#e8a825', '#1a1e26', '#d93829');
+  const rwSignFace = new THREE.MeshBasicMaterial({ map: rwSignTex });
+  const rwSignBoard = new THREE.Mesh(getSharedBoxGeometry(2.15, 0.48, 0.09), [
+    sharedDarkMetalMat,
+    sharedDarkMetalMat,
+    sharedDarkMetalMat,
+    sharedDarkMetalMat,
+    rwSignFace,
+    rwSignFace,
+  ]);
+  rwSignBoard.position.set(0.1, 1.54, -2.72);
+  workGroup.add(rwSignBoard);
+
+  // Two blinking amber work-zone warning beacons on top of barricades!
+  const beaconMat = new THREE.MeshBasicMaterial({ color: '#ffae2b' });
+  const beaconA = new THREE.Mesh(getSharedBoxGeometry(0.22, 0.22, 0.22), beaconMat);
+  beaconA.position.set(-0.95, 1.08, -2.55);
+  const beaconB = new THREE.Mesh(getSharedBoxGeometry(0.22, 0.22, 0.22), beaconMat);
+  beaconB.position.set(-0.95, 1.08, 2.55);
+  workGroup.add(beaconA, beaconB);
+
+  const haloMat = new THREE.SpriteMaterial({
+    map: texPack.haloWarmMap,
+    color: '#ff9d2b',
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0.7,
+  });
+  const beaconHaloA = new THREE.Sprite(haloMat);
+  beaconHaloA.scale.set(1.9, 1.9, 1);
+  beaconHaloA.position.copy(beaconA.position);
+  const beaconHaloB = new THREE.Sprite(haloMat);
+  beaconHaloB.scale.set(1.9, 1.9, 1);
+  beaconHaloB.position.copy(beaconB.position);
+  workGroup.add(beaconHaloA, beaconHaloB);
+
+  // 2 Animated Road Workers in neon hi-vis vests & yellow hardhats!
+  const workerWork = createHumanNpcRig(texPack, mats, {
+    shirt: '#324052',
+    vestAccent: '#d9ff36',
+    pants: '#232a36',
+    skin: '#d9a47c',
+    hair: '#1e1917',
+    hatColor: '#f2c138',
+    seed: 620,
+  });
+  workerWork.root.position.set(0.55, 0, 0.35);
+  workerWork.root.rotation.y = -Math.PI * 0.55;
+  workGroup.add(workerWork.root);
+
+  const workerFlag = createHumanNpcRig(texPack, mats, {
+    shirt: '#324052',
+    vestAccent: '#ff7b29',
+    pants: '#232a36',
+    skin: '#e5b892',
+    hair: '#1e1917',
+    hatColor: '#f2c138',
+    seed: 625,
+  });
+  workerFlag.root.position.set(-0.62, 0, -2.05);
+  workerFlag.root.rotation.y = Math.PI;
+  // Bright orange traffic-control flag attached to worker's right hand!
+  const flagStick = new THREE.Mesh(getSharedBoxGeometry(0.05, 0.62, 0.05), mats.woodPlankMat);
+  flagStick.position.set(0, -0.45, 0.14);
+  const flagCloth = new THREE.Mesh(getSharedBoxGeometry(0.04, 0.32, 0.42), coneOrange);
+  flagCloth.position.set(0, -0.62, 0.34);
+  workerFlag.rightArmPivot.add(flagStick, flagCloth);
+  workGroup.add(workerFlag.root);
+  root.add(workGroup);
+
+  // Stage 0: Excavated road trench + gravel pile (Penggalian / Bongkar Aspal)
+  const diggingGroup = new THREE.Mesh(
+    mergeTaggedBoxes([
+      { geom: getSharedBoxGeometry(2.15, 0.04, 4.1), matIdx: 0, pos: [0, 0.025, 0] },
+      { geom: getSharedConeGeometry(0.68, 0.54, 6), matIdx: 1, pos: [0.35, 0.28, -0.95] },
+      { geom: getSharedConeGeometry(0.52, 0.42, 6), matIdx: 1, pos: [-0.25, 0.22, 1.05] },
+    ]),
+    [dirtDark, gravelGray]
+  );
+  diggingGroup.receiveShadow = true;
+  root.add(diggingGroup);
+
+  // Stage 1: Hotmix fresh asphalt + rolling yellow Mini Road Roller (Stoom Wals!)
+  const pavingGroup = new THREE.Group();
+  const hotmixPatch = new THREE.Mesh(getSharedBoxGeometry(2.22, 0.045, 4.2), hotmixMat);
+  hotmixPatch.position.set(0, 0.026, 0);
+  hotmixPatch.receiveShadow = true;
+  pavingGroup.add(hotmixPatch);
+
+  const rollerPivot = new THREE.Group();
+  const rollerMesh = new THREE.Mesh(
+    mergeTaggedBoxes([
+      { geom: getSharedBoxGeometry(0.95, 0.68, 1.25), matIdx: 0, pos: [0, 0.68, -0.15] },
+      { geom: getSharedBoxGeometry(0.75, 0.42, 0.68), matIdx: 1, pos: [0, 1.18, -0.22] },
+      // Heavy front steel compacting drum!
+      { geom: getSharedCylinderGeometry(0.34, 0.34, 1.16, 10), matIdx: 2, pos: [0, 0.36, 0.68], rot: [0, 0, Math.PI / 2] },
+      // Rear rubber tires
+      { geom: getSharedCylinderGeometry(0.28, 0.28, 1.06, 8), matIdx: 1, pos: [0, 0.3, -0.58], rot: [0, 0, Math.PI / 2] },
+    ]),
+    [yellowWarn, sharedDarkMetalMat, gravelGray]
+  );
+  rollerMesh.castShadow = true;
+  rollerPivot.add(rollerMesh);
+  rollerPivot.position.set(-0.22, 0, 0);
+  pavingGroup.add(rollerPivot);
+  root.add(pavingGroup);
+
+  // Stage 2 & Fresh: Smooth brand-new black asphalt patch + freshly painted white stripes!
+  const freshPatchMesh = new THREE.Mesh(
+    mergeTaggedBoxes([
+      { geom: getSharedBoxGeometry(2.28, 0.04, 4.45), matIdx: 0, pos: [0, 0.024, 0] },
+      { geom: getSharedBoxGeometry(0.14, 0.046, 1.2), matIdx: 1, pos: [-0.96, 0.026, -1.1] },
+      { geom: getSharedBoxGeometry(0.14, 0.046, 1.2), matIdx: 1, pos: [-0.96, 0.026, 1.1] },
+    ]),
+    [hotmixMat, stripeWhite]
+  );
+  freshPatchMesh.receiveShadow = true;
+  root.add(freshPatchMesh);
+
+  let currentStage: RoadworkStage = 'inactive';
+
+  const setStage = (next: RoadworkStage) => {
+    currentStage = next;
+    rig.stage = next;
+    root.visible = next !== 'inactive';
+    workGroup.visible = next === 'digging' || next === 'paving' || next === 'marking';
+    diggingGroup.visible = next === 'digging';
+    pavingGroup.visible = next === 'paving';
+    freshPatchMesh.visible = next === 'marking' || next === 'fresh';
+  };
+
+  const rig: RoadworkSiteRig = {
+    spec,
+    root,
+    stage: 'inactive',
+    progress: 0,
+    freshAgeSec: 0,
+    setStage,
+    updateAnim(dt, elapsed, duskGlow) {
+      if (currentStage === 'inactive' || currentStage === 'fresh') return;
+      // Blink amber warning beacons rhythmically (extra luminous at dusk & night!).
+      const blink = Math.sin(elapsed * 5.8) > 0;
+      const op = blink ? 0.55 + duskGlow * 0.45 : 0.08;
+      haloMat.opacity = op;
+      beaconMat.color.setHex(blink ? 0xffb733 : 0x6b4512);
+
+      // Worker 1 active labor animation (digging shovel / operating / finishing).
+      const workFreq = currentStage === 'digging' ? 6.2 : 3.8;
+      workerWork.torsoPivot.rotation.x = 0.22 + Math.sin(elapsed * workFreq) * 0.14;
+      workerWork.rightArmPivot.rotation.x = -0.95 + Math.sin(elapsed * workFreq) * 0.55;
+      workerWork.leftArmPivot.rotation.x = -0.82 + Math.cos(elapsed * workFreq) * 0.35;
+      workerWork.bodyPivot.position.y = Math.abs(Math.sin(elapsed * workFreq)) * 0.02;
+
+      // Worker 2 flagging traffic calmly ("Pelan-pelan, bergantian lewat!").
+      workerFlag.rightArmPivot.rotation.x = -1.75;
+      workerFlag.rightArmPivot.rotation.z = -0.2 + Math.sin(elapsed * 5.2) * 0.45;
+      workerFlag.leftArmPivot.rotation.x = -0.35;
+      workerFlag.bodyPivot.position.y = Math.sin(elapsed * 2.4) * 0.012;
+
+      if (currentStage === 'paving') {
+        // Mini yellow road roller smoothly rolling forward & back over the fresh hotmix!
+        rollerPivot.position.z = Math.sin(elapsed * 0.85) * 1.15;
+        rollerPivot.position.y = Math.sin(elapsed * 26) * 0.012;
+      }
+
+      workerWork.expression.update(dt, elapsed, Math.sin(elapsed * 0.7) * 0.2);
+      workerFlag.expression.update(dt, elapsed, Math.sin(elapsed * 0.9 + 1.2) * 0.35);
+    },
+  };
+
+  setStage('inactive');
+  return rig;
 }

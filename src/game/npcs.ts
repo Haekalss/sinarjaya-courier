@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type {
   ActiveJamInfo,
+  ActiveRoadworkInfo,
   ColliderBox,
   OjolRankEntry,
   ParkedVehicleSpec,
@@ -54,7 +55,8 @@ const LIVING_HUBS: Record<
   spbu: { gx: 16.2, gz: 23.0, faceGx: 22.5, faceGz: 17.5, activity: 'observe', label: 'SPBU Arteri Barat' },
   bengkel: { gx: 56.2, gz: 57.5, faceGx: 61.5, faceGz: 53.5, activity: 'observe', label: 'Bengkel Kang Ujang' },
   bukit_sinar: { gx: 36.0, gz: 10.2, faceGx: 36.0, faceGz: 6.0, activity: 'stretch', label: 'Bukit Sinar' },
-  arteri_barat: { gx: 16.2, gz: 55.5, faceGx: 13.5, faceGz: 55.5, activity: 'observe', label: 'Arteri Barat' },
+  arteri_barat: { gx: 16.2, gz: 55.5, faceGx: 22.5, faceGz: 55.5, activity: 'shop', label: 'TB. Sinar Bangunan' },
+  terminal_bus: { gx: 22.0, gz: 83.2, faceGx: 22.0, faceGz: 76.5, activity: 'observe', label: 'Terminal Bus Sinarjaya' },
 };
 const LIVING_HUB_KEYS = Object.keys(LIVING_HUBS);
 const SHELTER_HUB_KEYS = ['warkop_oding', 'warkop_utara', 'warung_selatan', 'pasar_malam', 'alun_alun', 'bengkel'];
@@ -189,6 +191,9 @@ interface TrafficAgent {
   yieldBoostTimer: number;
   bumpPauseTimer: number;
   waitTimer: number;
+  stopWaitTime: number;
+  reactionTimer: number;
+  wasBlockedStopped: boolean;
   deadlockSkipTimer: number;
   honkCooldown: number;
   bodyPitch: number;
@@ -222,23 +227,40 @@ interface ParkedVehicleAgent {
   collider: ColliderBox;
 }
 
+interface SpbuWaypoint {
+  x: number;
+  z: number;
+  isPump?: boolean;
+  isForecourt?: boolean;
+  isStreet?: boolean;
+  isDespawn?: boolean;
+  signal?: 'left' | 'right';
+}
+
 interface SpbuCarAgent {
   id: string;
   rig: VehicleRig;
   wpIdx: number;
   speed: number;
-  state: 'driving' | 'refueling';
+  state: 'driving' | 'refueling' | 'cooldown';
   refuelTimer: number;
+  cooldownTimer: number;
+  reactionTimer: number;
+  wasBlocked: boolean;
   collider: ColliderBox;
 }
 
 interface SpbuBikeAgent {
   id: string;
   rig: RivalScooterRig;
+  track: SpbuWaypoint[];
   wpIdx: number;
   speed: number;
-  state: 'driving' | 'refueling';
+  state: 'driving' | 'refueling' | 'cooldown';
   refuelTimer: number;
+  cooldownTimer: number;
+  reactionTimer: number;
+  wasBlocked: boolean;
   collider: ColliderBox;
 }
 
@@ -462,8 +484,10 @@ export class BandungLivingWorld {
   private readonly kopdarBikers: KopdarBikerAgent[] = [];
   private halteBoardingTotal = 0;
   private halteAlightingTotal = 0;
-  private spbuCarTrack: { x: number; z: number; isPump?: boolean }[] = [];
-  private spbuBikeTrack: { x: number; z: number; isPump?: boolean }[] = [];
+  private spbuStreetExits = 0;
+  private spbuCarTrack: SpbuWaypoint[] = [];
+  private spbuBikeTrackEast: SpbuWaypoint[] = [];
+  private spbuBikeTrackWest: SpbuWaypoint[] = [];
   private spbuCenter = { x: 0, z: 0 };
   private readonly npcs: StreetNpcAgent[] = [];
   private readonly cats: CatAgent[] = [];
@@ -499,6 +523,7 @@ export class BandungLivingWorld {
   private readonly flyoverExclusion: { minX: number; maxX: number; minZ: number; maxZ: number };
   private readonly pklHubCenters: { x: number; z: number }[];
 
+  private activeRoadworkRef: ActiveRoadworkInfo | null = null;
   private readonly tmpMin = new THREE.Vector3();
   private readonly tmpMax = new THREE.Vector3();
   private readonly tmpBox = new THREE.Box3();
@@ -805,38 +830,52 @@ export class BandungLivingWorld {
     const cz = anchors[0]?.z ?? fallback.z;
     this.spbuCenter = { x: cx, z: cz };
 
-    // Lane A (North Car & Angkot Drive-Through): glides under glowing SPBU canopy beside North dispenser, loops via North apron.
+    // Open one-way street-to-street SPBU route (NO circling inside SPBU!):
+    // Enter from Jl. Arteri Melati North -> slow queue & refuel at North pump -> exit South driveway onto Jl. Balai Utara -> drive away!
     this.spbuCarTrack = [
-      { x: cx - 7.4, z: cz - 4.4 },
-      { x: cx - 6.8, z: cz - 1.98 },
-      { x: cx + 0.2, z: cz - 1.98, isPump: true },
-      { x: cx + 6.9, z: cz - 1.98 },
-      { x: cx + 7.2, z: cz - 6.4 },
-      { x: cx - 7.2, z: cz - 6.4 },
+      { ...gridToWorld(14.25, 9.8), isStreet: true },
+      { ...gridToWorld(14.25, 16.26), isStreet: true, signal: 'left' },
+      { ...gridToWorld(17.6, 16.26), isForecourt: true },
+      { x: cx + 0.2, z: cz - 1.98, isPump: true, isForecourt: true },
+      { x: cx + 5.85, z: cz - 1.98, isForecourt: true, signal: 'right' },
+      { x: cx + 5.85, z: cz + 5.6, isForecourt: true },
+      { ...gridToWorld(25.6, 23.0), isForecourt: true, signal: 'left' },
+      { ...gridToWorld(25.6, 24.75), isStreet: true },
+      { ...gridToWorld(45.0, 24.75), isStreet: true, isDespawn: true },
     ];
 
-    // Lane B (South Motor & Ojol Drive-Through): queues behind West dispenser, exits South-East so player East bay stays 100% clear!
-    this.spbuBikeTrack = [
-      { x: cx - 7.4, z: cz + 4.8 },
-      { x: cx - 6.8, z: cz + 2.02 },
-      { x: cx - 1.45, z: cz + 2.02, isPump: true },
-      { x: cx + 0.55, z: cz + 5.1 },
-      { x: cx + 6.8, z: cz + 5.1 },
-      { x: cx - 6.4, z: cz + 5.8 },
+    // Motorbike & Ojol routes: enter from Arteri Melati -> slow South-West pump queue -> exit South driveway -> split East or West on Jl. Balai Utara!
+    const sharedBikeEntry: SpbuWaypoint[] = [
+      { ...gridToWorld(14.25, 11.0), isStreet: true },
+      { ...gridToWorld(14.25, 18.76), isStreet: true, signal: 'left' },
+      { ...gridToWorld(17.8, 18.76), isForecourt: true },
+      { x: cx - 1.45, z: cz + 2.02, isPump: true, isForecourt: true },
+      { x: cx - 0.65, z: cz + 5.1, isForecourt: true },
+      { ...gridToWorld(22.1, 23.0), isForecourt: true },
+    ];
+    this.spbuBikeTrackEast = [
+      ...sharedBikeEntry,
+      { ...gridToWorld(22.1, 24.75), isStreet: true },
+      { ...gridToWorld(44.0, 24.75), isStreet: true, isDespawn: true },
+    ];
+    this.spbuBikeTrackWest = [
+      ...sharedBikeEntry,
+      { ...gridToWorld(22.1, 26.25), isStreet: true },
+      { ...gridToWorld(8.5, 26.25), isStreet: true, isDespawn: true },
     ];
 
-    // 4 real animated cars & angkots staggered neatly along the North SPBU queue!
+    // 4 real animated cars & angkots staggered naturally: 1 mid-refuel, 1 waiting in queue, 1 entering from Arteri Melati, 1 exiting to Jl. Balai Utara!
     const carSeeds: { wpIdx: number; frac: number; isAngkot: boolean; palette: number; refuel?: number }[] = [
-      { wpIdx: 2, frac: 0, isAngkot: false, palette: 2, refuel: 4.2 },
-      { wpIdx: 1, frac: 0.48, isAngkot: true, palette: 0 },
-      { wpIdx: 0, frac: 0.35, isAngkot: false, palette: 4 },
-      { wpIdx: 5, frac: 0.55, isAngkot: true, palette: 3 },
+      { wpIdx: 3, frac: 0, isAngkot: false, palette: 2, refuel: 12.5 },
+      { wpIdx: 2, frac: 0.35, isAngkot: true, palette: 0 },
+      { wpIdx: 1, frac: 0.25, isAngkot: false, palette: 4 },
+      { wpIdx: 6, frac: 0.3, isAngkot: true, palette: 3 },
     ];
     carSeeds.forEach((seed, idx) => {
       const rig = createVehicleRig(mats, seed.isAngkot, seed.palette);
       const a = this.spbuCarTrack[seed.wpIdx];
-      const b = this.spbuCarTrack[(seed.wpIdx + 1) % this.spbuCarTrack.length];
-      const prev = this.spbuCarTrack[(seed.wpIdx + this.spbuCarTrack.length - 1) % this.spbuCarTrack.length];
+      const b = this.spbuCarTrack[Math.min(this.spbuCarTrack.length - 1, seed.wpIdx + 1)];
+      const prev = this.spbuCarTrack[Math.max(0, seed.wpIdx - 1)];
       const sx = seed.refuel ? a.x : THREE.MathUtils.lerp(a.x, b.x, seed.frac);
       const sz = seed.refuel ? a.z : THREE.MathUtils.lerp(a.z, b.z, seed.frac);
       const yaw = seed.refuel
@@ -860,15 +899,18 @@ export class BandungLivingWorld {
       this.spbuCars.push({
         id: `spbu_car_${idx}`,
         rig,
-        wpIdx: seed.refuel ? 2 : (seed.wpIdx + 1) % this.spbuCarTrack.length,
+        wpIdx: seed.refuel ? 3 : Math.min(this.spbuCarTrack.length - 1, seed.wpIdx + 1),
         speed: 0,
         state: seed.refuel ? 'refueling' : 'driving',
         refuelTimer: seed.refuel ?? 0,
+        cooldownTimer: 0,
+        reactionTimer: 0,
+        wasBlocked: false,
         collider,
       });
     });
 
-    // 6 real animated motorbikes WITH helmeted everyday riders & rival ojols queueing in South lane!
+    // 6 real animated motorbikes WITH helmeted riders staggered from Arteri Melati -> SPBU queue -> Jl. Balai Utara exit!
     const bikePalettes = [
       { jacket: '#2ea853', helmet: '#1f7a3d', bike: '#222c38' },
       { jacket: '#3a6696', helmet: '#d9d4c7', bike: '#9e3832' },
@@ -878,18 +920,19 @@ export class BandungLivingWorld {
       { jacket: '#b85442', helmet: '#232833', bike: '#cfc2a5' },
     ];
     const bikeSeeds: { wpIdx: number; frac: number; refuel?: number }[] = [
-      { wpIdx: 2, frac: 0, refuel: 3.6 },
-      { wpIdx: 1, frac: 0.62 },
-      { wpIdx: 1, frac: 0.22 },
-      { wpIdx: 0, frac: 0.45 },
-      { wpIdx: 5, frac: 0.4 },
-      { wpIdx: 4, frac: 0.35 },
+      { wpIdx: 3, frac: 0, refuel: 9.5 },
+      { wpIdx: 2, frac: 0.58 },
+      { wpIdx: 2, frac: 0.16 },
+      { wpIdx: 1, frac: 0.45 },
+      { wpIdx: 5, frac: 0.35 },
+      { wpIdx: 0, frac: 0.35 },
     ];
     bikeSeeds.forEach((seed, idx) => {
+      const track = idx % 2 === 0 ? this.spbuBikeTrackEast : this.spbuBikeTrackWest;
       const rig = createRivalScooterRig(texPack, mats, bikePalettes[idx % bikePalettes.length], false);
-      const a = this.spbuBikeTrack[seed.wpIdx];
-      const b = this.spbuBikeTrack[(seed.wpIdx + 1) % this.spbuBikeTrack.length];
-      const prev = this.spbuBikeTrack[(seed.wpIdx + this.spbuBikeTrack.length - 1) % this.spbuBikeTrack.length];
+      const a = track[seed.wpIdx];
+      const b = track[Math.min(track.length - 1, seed.wpIdx + 1)];
+      const prev = track[Math.max(0, seed.wpIdx - 1)];
       const sx = seed.refuel ? a.x : THREE.MathUtils.lerp(a.x, b.x, seed.frac);
       const sz = seed.refuel ? a.z : THREE.MathUtils.lerp(a.z, b.z, seed.frac);
       const yaw = seed.refuel
@@ -913,10 +956,14 @@ export class BandungLivingWorld {
       this.spbuBikes.push({
         id: `spbu_bike_${idx}`,
         rig,
-        wpIdx: seed.refuel ? 2 : (seed.wpIdx + 1) % this.spbuBikeTrack.length,
+        track,
+        wpIdx: seed.refuel ? 3 : Math.min(track.length - 1, seed.wpIdx + 1),
         speed: 0,
         state: seed.refuel ? 'refueling' : 'driving',
         refuelTimer: seed.refuel ?? 0,
+        cooldownTimer: 0,
+        reactionTimer: 0,
+        wasBlocked: false,
         collider,
       });
     });
@@ -1499,6 +1546,38 @@ export class BandungLivingWorld {
         const op = ojol.rig.root.position;
         const curDistSq = (curX - op.x) * (curX - op.x) + (curZ - op.z) * (curZ - op.z);
         const nextDistSq = (candX - op.x) * (candX - op.x) + (candZ - op.z) * (candZ - op.z);
+        if (nextDistSq <= curDistSq + 0.02) return true;
+      }
+    }
+    for (const sc of this.spbuCars) {
+      if (sc.id === selfId || !sc.collider.solid || sc.state === 'cooldown') continue;
+      const b = sc.collider;
+      if (maxX > b.minX && minX < b.maxX && maxZ > b.minZ && minZ < b.maxZ) {
+        const op = sc.rig.root.position;
+        const curDistSq = (curX - op.x) * (curX - op.x) + (curZ - op.z) * (curZ - op.z);
+        const nextDistSq = (candX - op.x) * (candX - op.x) + (candZ - op.z) * (candZ - op.z);
+        if (nextDistSq <= curDistSq + 0.02) return true;
+      }
+    }
+    for (const sb of this.spbuBikes) {
+      if (sb.id === selfId || !sb.collider.solid || sb.state === 'cooldown') continue;
+      const b = sb.collider;
+      if (maxX > b.minX && minX < b.maxX && maxZ > b.minZ && minZ < b.maxZ) {
+        const op = sb.rig.root.position;
+        const curDistSq = (curX - op.x) * (curX - op.x) + (curZ - op.z) * (curZ - op.z);
+        const nextDistSq = (candX - op.x) * (candX - op.x) + (candZ - op.z) * (candZ - op.z);
+        if (nextDistSq <= curDistSq + 0.02) return true;
+      }
+    }
+    if (this.activeRoadworkRef) {
+      const rw = this.activeRoadworkRef;
+      const rwMinX = rw.x - rw.halfW;
+      const rwMaxX = rw.x + rw.halfW;
+      const rwMinZ = rw.z - rw.halfD;
+      const rwMaxZ = rw.z + rw.halfD;
+      if (maxX > rwMinX && minX < rwMaxX && maxZ > rwMinZ && minZ < rwMaxZ) {
+        const curDistSq = (curX - rw.x) * (curX - rw.x) + (curZ - rw.z) * (curZ - rw.z);
+        const nextDistSq = (candX - rw.x) * (candX - rw.x) + (candZ - rw.z) * (candZ - rw.z);
         if (nextDistSq <= curDistSq + 0.02) return true;
       }
     }
@@ -2190,6 +2269,9 @@ export class BandungLivingWorld {
         yieldBoostTimer: 0,
         bumpPauseTimer: 0,
         waitTimer: 0,
+        stopWaitTime: 0,
+        reactionTimer: 0,
+        wasBlockedStopped: false,
         deadlockSkipTimer: 0,
         honkCooldown: 3 + (idx % 5) * 2,
         bodyPitch: 0,
@@ -3076,6 +3158,7 @@ export class BandungLivingWorld {
     haltePassengersWaiting: number;
     halteBoardingTotal: number;
     halteAlightingTotal: number;
+    spbuStreetExits: number;
   } {
     let cafePatronsActive = 0;
     for (const cp of this.cafePatrons) {
@@ -3100,6 +3183,37 @@ export class BandungLivingWorld {
       haltePassengersWaiting,
       halteBoardingTotal: this.halteBoardingTotal,
       halteAlightingTotal: this.halteAlightingTotal,
+      spbuStreetExits: this.spbuStreetExits,
+    };
+  }
+
+  public getSpbuFlowDebug(): {
+    spbuCenter: { x: number; z: number };
+    streetExits: number;
+    cars: { id: string; state: string; wpIdx: number; speed: number; refuelTimer: number; x: number; z: number }[];
+    bikes: { id: string; state: string; wpIdx: number; speed: number; refuelTimer: number; x: number; z: number }[];
+  } {
+    return {
+      spbuCenter: { ...this.spbuCenter },
+      streetExits: this.spbuStreetExits,
+      cars: this.spbuCars.map((c) => ({
+        id: c.id,
+        state: c.state,
+        wpIdx: c.wpIdx,
+        speed: Number(c.speed.toFixed(2)),
+        refuelTimer: Number(c.refuelTimer.toFixed(1)),
+        x: Number(c.rig.root.position.x.toFixed(1)),
+        z: Number(c.rig.root.position.z.toFixed(1)),
+      })),
+      bikes: this.spbuBikes.map((b) => ({
+        id: b.id,
+        state: b.state,
+        wpIdx: b.wpIdx,
+        speed: Number(b.speed.toFixed(2)),
+        refuelTimer: Number(b.refuelTimer.toFixed(1)),
+        x: Number(b.rig.root.position.x.toFixed(1)),
+        z: Number(b.rig.root.position.z.toFixed(1)),
+      })),
     };
   }
 
@@ -3254,6 +3368,7 @@ export class BandungLivingWorld {
       allowAngkotNgetem: boolean;
       isLateNight: boolean;
       rainIntensity: number;
+      activeRoadwork?: ActiveRoadworkInfo | null;
       duskGlow: number;
       trafficLights: TrafficLightState[];
       safeHavens: { x: number; z: number; radius: number; name: string }[];
@@ -3265,6 +3380,7 @@ export class BandungLivingWorld {
       this.activeSpeeches[i].ttl -= dt;
       if (this.activeSpeeches[i].ttl <= 0) this.activeSpeeches.splice(i, 1);
     }
+    this.activeRoadworkRef = params.activeRoadwork ?? null;
     if (this.ambientSpeechCooldown > 0) this.ambientSpeechCooldown -= dt;
     this.npcFrameCounter = (this.npcFrameCounter + 1) % 60;
     const activePlayerBox = params.activePlayerBox ?? null;
@@ -3320,28 +3436,64 @@ export class BandungLivingWorld {
       }
     }
 
-    // 0b. Live Dual-Lane SPBU Queue (moving cars/angkots + helmeted motorbikes + 2 animated Petugas SPBU!).
+    // 0b. Organic Street-to-Street SPBU Queue (enters from Jl. Arteri Melati, slow realistic refuel, exits onto Jl. Balai Utara!).
     const spbuBlinkOn = Math.floor(elapsed * 2.5) % 2 === 0;
+    const spbuRushNow = params.spbuQueueCount >= 6;
     const activeCarLimit =
-      params.spbuQueueCount <= 2 ? 1 : params.spbuQueueCount <= 4 ? 2 : params.spbuQueueCount <= 7 ? 3 : 4;
+      params.spbuQueueCount <= 2 ? 2 : params.spbuQueueCount <= 4 ? 3 : 4;
     const activeBikeLimit =
-      params.spbuQueueCount <= 2 ? 1 : params.spbuQueueCount <= 4 ? 2 : params.spbuQueueCount <= 7 ? 4 : 6;
+      params.spbuQueueCount <= 2 ? 2 : params.spbuQueueCount <= 4 ? 4 : 6;
 
     let northPumpOccupied = false;
     let southNpcPumpOccupied = false;
     let northPumpPos: { x: number; z: number } | null = null;
     let southPumpPos: { x: number; z: number } | null = null;
 
-    // Lane A: Cars & Angkots rolling through North SPBU bay!
+    const isSpbuSpawnClear = (sx: number, sz: number, minGap: number): boolean => {
+      if (Math.hypot(params.playerX - sx, params.playerZ - sz) < minGap + 3.5) return false;
+      for (const c of this.spbuCars) {
+        if (c.state === 'cooldown' || !c.collider.solid) continue;
+        if (Math.hypot(c.rig.root.position.x - sx, c.rig.root.position.z - sz) < minGap) return false;
+      }
+      for (const b of this.spbuBikes) {
+        if (b.state === 'cooldown' || !b.collider.solid) continue;
+        if (Math.hypot(b.rig.root.position.x - sx, b.rig.root.position.z - sz) < minGap) return false;
+      }
+      for (const v of this.traffic) {
+        if (!v.collider.solid) continue;
+        if (Math.hypot(v.rig.root.position.x - sx, v.rig.root.position.z - sz) < minGap + 1.2) return false;
+      }
+      return true;
+    };
+
+    // Lane A: Cars & Angkots arriving from Arteri Melati -> slow North canopy queue -> exiting onto Jl. Balai Utara!
     for (let i = 0; i < this.spbuCars.length; i++) {
       const car = this.spbuCars[i];
       const active = i < activeCarLimit;
-      car.collider.solid = active;
       if (!active) {
+        car.collider.solid = false;
         car.rig.root.visible = false;
         continue;
       }
 
+      if (car.state === 'cooldown') {
+        car.collider.solid = false;
+        car.rig.root.visible = false;
+        car.cooldownTimer -= dt;
+        const entryPt = this.spbuCarTrack[0];
+        if (car.cooldownTimer <= 0 && isSpbuSpawnClear(entryPt.x, entryPt.z, 5.5)) {
+          car.rig.root.position.set(entryPt.x, 0, entryPt.z);
+          car.rig.root.rotation.y = 0;
+          car.wpIdx = 1;
+          car.speed = 1.6;
+          car.state = 'driving';
+          car.wasBlocked = false;
+          car.reactionTimer = 0;
+        }
+        continue;
+      }
+
+      car.collider.solid = true;
       const pos = car.rig.root.position;
       const wp = this.spbuCarTrack[car.wpIdx];
       const dx = wp.x - pos.x;
@@ -3358,35 +3510,88 @@ export class BandungLivingWorld {
         car.speed = 0;
         car.refuelTimer -= dt;
         car.rig.setBraking(true);
-        car.rig.setTurnSignal('none', false);
+        car.rig.setTurnSignal(car.refuelTimer < 1.8 ? 'right' : 'none', spbuBlinkOn);
         if (car.refuelTimer <= 0) {
           car.state = 'driving';
-          car.wpIdx = (car.wpIdx + 1) % this.spbuCarTrack.length;
+          car.wpIdx = Math.min(this.spbuCarTrack.length - 1, car.wpIdx + 1);
+          car.reactionTimer = 0.45;
         }
       } else {
-        if (dist < 0.72) {
+        if (dist < 0.78) {
           if (wp.isPump) {
             car.state = 'refueling';
-            car.refuelTimer = 5.4 + (i % 3) * 1.05;
+            car.refuelTimer = 14.5 + (i % 3) * 2.6 + Math.random() * 1.6;
             car.speed = 0;
             northPumpOccupied = true;
             northPumpPos = { x: pos.x, z: pos.z };
+          } else if (wp.isDespawn) {
+            this.spbuStreetExits++;
+            car.state = 'cooldown';
+            car.collider.solid = false;
+            car.rig.root.visible = false;
+            car.cooldownTimer = spbuRushNow ? 5.5 + Math.random() * 4.5 : 12.0 + Math.random() * 8.0;
+            continue;
           } else {
-            car.wpIdx = (car.wpIdx + 1) % this.spbuCarTrack.length;
+            car.wpIdx = Math.min(this.spbuCarTrack.length - 1, car.wpIdx + 1);
           }
         }
 
         let blocked = false;
+        // 1) Yield to other SPBU cars ahead in queue/driveway!
         for (let j = 0; j < activeCarLimit; j++) {
           if (j === i) continue;
           const other = this.spbuCars[j];
+          if (other.state === 'cooldown' || !other.collider.solid) continue;
           const rx = other.rig.root.position.x - pos.x;
           const rz = other.rig.root.position.z - pos.z;
           const fwd = rx * dirX + rz * dirZ;
           const lat = Math.abs(rx * rightX + rz * rightZ);
-          if (fwd > 0.2 && fwd < 4.55 && lat < 1.65) {
+          if (fwd > 0.2 && fwd < 4.75 && lat < 1.68) {
             blocked = true;
             break;
+          }
+        }
+        // 2) Yield to SPBU bikes when sharing Arteri Melati entrance or Balai Utara exit!
+        if (!blocked && (wp.isStreet || car.wpIdx >= 6 || car.wpIdx <= 1)) {
+          for (let j = 0; j < activeBikeLimit; j++) {
+            const sb = this.spbuBikes[j];
+            if (sb.state === 'cooldown' || !sb.collider.solid) continue;
+            const rx = sb.rig.root.position.x - pos.x;
+            const rz = sb.rig.root.position.z - pos.z;
+            const fwd = rx * dirX + rz * dirZ;
+            const lat = Math.abs(rx * rightX + rz * rightZ);
+            if (fwd > 0.2 && fwd < 3.9 && lat < 1.55) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+        // 3) Yield to real street traffic & red lights when driving on Arteri Melati / merging onto Jl. Balai Utara!
+        if (!blocked && (wp.isStreet || car.wpIdx === 6)) {
+          for (const v of this.traffic) {
+            if (!v.collider.solid) continue;
+            const rx = v.rig.root.position.x - pos.x;
+            const rz = v.rig.root.position.z - pos.z;
+            const fwd = rx * dirX + rz * dirZ;
+            const lat = Math.abs(rx * rightX + rz * rightZ);
+            if (fwd > 0.2 && fwd < 5.0 && lat < 1.75) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+        if (!blocked && wp.isStreet) {
+          for (const tl of params.trafficLights) {
+            const tdx = tl.x - pos.x;
+            const tdz = tl.z - pos.z;
+            const tFwd = tdx * dirX + tdz * dirZ;
+            if (tFwd < 4.4 || tFwd > 9.2) continue;
+            if (Math.abs(tdx * rightX + tdz * rightZ) > 2.8) continue;
+            const sig = Math.abs(dirZ) > Math.abs(dirX) ? tl.nsSignal : tl.ewSignal;
+            if (sig === 'red' || (sig === 'yellow' && tFwd > 5.8)) {
+              blocked = true;
+              break;
+            }
           }
         }
         if (!blocked && params.playerElevation < 1.0) {
@@ -3394,11 +3599,21 @@ export class BandungLivingWorld {
           const prz = params.playerZ - pos.z;
           const pFwd = prx * dirX + prz * dirZ;
           const pLat = Math.abs(prx * rightX + prz * rightZ);
-          if (pFwd > 0.2 && pFwd < 4.1 && pLat < 1.5) blocked = true;
+          if (pFwd > 0.2 && pFwd < 4.2 && pLat < 1.55) blocked = true;
         }
 
-        const wantSpd = blocked || car.state === 'refueling' ? 0 : wp.isPump && dist < 2.2 ? 1.25 : 2.35;
-        car.speed += (wantSpd - car.speed) * Math.min(1, dt * (wantSpd < car.speed ? 10 : 3.4));
+        // Realistic human driver reaction delay when queued car ahead pulls forward!
+        if (blocked) {
+          if (car.speed < 0.2) car.wasBlocked = true;
+        } else if (car.wasBlocked) {
+          car.wasBlocked = false;
+          car.reactionTimer = 0.85 + (i % 3) * 0.26;
+        }
+        if (car.reactionTimer > 0) car.reactionTimer -= dt;
+
+        const baseSpd = wp.isStreet ? 2.85 : wp.isPump && dist < 2.8 ? 0.85 : 1.22;
+        const wantSpd = blocked || car.reactionTimer > 0 || car.state === 'refueling' ? 0 : baseSpd;
+        car.speed += (wantSpd - car.speed) * Math.min(1, dt * (wantSpd < car.speed ? 9.5 : 2.3));
         if (car.speed > 0.02) {
           pos.x += dirX * car.speed * dt;
           pos.z += dirZ * car.speed * dt;
@@ -3406,15 +3621,20 @@ export class BandungLivingWorld {
           let yDiff = desiredYaw - car.rig.root.rotation.y;
           while (yDiff > Math.PI) yDiff -= Math.PI * 2;
           while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-          car.rig.root.rotation.y += yDiff * Math.min(1, dt * 5.8);
-          car.rig.setTurnSignal(
-            Math.abs(yDiff) > 0.22 ? (yDiff > 0 ? 'left' : 'right') : 'none',
-            spbuBlinkOn
-          );
+          car.rig.root.rotation.y += yDiff * Math.min(1, dt * 4.8);
+          const turnSig =
+            wp.signal && dist < 5.5
+              ? wp.signal
+              : Math.abs(yDiff) > 0.24
+                ? yDiff > 0
+                  ? 'left'
+                  : 'right'
+                : 'none';
+          car.rig.setTurnSignal(turnSig, spbuBlinkOn);
         } else {
-          car.rig.setTurnSignal('none', false);
+          car.rig.setTurnSignal(wp.signal && dist < 5.5 ? wp.signal : 'none', spbuBlinkOn);
         }
-        car.rig.setBraking(blocked || wantSpd < 0.4);
+        car.rig.setBraking(blocked || car.reactionTimer > 0 || wantSpd < 0.35);
       }
 
       const facingZ = Math.abs(Math.cos(car.rig.root.rotation.y)) > 0.5;
@@ -3443,18 +3663,36 @@ export class BandungLivingWorld {
       }
     }
 
-    // Lane B: Motorbikes WITH helmeted riders rolling through South-West SPBU dispenser (player East bay always open!).
+    // Lane B: Motorbikes WITH helmeted riders entering from Arteri Melati -> slow South-West pump queue -> exiting onto Jl. Balai Utara!
     for (let i = 0; i < this.spbuBikes.length; i++) {
       const bike = this.spbuBikes[i];
       const active = i < activeBikeLimit;
-      bike.collider.solid = active;
       if (!active) {
+        bike.collider.solid = false;
         bike.rig.root.visible = false;
         continue;
       }
 
+      if (bike.state === 'cooldown') {
+        bike.collider.solid = false;
+        bike.rig.root.visible = false;
+        bike.cooldownTimer -= dt;
+        const entryPt = bike.track[0];
+        if (bike.cooldownTimer <= 0 && isSpbuSpawnClear(entryPt.x, entryPt.z, 3.6)) {
+          bike.rig.root.position.set(entryPt.x, 0, entryPt.z);
+          bike.rig.root.rotation.y = 0;
+          bike.wpIdx = 1;
+          bike.speed = 1.7;
+          bike.state = 'driving';
+          bike.wasBlocked = false;
+          bike.reactionTimer = 0;
+        }
+        continue;
+      }
+
+      bike.collider.solid = true;
       const pos = bike.rig.root.position;
-      const wp = this.spbuBikeTrack[bike.wpIdx];
+      const wp = bike.track[bike.wpIdx];
       const dx = wp.x - pos.x;
       const dz = wp.z - pos.z;
       const dist = Math.hypot(dx, dz);
@@ -3467,22 +3705,29 @@ export class BandungLivingWorld {
         southNpcPumpOccupied = true;
         southPumpPos = { x: pos.x, z: pos.z };
         bike.speed = 0;
-        // Advance queue visibly brisker while player is refueling right next door!
-        bike.refuelTimer -= dt * (params.spbuRefueling ? 1.55 : 1.0);
+        bike.refuelTimer -= dt;
         if (bike.refuelTimer <= 0) {
           bike.state = 'driving';
-          bike.wpIdx = (bike.wpIdx + 1) % this.spbuBikeTrack.length;
+          bike.wpIdx = Math.min(bike.track.length - 1, bike.wpIdx + 1);
+          bike.reactionTimer = 0.4;
         }
       } else {
-        if (dist < 0.62) {
+        if (dist < 0.65) {
           if (wp.isPump) {
             bike.state = 'refueling';
-            bike.refuelTimer = 3.8 + (i % 3) * 0.85;
+            bike.refuelTimer = 10.5 + (i % 3) * 1.9 + Math.random() * 1.3;
             bike.speed = 0;
             southNpcPumpOccupied = true;
             southPumpPos = { x: pos.x, z: pos.z };
+          } else if (wp.isDespawn) {
+            this.spbuStreetExits++;
+            bike.state = 'cooldown';
+            bike.collider.solid = false;
+            bike.rig.root.visible = false;
+            bike.cooldownTimer = spbuRushNow ? 4.5 + Math.random() * 4.0 : 10.0 + Math.random() * 7.5;
+            continue;
           } else {
-            bike.wpIdx = (bike.wpIdx + 1) % this.spbuBikeTrack.length;
+            bike.wpIdx = Math.min(bike.track.length - 1, bike.wpIdx + 1);
           }
         }
 
@@ -3490,13 +3735,56 @@ export class BandungLivingWorld {
         for (let j = 0; j < activeBikeLimit; j++) {
           if (j === i) continue;
           const other = this.spbuBikes[j];
+          if (other.state === 'cooldown' || !other.collider.solid) continue;
           const rx = other.rig.root.position.x - pos.x;
           const rz = other.rig.root.position.z - pos.z;
           const fwd = rx * dirX + rz * dirZ;
           const lat = Math.abs(rx * rightX + rz * rightZ);
-          if (fwd > 0.15 && fwd < 2.15 && lat < 0.95) {
+          if (fwd > 0.15 && fwd < 2.25 && lat < 1.0) {
             blocked = true;
             break;
+          }
+        }
+        // Yield to SPBU cars & street traffic when sharing Arteri Melati / merging onto Jl. Balai Utara!
+        if (!blocked && (wp.isStreet || bike.wpIdx <= 1 || bike.wpIdx >= 5)) {
+          for (let j = 0; j < activeCarLimit; j++) {
+            const sc = this.spbuCars[j];
+            if (sc.state === 'cooldown' || !sc.collider.solid) continue;
+            const rx = sc.rig.root.position.x - pos.x;
+            const rz = sc.rig.root.position.z - pos.z;
+            const fwd = rx * dirX + rz * dirZ;
+            const lat = Math.abs(rx * rightX + rz * rightZ);
+            if (fwd > 0.2 && fwd < 4.2 && lat < 1.6) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+        if (!blocked && (wp.isStreet || bike.wpIdx === 5)) {
+          for (const v of this.traffic) {
+            if (!v.collider.solid) continue;
+            const rx = v.rig.root.position.x - pos.x;
+            const rz = v.rig.root.position.z - pos.z;
+            const fwd = rx * dirX + rz * dirZ;
+            const lat = Math.abs(rx * rightX + rz * rightZ);
+            if (fwd > 0.2 && fwd < 4.5 && lat < 1.65) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+        if (!blocked && wp.isStreet) {
+          for (const tl of params.trafficLights) {
+            const tdx = tl.x - pos.x;
+            const tdz = tl.z - pos.z;
+            const tFwd = tdx * dirX + tdz * dirZ;
+            if (tFwd < 4.0 || tFwd > 8.6) continue;
+            if (Math.abs(tdx * rightX + tdz * rightZ) > 2.6) continue;
+            const sig = Math.abs(dirZ) > Math.abs(dirX) ? tl.nsSignal : tl.ewSignal;
+            if (sig === 'red' || (sig === 'yellow' && tFwd > 5.4)) {
+              blocked = true;
+              break;
+            }
           }
         }
         if (!blocked && params.playerElevation < 1.0) {
@@ -3504,11 +3792,20 @@ export class BandungLivingWorld {
           const prz = params.playerZ - pos.z;
           const pFwd = prx * dirX + prz * dirZ;
           const pLat = Math.abs(prx * rightX + prz * rightZ);
-          if (pFwd > 0.15 && pFwd < 2.45 && pLat < 1.1) blocked = true;
+          if (pFwd > 0.15 && pFwd < 2.55 && pLat < 1.15) blocked = true;
         }
 
-        const wantSpd = blocked || bike.state === 'refueling' ? 0 : wp.isPump && dist < 1.8 ? 1.15 : 2.3;
-        bike.speed += (wantSpd - bike.speed) * Math.min(1, dt * (wantSpd < bike.speed ? 11 : 4.2));
+        if (blocked) {
+          if (bike.speed < 0.2) bike.wasBlocked = true;
+        } else if (bike.wasBlocked) {
+          bike.wasBlocked = false;
+          bike.reactionTimer = 0.72 + (i % 3) * 0.22;
+        }
+        if (bike.reactionTimer > 0) bike.reactionTimer -= dt;
+
+        const baseSpd = wp.isStreet ? 3.15 : wp.isPump && dist < 2.1 ? 0.8 : 1.12;
+        const wantSpd = blocked || bike.reactionTimer > 0 || bike.state === 'refueling' ? 0 : baseSpd;
+        bike.speed += (wantSpd - bike.speed) * Math.min(1, dt * (wantSpd < bike.speed ? 10.5 : 2.8));
         if (bike.speed > 0.02) {
           pos.x += dirX * bike.speed * dt;
           pos.z += dirZ * bike.speed * dt;
@@ -3516,7 +3813,7 @@ export class BandungLivingWorld {
           let yDiff = desiredYaw - bike.rig.root.rotation.y;
           while (yDiff > Math.PI) yDiff -= Math.PI * 2;
           while (yDiff < -Math.PI) yDiff += Math.PI * 2;
-          bike.rig.root.rotation.y += yDiff * Math.min(1, dt * 7.2);
+          bike.rig.root.rotation.y += yDiff * Math.min(1, dt * 6.2);
           bike.rig.chassisPivot.rotation.z +=
             (THREE.MathUtils.clamp(-yDiff * 0.2, -0.18, 0.18) - bike.rig.chassisPivot.rotation.z) *
             Math.min(1, dt * 8);
@@ -3663,7 +3960,6 @@ export class BandungLivingWorld {
         culledDynamic++;
       }
     }
-    const jamWaveCrawl = (this.jamWaveTimer % 7.2) > 3.6; // 3.6s berhenti rapat, lalu 3.6s bergilir merayap maju!
     const hazardBlinkOn = Math.floor(elapsed * 2.5) % 2 === 0;
     const jamBiasPt =
       activeCorridor && this.jamPhase === 'packed'
@@ -3673,9 +3969,10 @@ export class BandungLivingWorld {
       'TIIIN! Lampu ijo woy, maju!',
       'Padet nih, ada yang parkir di pinggir!',
       'Maju dikit dong Bang!',
-      'Sabar ya, antre giliran merayap...',
+      'Sabar ya, antre giliran jalan...',
       'Ayo jalan, udah mulai gerak tuh!',
     ];
+    let organicQueuedNearby = 0;
 
     // 1. Living Intersection-Graph City Traffic (strict lane alignment, ordered bumper-to-bumper jams, & lively klakson!).
     for (const v of this.traffic) {
@@ -3727,8 +4024,48 @@ export class BandungLivingWorld {
       }
 
       // Strictly track the lane axis (use gentler inner offset on Bunderan roundabout ring!).
+      // If active Roadwork occupies our lane ahead, execute authentic Indonesian "buka-tutup" detour around orange cones!
       const onRoundaboutEdge = v.fromNode.startsWith('rb_') && v.toNode.startsWith('rb_');
-      const laneOff = onRoundaboutEdge ? 0.55 : 1.2;
+      let laneOff = onRoundaboutEdge ? 0.55 : 1.2;
+      let roadworkSlow = false;
+      let roadworkYieldStop = false;
+      let roadworkBypassSignal = false;
+      const rw = params.activeRoadwork ?? null;
+      if (rw && !onRoundaboutEdge) {
+        const sameRoadDir = segFwdX * rw.dirX + segFwdZ * rw.dirZ > 0.65;
+        if (sameRoadDir) {
+          const rdx = rw.x - pos.x;
+          const rdz = rw.z - pos.z;
+          const fwdToRw = rdx * segFwdX + rdz * segFwdZ;
+          const latToRw = Math.abs(rdx * laneLeftX + rdz * laneLeftZ);
+          if (fwdToRw > -4.6 && fwdToRw < 11.5 && latToRw < 2.4) {
+            roadworkSlow = true;
+            roadworkBypassSignal = true;
+            // Check if oncoming opposite-lane traffic is currently passing the work zone!
+            let oncomingBusy = false;
+            for (const other of this.traffic) {
+              if (other === v || !other.collider.solid) continue;
+              const oFx = Math.sin(other.rig.root.rotation.y);
+              const oFz = Math.cos(other.rig.root.rotation.y);
+              if (segFwdX * oFx + segFwdZ * oFz > -0.45) continue;
+              const odx = other.rig.root.position.x - rw.x;
+              const odz = other.rig.root.position.z - rw.z;
+              if (Math.hypot(odx, odz) < 11.5) {
+                oncomingBusy = true;
+                break;
+              }
+            }
+            if (oncomingBusy && fwdToRw > 3.2 && fwdToRw < 9.5) {
+              // Yield behind orange cones until opposite lane clears ("sistem buka-tutup")!
+              roadworkYieldStop = true;
+            } else if (fwdToRw > -4.6 && fwdToRw < 9.2) {
+              // Smoothly swing wide into center-right lane around orange cones, then merge back into left lane!
+              laneOff = -0.85;
+            }
+          }
+        }
+      }
+
       const lookAhead = Math.min(segLen, Math.max(0, along + 3.2));
       const aimX = fromNode.x + segFwdX * lookAhead + laneLeftX * laneOff;
       const aimZ = fromNode.z + segFwdZ * lookAhead + laneLeftZ * laneOff;
@@ -3869,15 +4206,17 @@ export class BandungLivingWorld {
             ? 'right'
             : approachingHalte
               ? 'left'
-              : v.ngetemTimer > 0
-                ? 'hazard'
-                : v.turnSignal !== 'none' && remain < 9.5
-                  ? v.turnSignal
-                  : 'none';
+              : roadworkBypassSignal
+                ? 'right'
+                : v.ngetemTimer > 0
+                  ? 'hazard'
+                  : v.turnSignal !== 'none' && remain < 9.5
+                    ? v.turnSignal
+                    : 'none';
       v.rig.setTurnSignal(activeSignal, hazardBlinkOn);
 
-      let blocked = false;
-      let blockedBySameLane = false;
+      let blocked = roadworkYieldStop;
+      let blockedBySameLane = roadworkYieldStop;
       let emergencyStop = false;
       let blockedByPlayer = false;
       let hardBrakingForPlayer = false;
@@ -3907,16 +4246,21 @@ export class BandungLivingWorld {
         }
       }
 
-      // Stop behind roadside parking bottleneck (yields during merayap creep window so traffic always advances!).
+      // Stop behind curbside bottleneck ONLY if travelling in that SAME lane & direction (opposite lane flows freely!).
       if (!blocked && this.jamBottleneckCollider.solid && activeCorridor) {
-        const bdx = activeCorridor.headX - pos.x;
-        const bdz = activeCorridor.headZ - pos.z;
-        const bFwd = bdx * dirX + bdz * dirZ;
-        const bLat = Math.abs(bdx * rightX + bdz * rightZ);
-        if (bFwd > 0.4 && bFwd < 5.35 && bLat < 1.55) {
-          blocked = true;
-          blockedBySameLane = true;
-          if (bFwd < 4.55) emergencyStop = true;
+        const headFx = Math.sin(activeCorridor.headYaw);
+        const headFz = Math.cos(activeCorridor.headYaw);
+        const sameDirAsBottleneck = dirX * headFx + dirZ * headFz > 0.55;
+        if (sameDirAsBottleneck) {
+          const bdx = activeCorridor.headX - pos.x;
+          const bdz = activeCorridor.headZ - pos.z;
+          const bFwd = bdx * dirX + bdz * dirZ;
+          const bLat = Math.abs(bdx * rightX + bdz * rightZ);
+          if (bFwd > 0.4 && bFwd < 5.35 && bLat < 1.48) {
+            blocked = true;
+            blockedBySameLane = true;
+            if (bFwd < 4.55) emergencyStop = true;
+          }
         }
       }
 
@@ -3978,6 +4322,35 @@ export class BandungLivingWorld {
       }
 
       if (!blocked) {
+        for (const sc of this.spbuCars) {
+          if (sc.state === 'cooldown' || !sc.collider.solid) continue;
+          const relX = sc.rig.root.position.x - pos.x;
+          const relZ = sc.rig.root.position.z - pos.z;
+          const fwdDist = relX * dirX + relZ * dirZ;
+          const latDist = Math.abs(relX * rightX + relZ * rightZ);
+          if (fwdDist > 0.35 && fwdDist < 4.8 && latDist < 1.6) {
+            blocked = true;
+            blockedBySameLane = true;
+            if (fwdDist < 3.9) emergencyStop = true;
+            break;
+          }
+        }
+      }
+      if (!blocked) {
+        for (const sb of this.spbuBikes) {
+          if (sb.state === 'cooldown' || !sb.collider.solid) continue;
+          const relX = sb.rig.root.position.x - pos.x;
+          const relZ = sb.rig.root.position.z - pos.z;
+          const fwdDist = relX * dirX + relZ * dirZ;
+          const latDist = Math.abs(relX * rightX + relZ * rightZ);
+          if (fwdDist > 0.35 && fwdDist < 3.7 && latDist < 1.3) {
+            blocked = true;
+            if (fwdDist < 2.8) emergencyStop = true;
+            break;
+          }
+        }
+      }
+      if (!blocked) {
         for (const ojol of this.rivalOjols) {
           if (!ojol.collider.solid || ojol.knockdownTimer > 0) continue;
           const relX = ojol.rig.root.position.x - pos.x;
@@ -4015,29 +4388,44 @@ export class BandungLivingWorld {
         v.waitTimer = Math.max(0, v.waitTimer - dt * 2);
       }
 
+      // Organic human accordion shockwave: drivers pause 0.45-0.9s after obstacle ahead clears before rolling!
+      const isActivelyStopped = blocked || v.halteStopTimer > 0 || v.ngetemTimer > 0 || v.bumpPauseTimer > 0;
+      if (isActivelyStopped) {
+        v.stopWaitTime += dt;
+        if (v.currentSpeed < 0.35) v.wasBlockedStopped = true;
+      } else {
+        v.stopWaitTime = Math.max(0, v.stopWaitTime - dt * 2.5);
+        if (v.wasBlockedStopped) {
+          v.wasBlockedStopped = false;
+          v.reactionTimer = 0.45 + (v.cruisePhase % 0.45);
+        }
+      }
+      if (v.reactionTimer > 0) v.reactionTimer -= dt;
+
       const desiredYaw = Math.atan2(dirX, dirZ);
       let yawDiff = desiredYaw - v.rig.root.rotation.y;
       while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
       while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
 
-      const weekendSlow = params.isWeekend ? 0.76 : 1.0;
-      const cruiseWave = 0.9 + Math.sin(elapsed * 0.7 + v.cruisePhase) * 0.1;
+      const weekendSlow = params.isWeekend ? 0.78 : 1.0;
+      const cruiseWave = 0.92 + Math.sin(elapsed * 0.65 + v.cruisePhase) * 0.08;
       const cornerFactor = Math.abs(yawDiff) > 0.22 ? 0.58 : 1.0;
       let desiredSpeed = v.baseSpeed * weekendSlow * cruiseWave * cornerFactor;
 
-      if (inJamCorridor) {
-        desiredSpeed = jamWaveCrawl ? 1.25 : 0.14;
-      }
-      if (approachingHalte) desiredSpeed = Math.min(desiredSpeed, 1.65);
+      // NO artificial corridor-wide speed clamp! Vehicles ONLY slow/stop for REAL physical causes ahead!
+      if (approachingHalte) desiredSpeed = Math.min(desiredSpeed, 1.55);
+      if (roadworkSlow) desiredSpeed = Math.min(desiredSpeed, 1.38);
       if (v.yieldBoostTimer > 0) desiredSpeed *= 1.32;
-      if (v.halteStopTimer > 0 || v.ngetemTimer > 0 || v.bumpPauseTimer > 0 || blocked) desiredSpeed = 0;
+      if (isActivelyStopped || v.reactionTimer > 0) desiredSpeed = 0;
 
-      // Lively Klakson Chorus! Stopped/crawling vehicles at red lights or parking jams honk audibly & visibly!
+      // Organic Klakson: ONLY honk when genuinely stopped in a real queue behind a vehicle/player for >= 2.6s!
       const distToPlayer = Math.hypot(pos.x - params.playerX, pos.z - params.playerZ);
-      const stuckInQueue =
-        (inJamCorridor || blockedBySameLane || blockedByPlayer || stoppedAtRedLight) &&
-        desiredSpeed < 0.55;
-      if (stuckInQueue && distToPlayer < 26 && v.honkCooldown <= 0) {
+      if (distToPlayer < 26 && v.currentSpeed < 0.5 && v.stopWaitTime > 2.2) {
+        organicQueuedNearby++;
+      }
+      const stuckInRealQueue =
+        (blockedBySameLane || blockedByPlayer) && !stoppedAtRedLight && v.stopWaitTime > 2.6 && desiredSpeed < 0.35;
+      if (stuckInRealQueue && distToPlayer < 26 && v.honkCooldown <= 0) {
         const variant = v.rig.isAngkot
           ? 'angkot'
           : Math.random() < 0.38
@@ -4045,9 +4433,9 @@ export class BandungLivingWorld {
             : 'car_short';
         params.audio.playTrafficJamHorn(variant, distToPlayer);
         v.rig.triggerHonkVisual();
-        v.honkCooldown = inJamCorridor ? 1.35 + Math.random() * 1.65 : 3.8 + Math.random() * 3.2;
+        v.honkCooldown = inJamCorridor ? 2.2 + Math.random() * 2.4 : 4.2 + Math.random() * 3.5;
         if (distToPlayer < 13.5 && this.jamHornSpeechCooldown <= 0) {
-          this.jamHornSpeechCooldown = 4.2;
+          this.jamHornSpeechCooldown = 5.2;
           const line = jamHonkLines[Math.floor(Math.random() * jamHonkLines.length)];
           this.addSpeech(
             `jam_${v.id}`,
@@ -4067,11 +4455,11 @@ export class BandungLivingWorld {
       if (emergencyStop) {
         v.currentSpeed = 0;
       } else {
-        const accelRate = desiredSpeed < v.currentSpeed ? 11.5 : 2.8;
+        const accelRate = desiredSpeed < v.currentSpeed ? 11.0 : 2.1;
         v.currentSpeed += (desiredSpeed - v.currentSpeed) * Math.min(1, dt * accelRate);
       }
 
-      const braking = desiredSpeed < 0.5 || v.currentSpeed < prevSpd - 0.04 || inJamCorridor;
+      const braking = desiredSpeed < 0.45 || v.currentSpeed < prevSpd - 0.04;
       v.rig.setBraking(braking);
 
       if (hardBrakingForPlayer && Math.hypot(pos.x - params.playerX, pos.z - params.playerZ) < 8) {
@@ -5530,9 +5918,10 @@ export class BandungLivingWorld {
     }
 
     const weekendBoost = params.isWeekend ? 0.32 : 0;
+    const organicQueueBoost = organicQueuedNearby >= 3 ? Math.min(0.85, organicQueuedNearby * 0.2) : 0;
     const nearbyTrafficIntensity = Math.min(
       1,
-      Math.max(jamRes.nearbyJamBoost, nearbyVehicles * 0.25 + weekendBoost)
+      Math.max(jamRes.nearbyJamBoost, organicQueueBoost, nearbyVehicles * 0.25 + weekendBoost)
     );
 
     let nearbyPklIntensity = 0;

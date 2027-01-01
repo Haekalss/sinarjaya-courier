@@ -148,15 +148,16 @@ const PRESETS: Record<WeatherPhaseId, WeatherPreset> = {
   },
 };
 
-const PHASE_SCHEDULE: { hour: number; phase: WeatherPhaseId }[] = [
-  { hour: 8.0, phase: 'pagi' },
-  { hour: 11.0, phase: 'siang' },
-  { hour: 14.5, phase: 'sore_hujan' },
-  { hour: 16.0, phase: 'banjir' },
-  { hour: 17.5, phase: 'senja' },
-  { hour: 19.2, phase: 'malam' },
+// Daylight schedule strictly controls sun/sky lighting by clock hour; rain & flooding roll randomly across ANY hour!
+const DAYLIGHT_SCHEDULE: { hour: number; phase: WeatherPhaseId }[] = [
+  { hour: 6.0, phase: 'pagi' },
+  { hour: 10.5, phase: 'siang' },
+  { hour: 16.8, phase: 'senja' },
+  { hour: 19.0, phase: 'malam' },
   { hour: 22.0, phase: 'larut' },
 ];
+
+type RandomRainMode = 'clear' | 'drizzle' | 'heavy';
 
 export interface WeatherState {
   phase: WeatherPhaseId;
@@ -292,6 +293,12 @@ export class BandungWeatherSystem {
   private readonly skyDome: SkyDomeRig;
   private skyElapsed = 0;
   private floodElapsed = 0;
+  private rainMode: RandomRainMode = 'clear';
+  private rainSpellSecLeft = 48;
+  private dryStreakSec = 0;
+  private organicFlood = 0;
+  private readonly stormSkyCol = new THREE.Color('#4d6285');
+  private readonly stormSunCol = new THREE.Color('#b4cae6');
 
   private readonly tmpSky = new THREE.Color();
   private readonly tmpSun = new THREE.Color();
@@ -429,15 +436,72 @@ export class BandungWeatherSystem {
 
     this.fpvSkyGroup.visible = false;
     scene.add(this.fpvSkyGroup);
+    this.rollNextRandomRain(true);
+  }
+
+  public rollNextRandomRain(initial = false, forceMode?: RandomRainMode): RandomRainMode {
+    if (forceMode) {
+      this.rainMode = forceMode;
+      this.rainSpellSecLeft = forceMode === 'clear' ? 52 : 42;
+      if (forceMode === 'clear') this.dryStreakSec = 0;
+      return this.rainMode;
+    }
+    const r = Math.random();
+    if (initial) {
+      this.rainMode = r < 0.68 ? 'clear' : r < 0.9 ? 'drizzle' : 'heavy';
+      this.rainSpellSecLeft = 36 + Math.random() * 44;
+      return this.rainMode;
+    }
+    if (this.rainMode === 'clear') {
+      // Rain can break out randomly at morning, noon, dusk, or night (higher chance if dry for a long stretch).
+      const rainChance = this.dryStreakSec > 120 ? 0.68 : 0.46;
+      if (r < rainChance) {
+        this.rainMode = Math.random() < 0.42 ? 'heavy' : 'drizzle';
+        this.dryStreakSec = 0;
+      } else {
+        this.rainMode = 'clear';
+      }
+      this.rainSpellSecLeft = this.rainMode === 'clear' ? 42 + Math.random() * 46 : 32 + Math.random() * 34;
+    } else if (this.rainMode === 'drizzle') {
+      this.rainMode = r < 0.48 ? 'clear' : r < 0.82 ? 'heavy' : 'drizzle';
+      this.rainSpellSecLeft = 28 + Math.random() * 32;
+    } else {
+      // Heavy storm eases to light drizzle or clears out cleanly.
+      this.rainMode = r < 0.56 ? 'drizzle' : 'clear';
+      this.rainSpellSecLeft = 26 + Math.random() * 30;
+    }
+    return this.rainMode;
+  }
+
+  public getWeatherDebug(): {
+    phase: WeatherPhaseId;
+    rainMode: RandomRainMode;
+    rainIntensity: number;
+    floodDepth: number;
+    spellSecLeft: number;
+  } {
+    return {
+      phase: this.state.phase,
+      rainMode: this.rainMode,
+      rainIntensity: Number(this.state.rainIntensity.toFixed(2)),
+      floodDepth: Number(this.state.floodDepth.toFixed(2)),
+      spellSecLeft: Math.round(this.rainSpellSecLeft),
+    };
+  }
+
+  public getDaylightPhaseForHour(hour: number): WeatherPhaseId {
+    let chosen: WeatherPhaseId = 'pagi';
+    for (const slot of DAYLIGHT_SCHEDULE) {
+      if (hour >= slot.hour) chosen = slot.phase;
+    }
+    return chosen;
   }
 
   public getPhaseForHour(hour: number, fixedWeather: WeatherPhaseId | 'auto'): WeatherPhaseId {
     if (fixedWeather !== 'auto') return fixedWeather;
-    let chosen: WeatherPhaseId = 'pagi';
-    for (const slot of PHASE_SCHEDULE) {
-      if (hour >= slot.hour) chosen = slot.phase;
-    }
-    return chosen;
+    if (this.state.floodDepth > 0.52) return 'banjir';
+    if (this.state.rainIntensity > 0.3) return 'sore_hujan';
+    return this.getDaylightPhaseForHour(hour);
   }
 
   public update(
@@ -456,19 +520,32 @@ export class BandungWeatherSystem {
     isFpv = false,
     bakedUniforms?: BakedLightingUniforms
   ): void {
-    const targetPhase = this.getPhaseForHour(hour, fixedWeather);
-    this.state.phase = targetPhase;
-    // Begal and Hantu strictly activate during overtime (>= 22:00) or explicit late-night mode.
-    this.state.isLateNight = targetPhase === 'larut' || (fixedWeather === 'auto' && hour >= 22.0);
+    const isAuto = fixedWeather === 'auto';
+    if (isAuto) {
+      this.rainSpellSecLeft -= dt;
+      if (this.rainMode === 'clear') this.dryStreakSec += dt;
+      if (this.rainSpellSecLeft <= 0) {
+        this.rollNextRandomRain(false);
+      }
+      // Organic flood fills slowly ONLY during sustained heavy downpour and drains back down when rain stops!
+      if (this.rainMode === 'heavy') {
+        this.organicFlood = Math.min(1.0, this.organicFlood + dt * 0.024);
+      } else if (this.rainMode === 'drizzle') {
+        this.organicFlood = Math.max(0, this.organicFlood - dt * 0.008);
+      } else {
+        this.organicFlood = Math.max(0, this.organicFlood - dt * 0.03);
+      }
+    }
 
-    let presetA = PRESETS[targetPhase];
+    const baseDaylightPhase = isAuto ? this.getDaylightPhaseForHour(hour) : fixedWeather;
+    let presetA = PRESETS[baseDaylightPhase];
     let presetB = presetA;
     let blend = 0;
 
-    if (fixedWeather === 'auto') {
-      for (let i = 0; i < PHASE_SCHEDULE.length - 1; i++) {
-        const cur = PHASE_SCHEDULE[i];
-        const next = PHASE_SCHEDULE[i + 1];
+    if (isAuto) {
+      for (let i = 0; i < DAYLIGHT_SCHEDULE.length - 1; i++) {
+        const cur = DAYLIGHT_SCHEDULE[i];
+        const next = DAYLIGHT_SCHEDULE[i + 1];
         if (hour >= cur.hour && hour < next.hour) {
           presetA = PRESETS[cur.phase];
           presetB = PRESETS[next.phase];
@@ -480,9 +557,36 @@ export class BandungWeatherSystem {
       }
     }
 
+    const targetRain = isAuto
+      ? this.rainMode === 'heavy'
+        ? 0.92
+        : this.rainMode === 'drizzle'
+          ? 0.38
+          : 0.0
+      : presetA.rain;
+    const targetFlood = isAuto ? this.organicFlood : presetA.flood;
+    const targetWet = isAuto
+      ? Math.min(1.0, Math.max(targetRain * 1.15, targetFlood * 1.2, this.state.wetness - dt * 0.035))
+      : presetA.wetness;
+    const targetDusk = THREE.MathUtils.lerp(presetA.duskGlow, presetB.duskGlow, blend);
+
     const lerpRate = Math.min(1, dt * 2.4);
+    this.state.rainIntensity += (targetRain - this.state.rainIntensity) * lerpRate;
+    this.state.wetness += (targetWet - this.state.wetness) * lerpRate;
+    this.state.floodDepth += (targetFlood - this.state.floodDepth) * lerpRate;
+    this.state.duskGlow += (targetDusk - this.state.duskGlow) * lerpRate;
+    this.state.windStrength = 0.35 + this.state.rainIntensity * 0.9;
+
+    const targetPhase = this.getPhaseForHour(hour, fixedWeather);
+    this.state.phase = targetPhase;
+    // Begal and Hantu strictly activate during overtime (>= 22:00) or explicit late-night mode.
+    this.state.isLateNight = targetPhase === 'larut' || (isAuto && hour >= 22.0);
+
+    // Overcast storm blend dims daylight sky & sun naturally whenever random rain falls at ANY hour!
+    const overcast = isAuto ? Math.min(0.68, this.state.rainIntensity * 0.68) : 0;
 
     this.tmpSky.copy(presetA.sky).lerp(presetB.sky, blend);
+    if (overcast > 0.01) this.tmpSky.lerp(this.stormSkyCol, overcast);
     if (scene.background instanceof THREE.Color) {
       scene.background.lerp(this.tmpSky, lerpRate);
     } else {
@@ -490,12 +594,14 @@ export class BandungWeatherSystem {
     }
     const bgCol = scene.background as THREE.Color;
     isoFog.color.copy(bgCol);
-    const targetFogDensity = THREE.MathUtils.lerp(presetA.fogDensity, presetB.fogDensity, blend);
+    const targetFogDensity =
+      THREE.MathUtils.lerp(presetA.fogDensity, presetB.fogDensity, blend) + overcast * 0.0045;
     isoFog.density += (targetFogDensity - isoFog.density) * lerpRate;
 
     // Seamless FPP linear horizon fog: dissolves distant chunks smoothly into sky mist BEFORE far clip!
     fpvFog.color.copy(bgCol);
     const isHazy =
+      this.state.rainIntensity > 0.3 ||
       targetPhase === 'sore_hujan' ||
       targetPhase === 'banjir' ||
       targetPhase === 'malam' ||
@@ -506,8 +612,10 @@ export class BandungWeatherSystem {
     fpvFog.far += (targetFar - fpvFog.far) * lerpRate;
 
     this.tmpSun.copy(presetA.sunColor).lerp(presetB.sunColor, blend);
+    if (overcast > 0.01) this.tmpSun.lerp(this.stormSunCol, overcast * 0.8);
     sunLight.color.lerp(this.tmpSun, lerpRate);
-    const targetSunInt = THREE.MathUtils.lerp(presetA.sunIntensity, presetB.sunIntensity, blend);
+    const targetSunInt =
+      THREE.MathUtils.lerp(presetA.sunIntensity, presetB.sunIntensity, blend) * (1 - overcast * 0.48);
     sunLight.intensity += (targetSunInt - sunLight.intensity) * lerpRate;
 
     this.tmpSunPos.copy(presetA.sunPos).lerp(presetB.sunPos, blend);
@@ -519,19 +627,9 @@ export class BandungWeatherSystem {
     this.tmpHemiGround.copy(presetA.hemiGround).lerp(presetB.hemiGround, blend);
     hemiLight.color.lerp(this.tmpHemiSky, lerpRate);
     hemiLight.groundColor.lerp(this.tmpHemiGround, lerpRate);
-    const targetHemiInt = THREE.MathUtils.lerp(presetA.hemiIntensity, presetB.hemiIntensity, blend);
+    const targetHemiInt =
+      THREE.MathUtils.lerp(presetA.hemiIntensity, presetB.hemiIntensity, blend) * (1 - overcast * 0.25);
     hemiLight.intensity += (targetHemiInt - hemiLight.intensity) * lerpRate;
-
-    const targetRain = THREE.MathUtils.lerp(presetA.rain, presetB.rain, blend);
-    const targetWet = THREE.MathUtils.lerp(presetA.wetness, presetB.wetness, blend);
-    const targetFlood = THREE.MathUtils.lerp(presetA.flood, presetB.flood, blend);
-    const targetDusk = THREE.MathUtils.lerp(presetA.duskGlow, presetB.duskGlow, blend);
-
-    this.state.rainIntensity += (targetRain - this.state.rainIntensity) * lerpRate;
-    this.state.wetness += (targetWet - this.state.wetness) * lerpRate;
-    this.state.floodDepth += (targetFlood - this.state.floodDepth) * lerpRate;
-    this.state.duskGlow += (targetDusk - this.state.duskGlow) * lerpRate;
-    this.state.windStrength = 0.35 + this.state.rainIntensity * 0.9;
 
     this.tmpRim.copy(presetA.rimColor).lerp(presetB.rimColor, blend);
     sharedRimUniforms.uRimColor.value.lerp(this.tmpRim, lerpRate);
@@ -545,7 +643,8 @@ export class BandungWeatherSystem {
 
     this.applyRoadAndLampEffects(dt, world.roadMaterials, world, mats, bakedUniforms);
     this.updateRainAndRipples(dt, focusX, focusZ);
-    this.updateFpvSkyClouds(dt, focusX, focusZ, isFpv, targetPhase);
+    const skyPhase = isAuto && hour >= 18.5 ? baseDaylightPhase : targetPhase;
+    this.updateFpvSkyClouds(dt, focusX, focusZ, isFpv, skyPhase);
   }
 
   private updateFpvSkyClouds(
