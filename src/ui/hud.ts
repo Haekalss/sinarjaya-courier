@@ -4,27 +4,47 @@ import {
   DAY_NAMES,
   formatRupiah,
   getAccountTier,
+  HELMET_COLOR_SWATCHES,
+  HELMET_STYLES,
+  JACKET_STYLES,
   JACKET_SWATCHES,
   PACKAGE_CATALOG,
   PLOT_TWIST_DECK,
   REPAINT_BIKE_COST,
+  REPAINT_HELMET_COST,
   REPAINT_JACKET_COST,
   SCOOTER_PHYSICS,
   UPGRADE_SPECS,
 } from '../game/constants';
+import { renderPixelPortraitSvg } from '../game/cutscenes';
 import { sanitizeCourierName } from '../game/save';
+import {
+  getAvailableStoryQuests,
+  getCurrentChapterDef,
+  getNextTupoTier,
+  getUnreadStoryCount,
+  STORY_CHARACTER_META,
+  STORY_QUESTS,
+  TUPO_TIERS,
+} from '../game/story';
 import type {
+  ActiveCutsceneView,
   BikeModelId,
   CameraViewMode,
   CourierGender,
   CourierProfile,
   DaySummaryData,
+  EndingChoiceId,
   FacilitySpot,
+  HelmetStyleId,
   HudSnapshot,
+  JacketStyleId,
   MobileControlMode,
   PlotTwistEvent,
+  RoadDilemmaEvent,
   SaveData,
   SpeechBubbleView,
+  StoryCharacterId,
   UpgradeKey,
 } from '../types';
 import { ICONS } from './icons';
@@ -50,6 +70,12 @@ export interface HudCallbacks {
   onPayDebt: (amount: number) => void;
   onSleepHome: () => void;
   onResolveTwist: (twist: PlotTwistEvent, accept: boolean) => void;
+  onStartStoryQuest: (questId: string) => void;
+  onMarkStoryRead: () => void;
+  onResolveDilemma: (choice: 'A' | 'B') => void;
+  onSelectEnding: (choice: EndingChoiceId) => void;
+  onCutsceneNext: () => void;
+  onCutsceneSkip: () => void;
   onStartSpbuRefuel: (mode: 'half' | 'full', useKasbon?: boolean) => void;
   onBuyEceranFuel: (useKasbon?: boolean) => void;
   onBuyFoodOrCoffee: (kind: 'coffee' | 'pkl' | 'meal', useKasbon?: boolean) => void;
@@ -64,7 +90,9 @@ export interface HudCallbacks {
   onTestExhaust: (level?: number) => void;
   onRenderFullMap: (canvas: HTMLCanvasElement) => void;
   onBuyOrEquipBike: (model: BikeModelId) => void;
-  onRepaint: (kind: 'bike' | 'jacket', hex: string) => void;
+  onBuyOrEquipHelmetStyle: (style: HelmetStyleId) => void;
+  onBuyOrEquipJacketStyle: (style: JacketStyleId) => void;
+  onRepaint: (kind: 'bike' | 'jacket' | 'helmet', hex: string) => void;
   onAcceptOffer: () => void;
   onRejectOffer: () => void;
   onRespondParkir: (pay: boolean) => void;
@@ -101,11 +129,28 @@ export class BandungHudController {
   private readonly introCaption = document.getElementById('intro-caption')!;
   private readonly introProgressFill = document.getElementById('intro-progress-fill')!;
   private readonly btnIntroNext = document.getElementById('btn-intro-next') as HTMLButtonElement;
+  private readonly cutsceneOverlay = document.getElementById('cutscene-overlay')!;
+  private readonly cutsceneKicker = document.getElementById('cutscene-kicker')!;
+  private readonly cutsceneSceneTitle = document.getElementById('cutscene-scene-title')!;
+  private readonly cutsceneLocation = document.getElementById('cutscene-location')!;
+  private readonly cutsceneDialogueBox = document.getElementById('cutscene-dialogue-box')!;
+  private readonly cutscenePortrait = document.getElementById('cutscene-portrait')!;
+  private readonly cutsceneSpeakerName = document.getElementById('cutscene-speaker-name')!;
+  private readonly cutsceneSpeakerRole = document.getElementById('cutscene-speaker-role')!;
+  private readonly cutsceneStep = document.getElementById('cutscene-step')!;
+  private readonly cutsceneText = document.getElementById('cutscene-text')!;
+  private readonly btnCutsceneNext = document.getElementById('btn-cutscene-next') as HTMLButtonElement;
+  private readonly btnCutsceneSkip = document.getElementById('btn-cutscene-skip') as HTMLButtonElement;
+  private readonly phoneLiveClock = document.getElementById('phone-live-clock')!;
+  private cutsceneFullText = '';
+  private cutsceneShownLen = 0;
+  private cutsceneTypeTimer: number | null = null;
   private readonly howtoModal = document.getElementById('howto-modal')!;
   private readonly mapModal = document.getElementById('map-modal')!;
   private readonly fullmapCanvas = document.getElementById('fullmap-canvas') as HTMLCanvasElement;
   private readonly hudLayer = document.getElementById('hud-layer')!;
   private readonly homeModal = document.getElementById('home-modal')!;
+  private readonly dilemmaModal = document.getElementById('dilemma-modal')!;
   private readonly twistModal = document.getElementById('twist-modal')!;
   private readonly facilityModal = document.getElementById('facility-modal')!;
   private readonly overtimeModal = document.getElementById('overtime-modal')!;
@@ -134,6 +179,9 @@ export class BandungHudController {
 
   private readonly hudDayBadge = document.getElementById('hud-day-badge')!;
   private readonly hudZoneName = document.getElementById('hud-zone-name')!;
+  private readonly hudTupoPill = document.getElementById('hud-tupo-pill')!;
+  private readonly hudHotspotPill = document.getElementById('hud-hotspot-pill')!;
+  private readonly hudNotebookDot = document.getElementById('hud-notebook-dot')!;
   private readonly hudEnvBadge = document.getElementById('hud-env-badge')!;
   private readonly hudClock = document.getElementById('hud-clock')!;
   private readonly hudCash = document.getElementById('hud-cash')!;
@@ -238,13 +286,39 @@ export class BandungHudController {
   private readonly fullmapGuideCopy = document.getElementById('fullmap-guide-copy')!;
   private readonly btnHomePinKontrakan = document.getElementById('btn-home-pin-kontrakan') as HTMLButtonElement;
   private activeSettingsTab: 'display' | 'audio' | 'controls' | 'save' = 'display';
-  private activeHomeTab: 'finance' | 'badges' = 'finance';
+  private activeHomeTab: 'finance' | 'story' | 'badges' = 'finance';
   private readonly speechBubblePool: { root: HTMLDivElement; speaker: HTMLSpanElement; text: HTMLSpanElement }[] = [];
 
   private readonly homeChapterCode = document.getElementById('home-chapter-code')!;
   private readonly homeTierBadge = document.getElementById('home-tier-badge')!;
   private readonly homeCash = document.getElementById('home-cash')!;
   private readonly homeRatingDesc = document.getElementById('home-rating-desc')!;
+  private readonly homeStoryBadge = document.getElementById('home-story-badge')!;
+  private readonly homeTupoBadge = document.getElementById('home-tupo-badge')!;
+  private readonly homeTupoText = document.getElementById('home-tupo-text')!;
+  private readonly homeTupoFill = document.getElementById('home-tupo-fill')!;
+  private readonly storyChapterCode = document.getElementById('story-chapter-code')!;
+  private readonly storyChapterProgress = document.getElementById('story-chapter-progress')!;
+  private readonly storyChapterTitle = document.getElementById('story-chapter-title')!;
+  private readonly storyChapterSummary = document.getElementById('story-chapter-summary')!;
+  private readonly storyChapterGoal = document.getElementById('story-chapter-goal')!;
+  private readonly storyEndingBox = document.getElementById('story-ending-box')!;
+  private readonly storyEndingStatus = document.getElementById('story-ending-status')!;
+  private readonly storyEndingCopy = document.getElementById('story-ending-copy')!;
+  private readonly btnEndingPangkalan = document.getElementById('btn-ending-pangkalan') as HTMLButtonElement;
+  private readonly btnEndingLegenda = document.getElementById('btn-ending-legenda') as HTMLButtonElement;
+  private readonly storyInboxList = document.getElementById('story-inbox-list')!;
+  private readonly storyAffinityList = document.getElementById('story-affinity-list')!;
+  private readonly dilemmaTag = document.getElementById('dilemma-tag')!;
+  private readonly dilemmaTitle = document.getElementById('dilemma-title')!;
+  private readonly dilemmaStory = document.getElementById('dilemma-story')!;
+  private readonly btnDilemmaA = document.getElementById('btn-dilemma-a') as HTMLButtonElement;
+  private readonly btnDilemmaB = document.getElementById('btn-dilemma-b') as HTMLButtonElement;
+  private readonly dilemmaALabel = document.getElementById('dilemma-a-label')!;
+  private readonly dilemmaAHint = document.getElementById('dilemma-a-hint')!;
+  private readonly dilemmaBLabel = document.getElementById('dilemma-b-label')!;
+  private readonly dilemmaBHint = document.getElementById('dilemma-b-hint')!;
+  private readonly recapStoryBox = document.getElementById('recap-story-box')!;
   private readonly homeRentText = document.getElementById('home-rent-text')!;
   private readonly homeRentFill = document.getElementById('home-rent-fill')!;
   private readonly btnRent50k = document.getElementById('btn-rent-50k') as HTMLButtonElement;
@@ -283,12 +357,17 @@ export class BandungHudController {
   private readonly bengkelServiceActions = document.getElementById('bengkel-service-actions')!;
   private readonly bengkelList = document.getElementById('bengkel-list')!;
   private readonly bengkelBikesList = document.getElementById('bengkel-bikes-list')!;
+  private readonly bengkelHelmetsList = document.getElementById('bengkel-helmets-list')!;
+  private readonly bengkelJacketsList = document.getElementById('bengkel-jackets-list')!;
   private readonly bengkelBikeColors = document.getElementById('bengkel-bike-colors')!;
+  private readonly bengkelHelmetColors = document.getElementById('bengkel-helmet-colors')!;
   private readonly bengkelJacketColors = document.getElementById('bengkel-jacket-colors')!;
   private readonly tabBengkelUpgrades = document.getElementById('tab-bengkel-upgrades') as HTMLButtonElement;
   private readonly tabBengkelGarage = document.getElementById('tab-bengkel-garage') as HTMLButtonElement;
+  private readonly tabBengkelApparel = document.getElementById('tab-bengkel-apparel') as HTMLButtonElement;
   private readonly panelBengkelUpgrades = document.getElementById('panel-bengkel-upgrades')!;
   private readonly panelBengkelGarage = document.getElementById('panel-bengkel-garage')!;
+  private readonly panelBengkelApparel = document.getElementById('panel-bengkel-apparel')!;
 
   private readonly recapDayCode = document.getElementById('recap-day-code')!;
   private readonly recapEndNote = document.getElementById('recap-end-note')!;
@@ -308,7 +387,7 @@ export class BandungHudController {
   private resetPendingConfirm = false;
   private newGamePendingConfirm = false;
   private resetBtn = document.getElementById('btn-pause-reset') as HTMLButtonElement;
-  private activeBengkelTab: 'upgrades' | 'garage' = 'upgrades';
+  private activeBengkelTab: 'upgrades' | 'garage' | 'apparel' = 'upgrades';
   private activeTwist: PlotTwistEvent | null = null;
   private activeFacility: FacilitySpot | null = null;
   private lastSpbuQueueCount = 0;
@@ -328,7 +407,7 @@ export class BandungHudController {
 
   private buildSetupPickers(): void {
     this.dashBikeGrid.innerHTML = '';
-    for (const model of BIKE_MODELS) {
+    for (const model of BIKE_MODELS.filter((b) => b.isStarter)) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'bike-choice';
@@ -407,13 +486,17 @@ export class BandungHudController {
     }
   }
 
-  private setBengkelTab(tab: 'upgrades' | 'garage'): void {
+  public setBengkelTab(tab: 'upgrades' | 'garage' | 'apparel'): void {
     this.activeBengkelTab = tab;
     const isUp = tab === 'upgrades';
+    const isGar = tab === 'garage';
+    const isApp = tab === 'apparel';
     this.tabBengkelUpgrades.setAttribute('aria-selected', String(isUp));
-    this.tabBengkelGarage.setAttribute('aria-selected', String(!isUp));
+    this.tabBengkelGarage.setAttribute('aria-selected', String(isGar));
+    this.tabBengkelApparel.setAttribute('aria-selected', String(isApp));
     this.panelBengkelUpgrades.hidden = !isUp;
-    this.panelBengkelGarage.hidden = isUp;
+    this.panelBengkelGarage.hidden = !isGar;
+    this.panelBengkelApparel.hidden = !isApp;
   }
 
   public isHowtoOpen(): boolean {
@@ -467,15 +550,24 @@ export class BandungHudController {
     }
   }
 
-  private setHomeTab(tab: 'finance' | 'badges'): void {
+  public setHomeTab(tab: 'finance' | 'story' | 'badges'): void {
     this.activeHomeTab = tab;
-    const finSel = tab === 'finance';
-    document.getElementById('tab-home-finance')?.setAttribute('aria-selected', String(finSel));
-    document.getElementById('tab-home-badges')?.setAttribute('aria-selected', String(!finSel));
-    const finPanel = document.getElementById('panel-home-finance');
-    const badgePanel = document.getElementById('panel-home-badges');
-    if (finPanel) finPanel.hidden = !finSel;
-    if (badgePanel) badgePanel.hidden = finSel;
+    const tabs: Array<['finance' | 'story' | 'badges', string, string]> = [
+      ['finance', 'tab-home-finance', 'panel-home-finance'],
+      ['story', 'tab-home-story', 'panel-home-story'],
+      ['badges', 'tab-home-badges', 'panel-home-badges'],
+    ];
+    for (const [id, btnId, panelId] of tabs) {
+      const sel = id === tab;
+      const btn = document.getElementById(btnId);
+      btn?.setAttribute('aria-selected', String(sel));
+      btn?.classList.toggle('is-active', sel);
+      const panel = document.getElementById(panelId);
+      if (panel) panel.hidden = !sel;
+    }
+    if (tab === 'story') {
+      this.callbacks.onMarkStoryRead();
+    }
   }
 
   public closeFullMap(): void {
@@ -599,7 +691,16 @@ export class BandungHudController {
     document.getElementById('tab-set-controls')?.addEventListener('click', () => this.setSettingsTab('controls'));
     document.getElementById('tab-set-save')?.addEventListener('click', () => this.setSettingsTab('save'));
     document.getElementById('tab-home-finance')?.addEventListener('click', () => this.setHomeTab('finance'));
+    document.getElementById('tab-home-story')?.addEventListener('click', () => this.setHomeTab('story'));
     document.getElementById('tab-home-badges')?.addEventListener('click', () => this.setHomeTab('badges'));
+    this.btnEndingPangkalan.addEventListener('click', () =>
+      this.callbacks.onSelectEnding('pangkalan_mandiri')
+    );
+    this.btnEndingLegenda.addEventListener('click', () =>
+      this.callbacks.onSelectEnding('legenda_aspal')
+    );
+    this.btnDilemmaA.addEventListener('click', () => this.callbacks.onResolveDilemma('A'));
+    this.btnDilemmaB.addEventListener('click', () => this.callbacks.onResolveDilemma('B'));
     this.btnHomePinKontrakan.addEventListener('click', () => {
       this.callbacks.onPinFacilityType('home');
       this.callbacks.onCloseHome();
@@ -640,6 +741,25 @@ export class BandungHudController {
     document.getElementById('btn-home-close')?.addEventListener('click', () =>
       this.callbacks.onCloseHome()
     );
+    // Clicking the dimmed backdrop outside the right-docked Courier Phone folds it back into GPS!
+    this.homeModal.addEventListener('click', (e: MouseEvent) => {
+      if (e.target === this.homeModal) {
+        this.callbacks.onCloseHome();
+      }
+    });
+
+    // A Space for the Unbound Cutscene dialogue click & buttons
+    this.btnCutsceneNext.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.handleCutsceneAdvance();
+    });
+    this.cutsceneDialogueBox.addEventListener('click', () => {
+      this.handleCutsceneAdvance();
+    });
+    this.btnCutsceneSkip.addEventListener('click', () => {
+      this.clearCutsceneTypewriter();
+      this.callbacks.onCutsceneSkip();
+    });
 
     // Plot Twist actions.
     this.btnTwistAccept.addEventListener('click', () => {
@@ -691,6 +811,7 @@ export class BandungHudController {
     // Bengkel tabs & close.
     this.tabBengkelUpgrades.addEventListener('click', () => this.setBengkelTab('upgrades'));
     this.tabBengkelGarage.addEventListener('click', () => this.setBengkelTab('garage'));
+    this.tabBengkelApparel.addEventListener('click', () => this.setBengkelTab('apparel'));
     document.getElementById('btn-bengkel-close')?.addEventListener('click', () =>
       this.callbacks.onCloseBengkel()
     );
@@ -1252,6 +1373,15 @@ export class BandungHudController {
 
     this.renderBengkel(save);
     this.renderHomeBook(save);
+    const unreadNow = getUnreadStoryCount(save);
+    this.hudNotebookDot.hidden = unreadNow <= 0;
+    this.hudNotebookDot.textContent = String(unreadNow);
+    const nextTupoSync = getNextTupoTier(save.story);
+    this.hudTupoPill.classList.toggle('is-gold', save.story.dailyTupoClaimedTier >= 3);
+    this.hudTupoPill.textContent =
+      save.story.dailyTupoClaimedTier >= 3
+        ? `Tupo Emas (${save.story.dailyTupoPoints})`
+        : `Tupo ${save.story.dailyTupoPoints}/${nextTupoSync?.pointsRequired ?? 16}`;
     if (this.activeFacility && !this.facilityModal.hidden) {
       this.renderFacilityModal(this.activeFacility, save);
     }
@@ -1260,7 +1390,8 @@ export class BandungHudController {
   public renderHomeBook(save: SaveData, atKontrakan = true): void {
     const tier = getAccountTier(save.rating);
     const tierText = tier === 'gacor' ? 'Gacor' : tier === 'anyep' ? 'Anyep' : 'Normal';
-    this.homeChapterCode.textContent = `MINGGU ${save.week} - ${DAY_NAMES[save.dayIndex].toUpperCase()}`;
+    const curChapter = getCurrentChapterDef(save.story.chapter);
+    this.homeChapterCode.textContent = `${curChapter.code} | MINGGU ${save.week} - ${DAY_NAMES[save.dayIndex].toUpperCase()}`;
     this.homeTierBadge.textContent = `Akun ${tierText} (${save.rating.toFixed(1)}/5.0)`;
     this.homeCash.textContent = formatRupiah(save.cash);
     this.homeRatingDesc.textContent =
@@ -1269,6 +1400,171 @@ export class BandungHudController {
         : tier === 'anyep'
           ? `Status Akun Anyep (${save.rating.toFixed(1)}/5.0): hindari telat & tolak order agar kembali ramai.`
           : `Status Akun Normal (${save.rating.toFixed(1)}/5.0): jaga ketepatan antar untuk naik ke Gacor (>= 4.6).`;
+
+    // Tupo daily progress card
+    const tupoPts = save.story.dailyTupoPoints;
+    const nextTupo = getNextTupoTier(save.story);
+    const tupoTarget = nextTupo?.pointsRequired ?? TUPO_TIERS[TUPO_TIERS.length - 1].pointsRequired;
+    const tupoPct = Math.min(100, Math.round((tupoPts / Math.max(1, tupoTarget)) * 100));
+    this.homeTupoBadge.textContent = nextTupo
+      ? `${tupoPts} / ${tupoTarget} Poin (${nextTupo.label})`
+      : `${tupoPts} Poin (Tupo Emas Tuntas!)`;
+    this.homeTupoText.textContent = nextTupo
+      ? `Butuh ${Math.max(0, tupoTarget - tupoPts)} poin lagi untuk bonus +${formatRupiah(nextTupo.bonusCash)}. Order Borongan, Kargo Berat, dan Misi Warga memberi +3 poin.`
+      : 'Semua target Tupo harian (Perunggu, Perak, Emas) sudah cair hari ini!';
+    this.homeTupoFill.style.width = `${tupoPct}%`;
+
+    // Unread story badge on Kisah & HP tab
+    const unreadCount = getUnreadStoryCount(save);
+    this.homeStoryBadge.hidden = unreadCount <= 0;
+    this.homeStoryBadge.textContent = String(unreadCount);
+
+    // Render Kisah & HP tab (Chapter card, Finale choice, Quest inbox, Town affinity & VIPs)
+    this.storyChapterCode.textContent = curChapter.code;
+    this.storyChapterProgress.textContent = `${save.story.completedQuestIds.length} / ${STORY_QUESTS.length} Misi`;
+    this.storyChapterTitle.textContent = curChapter.title;
+    this.storyChapterSummary.textContent = curChapter.summary;
+    this.storyChapterGoal.textContent = `Target: ${curChapter.goalText}`;
+
+    const showFinale = save.story.chapter >= 5;
+    this.storyEndingBox.hidden = !showFinale;
+    if (showFinale) {
+      const picked = save.story.endingChoice;
+      this.storyEndingStatus.textContent = picked ? 'Langkah Terpilih' : 'Siap Dipilih';
+      if (picked === 'pangkalan_mandiri') {
+        this.storyEndingCopy.textContent =
+          'Kamu memilih membuka Pangkalan Kurir RT 04 bersama Bang Hendra! Tarif semua order naik +15% permanen, dan kamu tetap bebas narik keliling kota.';
+      } else if (picked === 'legenda_aspal') {
+        this.storyEndingCopy.textContent =
+          'Kamu memilih jalan Legenda Aspal Sinarjaya! Konsumsi bensin lebih irit 15% & bonus tip cepat/VIP naik +20% permanen.';
+      } else {
+        this.storyEndingCopy.textContent =
+          'Perjalananmu sudah dikenal seluruh Kota Sinarjaya. Pilih jalan masa depanmu (game tetap bebas dilanjutkan kapan saja):';
+      }
+      this.btnEndingPangkalan.disabled = Boolean(picked);
+      this.btnEndingLegenda.disabled = Boolean(picked);
+    }
+
+    // Story Quest Chat Inbox
+    this.storyInboxList.innerHTML = '';
+    const availableQuests = getAvailableStoryQuests(save);
+    const completedQuests = STORY_QUESTS.filter((q) => save.story.completedQuestIds.includes(q.id));
+
+    if (availableQuests.length === 0) {
+      const emptyBox = document.createElement('p');
+      emptyBox.className = 'upgrade-desc';
+      emptyBox.textContent =
+        save.story.chapter >= 5
+          ? 'Semua misi tokoh Kota Sinarjaya sudah selesai! Kamu tetap bisa narik bebas dan mengejar Tupo harian.'
+          : `Semua pesan di ${curChapter.code} sudah selesai. ${curChapter.goalText}`;
+      this.storyInboxList.append(emptyBox);
+    } else {
+      for (const q of availableQuests) {
+        const card = document.createElement('article');
+        card.className = 'story-chat-card';
+
+        const head = document.createElement('div');
+        head.className = 'story-chat-head';
+        const sender = document.createElement('span');
+        sender.className = 'story-chat-sender';
+        sender.textContent = q.senderName;
+        const role = document.createElement('span');
+        role.className = 'story-chat-role';
+        role.textContent = q.senderRole;
+        head.append(sender, role);
+
+        const title = document.createElement('p');
+        title.className = 'story-chat-title';
+        title.textContent = q.title;
+
+        const msg = document.createElement('p');
+        msg.className = 'story-chat-msg';
+        msg.textContent = `"${q.chatMessage}"`;
+
+        const foot = document.createElement('div');
+        foot.className = 'story-chat-foot';
+        const rewardSpan = document.createElement('span');
+        rewardSpan.className = 'story-chat-reward';
+        rewardSpan.textContent = `${formatRupiah(q.reward)} + ${q.tupoPoints} Poin Tupo`;
+
+        const takeBtn = document.createElement('button');
+        takeBtn.type = 'button';
+        takeBtn.className = 'btn btn-primary btn-xs';
+        takeBtn.dataset.questId = q.id;
+        takeBtn.textContent = 'Ambil Misi';
+        takeBtn.addEventListener('click', () => this.callbacks.onStartStoryQuest(q.id));
+
+        foot.append(rewardSpan, takeBtn);
+        card.append(head, title, msg, foot);
+        this.storyInboxList.append(card);
+      }
+    }
+
+    for (const q of completedQuests) {
+      const card = document.createElement('article');
+      card.className = 'story-chat-card is-completed';
+      const head = document.createElement('div');
+      head.className = 'story-chat-head';
+      const sender = document.createElement('span');
+      sender.className = 'story-chat-sender';
+      sender.textContent = q.senderName;
+      const doneTag = document.createElement('span');
+      doneTag.className = 'story-chat-reward';
+      doneTag.textContent = 'TUNTAS';
+      head.append(sender, doneTag);
+
+      const title = document.createElement('p');
+      title.className = 'story-chat-title';
+      title.textContent = q.title;
+
+      const reply = document.createElement('p');
+      reply.className = 'story-chat-msg';
+      reply.textContent = `"${q.completionReply}"`;
+
+      card.append(head, title, reply);
+      this.storyInboxList.append(card);
+    }
+
+    // Town Character Affinity & VIP list
+    this.storyAffinityList.innerHTML = '';
+    const charIds = Object.keys(STORY_CHARACTER_META) as StoryCharacterId[];
+    for (const cid of charIds) {
+      const meta = STORY_CHARACTER_META[cid];
+      const level = Math.min(3, Math.max(0, save.story.affinity[cid] ?? 0));
+      const isVip = save.story.vipContacts.includes(cid);
+
+      const row = document.createElement('div');
+      row.className = 'affinity-row';
+
+      const info = document.createElement('div');
+      info.className = 'affinity-meta';
+      const strong = document.createElement('strong');
+      strong.textContent = meta.name;
+      const small = document.createElement('small');
+      small.textContent = `${meta.role} (${meta.locationHint})`;
+      info.append(strong, small);
+
+      const right = document.createElement('div');
+      right.className = 'affinity-right';
+      if (isVip) {
+        const vip = document.createElement('span');
+        vip.className = 'vip-pill';
+        vip.textContent = 'VIP';
+        right.append(vip);
+      }
+      const pips = document.createElement('span');
+      pips.className = 'affinity-pips';
+      pips.setAttribute('aria-label', `Kedekatan ${level} dari 3`);
+      for (let i = 1; i <= 3; i++) {
+        const pip = document.createElement('span');
+        pip.className = `affinity-pip${i <= level ? ' is-filled' : ''}`;
+        pips.append(pip);
+      }
+      right.append(pips);
+
+      row.append(info, right);
+      this.storyAffinityList.append(row);
+    }
 
     const rentTarget = SCOOTER_PHYSICS.weeklyRentCost;
     const rentRemain = Math.max(0, rentTarget - save.rentPaid);
@@ -1341,17 +1637,38 @@ export class BandungHudController {
     this.homeSleepHint.hidden = atKontrakan;
 
     this.homePerksList.innerHTML = '';
-    if (save.unlockedPerks.length === 0) {
+    const extraPerkLabels: Record<string, string> = {
+      pangkalan_mandiri: 'Bos Pangkalan RT 04: Tarif semua order +15% permanen',
+      legenda_aspal: 'Legenda Aspal Sinarjaya: Hemat bensin 15% & bonus tip VIP +20%',
+    };
+    const hasPerksOrBadges = save.unlockedPerks.length > 0 || save.badges.length > 0;
+    if (!hasPerksOrBadges) {
       const empty = document.createElement('p');
       empty.textContent =
-        'Belum ada lencana perjalanan. Terus selesaikan target dan lunasi tagihan untuk membuka pencapaian & bonus permanen.';
+        'Belum ada lencana perjalanan. Selesaikan misi warga di tab Kisah & HP atau lunasi tagihan untuk membuka pencapaian & bonus permanen.';
       this.homePerksList.append(empty);
     } else {
       for (const perkId of save.unlockedPerks) {
         const spec = PLOT_TWIST_DECK.find((t) => t.perkId === perkId);
         const item = document.createElement('div');
         item.className = 'collection-item';
-        item.textContent = spec ? `${spec.badge}: ${spec.perkLabel}` : perkId;
+        item.textContent = spec
+          ? `${spec.badge}: ${spec.perkLabel}`
+          : extraPerkLabels[perkId] ?? perkId;
+        this.homePerksList.append(item);
+      }
+      for (const badge of save.badges) {
+        const alreadyListed =
+          save.unlockedPerks.some((pid) => {
+            const spec = PLOT_TWIST_DECK.find((t) => t.perkId === pid);
+            return spec?.badge === badge;
+          }) ||
+          (badge === 'Bos Pangkalan RT 04' && save.unlockedPerks.includes('pangkalan_mandiri')) ||
+          (badge === 'Legenda Aspal Sinarjaya' && save.unlockedPerks.includes('legenda_aspal'));
+        if (alreadyListed) continue;
+        const item = document.createElement('div');
+        item.className = 'collection-item';
+        item.textContent = `Lencana Warga: ${badge}`;
         this.homePerksList.append(item);
       }
     }
@@ -1382,6 +1699,78 @@ export class BandungHudController {
     this.twistBadgeName.textContent = twist.badge;
     this.twistPerkLabel.textContent = twist.perkLabel;
     this.btnTwistDecline.hidden = !save.settings.cozyMode;
+  }
+
+  public showDilemma(dilemma: RoadDilemmaEvent): void {
+    this.dilemmaTag.textContent = dilemma.tag;
+    this.dilemmaTitle.textContent = dilemma.title;
+    this.dilemmaStory.textContent = dilemma.story;
+    this.dilemmaALabel.textContent = dilemma.optionA.label;
+    this.dilemmaAHint.textContent = dilemma.optionA.hint;
+    this.dilemmaBLabel.textContent = dilemma.optionB.label;
+    this.dilemmaBHint.textContent = dilemma.optionB.hint;
+  }
+
+  private clearCutsceneTypewriter(): void {
+    if (this.cutsceneTypeTimer !== null) {
+      window.clearInterval(this.cutsceneTypeTimer);
+      this.cutsceneTypeTimer = null;
+    }
+  }
+
+  public showCutsceneBeat(view: ActiveCutsceneView | null, profile: CourierProfile): void {
+    this.clearCutsceneTypewriter();
+    if (!view) {
+      this.cutsceneOverlay.hidden = true;
+      this.cutsceneFullText = '';
+      this.cutsceneShownLen = 0;
+      return;
+    }
+
+    this.cutsceneOverlay.className = `cutscene-overlay mood-${view.mood}`;
+    this.cutsceneOverlay.hidden = false;
+    this.cutsceneKicker.textContent = view.kicker;
+    this.cutsceneSceneTitle.textContent = view.title;
+    this.cutsceneLocation.textContent = view.locationLabel;
+    this.cutscenePortrait.innerHTML = renderPixelPortraitSvg(
+      view.beat.speakerId,
+      profile,
+      view.beat.emotion ?? 'neutral'
+    );
+    this.cutsceneSpeakerName.textContent = view.beat.speakerName;
+    this.cutsceneSpeakerRole.textContent = view.beat.speakerRole ?? '';
+    this.cutsceneSpeakerRole.hidden = !view.beat.speakerRole;
+    this.cutsceneStep.textContent = `${view.step} / ${view.total}`;
+    this.btnCutsceneNext.textContent =
+      view.step >= view.total ? 'Selesai (Space)' : 'Lanjut (Space)';
+
+    this.cutsceneFullText = view.beat.text;
+    if (this.reducedMotionActive) {
+      this.cutsceneShownLen = this.cutsceneFullText.length;
+      this.cutsceneText.textContent = this.cutsceneFullText;
+      return;
+    }
+
+    this.cutsceneShownLen = 0;
+    this.cutsceneText.textContent = '';
+    this.cutsceneTypeTimer = window.setInterval(() => {
+      this.cutsceneShownLen = Math.min(this.cutsceneFullText.length, this.cutsceneShownLen + 2);
+      this.cutsceneText.textContent = this.cutsceneFullText.slice(0, this.cutsceneShownLen);
+      if (this.cutsceneShownLen >= this.cutsceneFullText.length) {
+        this.clearCutsceneTypewriter();
+      }
+    }, 18);
+  }
+
+  public handleCutsceneAdvance(): void {
+    if (this.cutsceneOverlay.hidden) return;
+    if (this.cutsceneShownLen < this.cutsceneFullText.length) {
+      this.clearCutsceneTypewriter();
+      this.cutsceneShownLen = this.cutsceneFullText.length;
+      this.cutsceneText.textContent = this.cutsceneFullText;
+      return;
+    }
+    this.callbacks.onCutsceneNext();
   }
 
   public showFacilityModal(facility: FacilitySpot, save: SaveData): void {
@@ -1829,7 +2218,7 @@ export class BandungHudController {
       this.bengkelList.append(card);
     }
 
-    // Tab 2: Buy / Switch Motorcycles & Repaint.
+    // Tab 2: Buy / Switch Motorcycles (6 models) & Bike Repaint.
     this.bengkelBikesList.innerHTML = '';
     for (const bike of BIKE_MODELS) {
       const owned = save.ownedBikes.includes(bike.id);
@@ -1856,6 +2245,29 @@ export class BandungHudController {
       desc.className = 'upgrade-desc';
       desc.textContent = bike.tagline;
 
+      const statsWrap = document.createElement('div');
+      statsWrap.className = 'bengkel-bike-stats';
+      statsWrap.setAttribute('aria-hidden', 'true');
+      const specRows: Array<[string, number]> = [
+        ['Laju', Math.round(Math.min(100, 56 + bike.speedBonus * 58))],
+        ['Lincah', Math.round(Math.min(100, (bike.turnMult - 0.72) * 210))],
+        ['Banjir', Math.round(Math.min(100, 42 + bike.floodMitigation * 150))],
+      ];
+      for (const [label, pct] of specRows) {
+        const s = document.createElement('div');
+        s.className = 'bengkel-bike-stat';
+        const lbl = document.createElement('span');
+        lbl.textContent = label;
+        const track = document.createElement('span');
+        track.className = 'bike-stat-track';
+        const fill = document.createElement('span');
+        fill.className = 'bike-stat-fill';
+        fill.style.width = `${pct}%`;
+        track.append(fill);
+        s.append(lbl, track);
+        statsWrap.append(s);
+      }
+
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = active
@@ -1873,7 +2285,7 @@ export class BandungHudController {
             : `Butuh ${formatRupiah(bike.price)}`;
       btn.addEventListener('click', () => this.callbacks.onBuyOrEquipBike(bike.id));
 
-      card.append(top, desc, btn);
+      card.append(top, desc, statsWrap, btn);
       this.bengkelBikesList.append(card);
     }
 
@@ -1890,6 +2302,116 @@ export class BandungHudController {
       btn.title = isCur ? `${sw.label} (Dipakai)` : `${sw.label} (${formatRupiah(REPAINT_BIKE_COST)})`;
       btn.addEventListener('click', () => this.callbacks.onRepaint('bike', sw.hex));
       this.bengkelBikeColors.append(btn);
+    }
+
+    // Tab 3: Helmets (4 models + color) & Jackets (4 models + color).
+    this.bengkelHelmetsList.innerHTML = '';
+    for (const helm of HELMET_STYLES) {
+      const owned = save.ownedHelmetStyles.includes(helm.id);
+      const active = save.profile.helmetStyle === helm.id;
+      const canBuy = !owned && save.cash >= helm.price;
+
+      const card = document.createElement('article');
+      card.className = 'upgrade-item';
+
+      const top = document.createElement('div');
+      top.className = 'upgrade-top';
+
+      const h3 = document.createElement('h3');
+      h3.className = 'upgrade-name';
+      h3.textContent = helm.name;
+
+      const badge = document.createElement('span');
+      badge.className = 'upgrade-level';
+      badge.textContent = active ? 'Dipakai' : owned ? 'Dimiliki' : formatRupiah(helm.price);
+
+      top.append(h3, badge);
+
+      const desc = document.createElement('p');
+      desc.className = 'upgrade-desc';
+      desc.textContent = helm.tagline;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = active
+        ? 'btn btn-ghost btn-sm'
+        : owned
+          ? 'btn btn-secondary btn-sm'
+          : 'btn btn-primary btn-sm';
+      btn.disabled = active || (!owned && !canBuy);
+      btn.textContent = active
+        ? 'Sedang Dipakai'
+        : owned
+          ? 'Pakai Helm Ini'
+          : canBuy
+            ? `Beli & Pakai (${formatRupiah(helm.price)})`
+            : `Butuh ${formatRupiah(helm.price)}`;
+      btn.addEventListener('click', () => this.callbacks.onBuyOrEquipHelmetStyle(helm.id));
+
+      card.append(top, desc, btn);
+      this.bengkelHelmetsList.append(card);
+    }
+
+    this.bengkelHelmetColors.innerHTML = '';
+    for (const sw of HELMET_COLOR_SWATCHES) {
+      const isCur = (save.profile.helmetColor ?? '').toLowerCase() === sw.hex.toLowerCase();
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch-btn';
+      btn.style.backgroundColor = sw.hex;
+      btn.setAttribute('aria-label', `Warna helm ${sw.label}`);
+      btn.setAttribute('aria-pressed', String(isCur));
+      btn.disabled = isCur || save.cash < REPAINT_HELMET_COST;
+      btn.title = isCur ? `${sw.label} (Dipakai)` : `${sw.label} (${formatRupiah(REPAINT_HELMET_COST)})`;
+      btn.addEventListener('click', () => this.callbacks.onRepaint('helmet', sw.hex));
+      this.bengkelHelmetColors.append(btn);
+    }
+
+    this.bengkelJacketsList.innerHTML = '';
+    for (const jacket of JACKET_STYLES) {
+      const owned = save.ownedJacketStyles.includes(jacket.id);
+      const active = save.profile.jacketStyle === jacket.id;
+      const canBuy = !owned && save.cash >= jacket.price;
+
+      const card = document.createElement('article');
+      card.className = 'upgrade-item';
+
+      const top = document.createElement('div');
+      top.className = 'upgrade-top';
+
+      const h3 = document.createElement('h3');
+      h3.className = 'upgrade-name';
+      h3.textContent = jacket.name;
+
+      const badge = document.createElement('span');
+      badge.className = 'upgrade-level';
+      badge.textContent = active ? 'Dipakai' : owned ? 'Dimiliki' : formatRupiah(jacket.price);
+
+      top.append(h3, badge);
+
+      const desc = document.createElement('p');
+      desc.className = 'upgrade-desc';
+      desc.textContent = jacket.tagline;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = active
+        ? 'btn btn-ghost btn-sm'
+        : owned
+          ? 'btn btn-secondary btn-sm'
+          : 'btn btn-primary btn-sm';
+      btn.disabled = active || (!owned && !canBuy);
+      btn.textContent = active
+        ? 'Sedang Dipakai'
+        : owned
+          ? 'Pakai Jaket Ini'
+          : canBuy
+            ? `Beli & Pakai (${formatRupiah(jacket.price)})`
+            : `Butuh ${formatRupiah(jacket.price)}`;
+      btn.addEventListener('click', () => this.callbacks.onBuyOrEquipJacketStyle(jacket.id));
+
+      card.append(top, desc, btn);
+      this.bengkelJacketsList.append(card);
     }
 
     this.bengkelJacketColors.innerHTML = '';
@@ -1926,6 +2448,30 @@ export class BandungHudController {
       this.recapRentNotice.textContent = summary.rentNotice;
     } else {
       this.recapRentNotice.hidden = true;
+    }
+
+    const ch = getCurrentChapterDef(summary.storyChapter);
+    const tierName =
+      summary.tupoClaimedTier >= 3
+        ? 'Tupo Emas'
+        : summary.tupoClaimedTier === 2
+          ? 'Tupo Perak'
+          : summary.tupoClaimedTier === 1
+            ? 'Tupo Perunggu'
+            : 'Belum Tupo';
+    this.recapStoryBox.hidden = false;
+    this.recapStoryBox.innerHTML = '';
+    const head = document.createElement('strong');
+    head.textContent = `${ch.code} (${ch.title}) | Tupo Hari Ini: ${summary.tupoPoints} poin (${tierName})`;
+    this.recapStoryBox.append(head);
+    if (summary.dailyJournal.length > 0) {
+      const ul = document.createElement('ul');
+      for (const note of summary.dailyJournal) {
+        const li = document.createElement('li');
+        li.textContent = note;
+        ul.append(li);
+      }
+      this.recapStoryBox.append(ul);
     }
 
     this.recapEarned.textContent = formatRupiah(summary.totalEarned);
@@ -2009,9 +2555,11 @@ export class BandungHudController {
 
   private getActiveModalDialog(): HTMLElement | null {
     const dialogs = [
+      this.cutsceneOverlay,
       this.mapModal,
       this.howtoModal,
       this.homeModal,
+      this.dilemmaModal,
       this.twistModal,
       this.facilityModal,
       this.overtimeModal,
@@ -2033,6 +2581,7 @@ export class BandungHudController {
   ): void {
     const isModalMode =
       mode === 'home' ||
+      mode === 'dilemma' ||
       mode === 'twist' ||
       mode === 'facility' ||
       mode === 'overtime' ||
@@ -2045,12 +2594,16 @@ export class BandungHudController {
     const closingModal = !isModalMode && this.wasModalOpen;
     this.wasModalOpen = isModalMode;
 
-    const isFront = mode === 'title' || mode === 'setup' || mode === 'intro';
+    const isFront =
+      mode === 'title' || mode === 'setup' || mode === 'intro' || mode === 'cutscene';
     this.titleScreen.hidden = mode !== 'title';
     this.setupScreen.hidden = mode !== 'setup';
     this.introOverlay.hidden = mode !== 'intro';
+    this.cutsceneOverlay.hidden = mode !== 'cutscene';
     this.hudLayer.hidden = isFront;
+    this.speechLayer.hidden = isFront;
     this.homeModal.hidden = mode !== 'home';
+    this.dilemmaModal.hidden = mode !== 'dilemma';
     this.twistModal.hidden = mode !== 'twist';
     this.facilityModal.hidden = mode !== 'facility';
     this.overtimeModal.hidden = mode !== 'overtime';
@@ -2069,6 +2622,8 @@ export class BandungHudController {
       this.dashNameInput.focus({ preventScroll: true });
     } else if (mode === 'intro') {
       this.btnIntroNext.focus({ preventScroll: true });
+    } else if (mode === 'cutscene') {
+      this.btnCutsceneNext.focus({ preventScroll: true });
     } else if (mode === 'home') {
       this.setHomeTab(this.activeHomeTab);
       this.renderHomeBook(save, atKontrakan);
@@ -2076,6 +2631,9 @@ export class BandungHudController {
       (document.getElementById('btn-home-close') as HTMLButtonElement)?.focus({
         preventScroll: true,
       });
+    } else if (mode === 'dilemma') {
+      this.dilemmaModal.scrollTop = 0;
+      this.btnDilemmaA.focus({ preventScroll: true });
     } else if (mode === 'twist') {
       this.twistModal.scrollTop = 0;
       this.btnTwistAccept.focus({ preventScroll: true });
@@ -2129,7 +2687,7 @@ export class BandungHudController {
         snap.introBeat.step >= snap.introBeat.total ? 'Mulai Narik (Space)' : 'Lanjut (Space)';
       return;
     }
-    if (snap.mode === 'title' || snap.mode === 'setup') return;
+    if (snap.mode === 'title' || snap.mode === 'setup' || snap.mode === 'cutscene') return;
 
     this.lastSpbuQueueCount = snap.spbuQueue.queueCount;
     this.lastSpbuRareDrama = snap.spbuQueue.isRareDrama;
@@ -2138,6 +2696,19 @@ export class BandungHudController {
       ? `${snap.dayName.slice(0, 3).toUpperCase()} x${snap.dayName === 'Minggu' ? '2' : '1.5'}`
       : snap.dayName.toUpperCase();
     this.hudZoneName.textContent = snap.zoneLabel;
+    this.hudNotebookDot.hidden = snap.unreadStoryCount <= 0;
+    this.hudNotebookDot.textContent = String(snap.unreadStoryCount);
+    this.phoneLiveClock.textContent = snap.clockText;
+    this.hudTupoPill.classList.toggle('is-gold', snap.tupoClaimedTier >= 3);
+    this.hudTupoPill.textContent =
+      snap.tupoClaimedTier >= 3
+        ? `Tupo Emas (${snap.tupoPoints})`
+        : `Tupo ${snap.tupoPoints}/${snap.tupoNextTarget}`;
+    this.hudHotspotPill.hidden = !snap.inHotspot;
+    if (snap.inHotspot) {
+      this.hudHotspotPill.textContent = `Zona Gacor +25%`;
+      this.hudHotspotPill.title = snap.hotspotLabel;
+    }
     this.hudClock.textContent = snap.clockText;
     this.hudClock.classList.toggle('is-warn-text', snap.overtimeActive);
     this.hudCash.textContent = formatRupiah(snap.cash);
@@ -2162,9 +2733,13 @@ export class BandungHudController {
     this.barDurabilityFill.style.width = `${snap.durability}%`;
     this.meterDurability.classList.toggle('is-low', snap.lowDurability);
 
-    // Environment status pill (Berteduh / Surge Hujan / Dorong Motor).
+    // Environment status pill (Order Terakhir / Dorong Motor / Berteduh / Surge Hujan).
     this.hudEnvBadge.className = 'hud-env-pill';
-    if (snap.pushingBike) {
+    if (snap.finishingLastOrder) {
+      this.hudEnvBadge.hidden = false;
+      this.hudEnvBadge.classList.add('is-warn');
+      this.hudEnvBadge.textContent = 'Order Terakhir';
+    } else if (snap.pushingBike) {
       this.hudEnvBadge.hidden = false;
       this.hudEnvBadge.classList.add('is-warn');
       this.hudEnvBadge.textContent =
@@ -2309,6 +2884,9 @@ export class BandungHudController {
     } else if (snap.inFlood) {
       this.hudConditionTag.hidden = false;
       this.hudConditionTag.textContent = 'Banjir';
+    } else if (snap.finishingLastOrder) {
+      this.hudConditionTag.hidden = false;
+      this.hudConditionTag.textContent = 'Selesaikan Order Terakhir';
     } else if (snap.overtimeActive) {
       this.hudConditionTag.hidden = false;
       this.hudConditionTag.textContent = 'Lembur (Rawan)';
@@ -2335,12 +2913,25 @@ export class BandungHudController {
           ? 'OJEK MALAM'
           : offer.orderType === 'ojek'
             ? 'OJEK'
-            : offer.isPklOrigin
-              ? 'KULINER PKL'
-              : 'PAKET';
-      this.offerSurgeBadge.hidden = !offer.rainSurge;
+            : offer.orderType === 'batch'
+              ? 'BORONGAN 2x'
+              : offer.orderType === 'heavy_cargo'
+                ? 'KARGO BERAT'
+                : offer.orderType === 'terminal_express'
+                  ? 'TERMINAL KILAT'
+                  : offer.isPklOrigin
+                    ? 'KULINER PKL'
+                    : 'PAKET';
+      const bonusTags: string[] = [];
+      if (offer.rainSurge) bonusTags.push('HUJAN +30%');
+      if (offer.hotspotBonus) bonusTags.push('GACOR +25%');
+      if (offer.vipSenderId) bonusTags.push('VIP');
+      this.offerSurgeBadge.hidden = bonusTags.length === 0;
+      if (bonusTags.length > 0) this.offerSurgeBadge.textContent = bonusTags.join(' · ');
       this.offerTimer.textContent = `${Math.ceil(offer.expiresIn)}d`;
-      this.offerRoute.textContent = `${offer.pickupName} -> ${offer.spotName}`;
+      this.offerRoute.textContent = offer.secondSpotName
+        ? `${offer.pickupName} -> ${offer.spotName} -> ${offer.secondSpotName}`
+        : `${offer.pickupName} -> ${offer.spotName}`;
       this.offerItem.textContent = `${offer.itemLabel} (${offer.distanceMeters} m)`;
       this.offerFare.textContent = formatRupiah(offer.estimatedFare);
       const pct = Math.max(0, Math.min(100, (offer.expiresIn / Math.max(1, offer.maxExpires)) * 100));
@@ -2355,6 +2946,10 @@ export class BandungHudController {
         const isPickup = o.stage === 'pickup';
         const isOjek = o.orderType === 'ojek';
         const isGhost = o.orderType === 'ghost_ojek';
+        const isStory = o.orderType === 'story_quest';
+        const isBatch = Boolean(o.batchTotalStops && o.batchTotalStops > 1);
+        const isHeavy = Boolean(o.isHeavyCargo);
+        const isExpress = o.orderType === 'terminal_express';
 
         this.orderPanel.classList.remove('is-standby');
         this.orderPanel.classList.toggle('is-pickup', isPickup);
@@ -2367,13 +2962,23 @@ export class BandungHudController {
             ? 'JEMPUT MALAM'
             : isOjek
               ? 'JEMPUT OJEK'
-              : o.isContested
-                ? 'REBUTAN'
-                : 'PICKUP';
+              : isStory
+                ? 'MISI WARGA'
+                : isBatch
+                  ? 'PICKUP 2x'
+                  : isHeavy
+                    ? 'KARGO BERAT'
+                    : isExpress
+                      ? 'TERMINAL KILAT'
+                      : o.isContested
+                        ? 'REBUTAN'
+                        : 'PICKUP';
           this.orderTimer.textContent = isOjek || isGhost ? 'Tekan F' : 'Ambil';
-          this.orderTimer.classList.toggle('is-urgent', o.isContested);
+          this.orderTimer.classList.toggle('is-urgent', o.isContested || isExpress);
           this.orderSpot.textContent = o.pickupName;
-          this.orderItem.textContent = `${o.itemLabel} -> ${o.spotName}`;
+          this.orderItem.textContent = o.secondSpotName
+            ? `${o.itemLabel} -> ${o.spotName} -> ${o.secondSpotName}`
+            : `${o.itemLabel} -> ${o.spotName}`;
           this.orderDistance.textContent = `${snap.distanceToTarget} m`;
           this.orderProgressFill.style.width = '100%';
         } else {
@@ -2381,15 +2986,27 @@ export class BandungHudController {
             ? 'OJEK MALAM'
             : isOjek
               ? 'ANTAR OJEK'
-              : o.packageType === 'pecah_belah'
-                ? `ANTAR (${o.integrity}/${o.maxIntegrity})`
-                : 'ANTAR';
+              : isStory && isBatch
+                ? `MISI ${o.batchStopIndex}/${o.batchTotalStops}`
+                : isStory
+                  ? 'MISI WARGA'
+                  : isBatch
+                    ? `ANTAR ${o.batchStopIndex}/${o.batchTotalStops}`
+                    : isHeavy
+                      ? `KARGO (${o.integrity}/${o.maxIntegrity})`
+                      : isExpress
+                        ? 'TERMINAL KILAT'
+                        : o.packageType === 'pecah_belah'
+                          ? `ANTAR (${o.integrity}/${o.maxIntegrity})`
+                          : 'ANTAR';
           const sec = Math.ceil(o.timeLeft);
           this.orderTimer.textContent = o.isLate ? 'TELAT' : `${sec}d`;
           this.orderTimer.classList.toggle('is-urgent', o.isLate || sec <= 8);
           this.orderSpot.textContent = `${o.spotName} (${o.customerName})`;
           this.orderItem.textContent =
-            isOjek || isGhost ? o.itemLabel : `${cat.label} · ${o.itemLabel}`;
+            isOjek || isGhost || isStory || isHeavy || isExpress || isBatch
+              ? o.itemLabel
+              : `${cat.label} · ${o.itemLabel}`;
           this.orderDistance.textContent = `${snap.distanceToTarget} m`;
           const pct = Math.max(0, Math.min(100, (o.timeLeft / Math.max(1, o.maxTime)) * 100));
           this.orderProgressFill.style.width = `${pct}%`;

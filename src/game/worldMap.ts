@@ -218,7 +218,14 @@ export interface WorldBuildResult {
   bengkelMechanic: HumanNpcRig;
   ibuKontrakan: HumanNpcRig;
   livingShopActors: LivingShopActor[];
-  updateLivingShopActors: (dt: number, elapsed: number, playerX: number, playerZ: number) => void;
+  updateLivingShopActors: (
+    dt: number,
+    elapsed: number,
+    playerX: number,
+    playerZ: number,
+    currentHour?: number,
+    isWeekend?: boolean
+  ) => void;
   warkopSpots: WarkopSpot[];
   halteSpots: HalteAngkotSpot[];
   outdoorCafePos: { x: number; z: number };
@@ -951,6 +958,58 @@ export function buildMiniBandungWorld(
     }
   };
 
+  const cutawayMatCache = new WeakMap<THREE.Material, THREE.Material>();
+  const registeredFadeMeshes = new WeakSet<THREE.Mesh>();
+
+  const toCutawayMaterial = (src: THREE.Material): THREE.Material => {
+    const cached = cutawayMatCache.get(src);
+    if (cached) return cached;
+    const cloned = src.clone();
+    cloned.transparent = true;
+    cloned.opacity = 0.22;
+    cloned.depthWrite = false;
+    cutawayMatCache.set(src, cloned);
+    return cloned;
+  };
+
+  const registerObjectMeshesAsFadeable = (
+    root: THREE.Object3D,
+    minHeight = 1.65,
+    extraChunk?: WorldChunk
+  ): void => {
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const center = new THREE.Vector3();
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      if (registeredFadeMeshes.has(obj)) return;
+      if (!obj.geometry) return;
+      if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+      if (!obj.geometry.boundingBox) return;
+      box.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+      // Skip flat ground pads/decals; fade walls, roofs, canopies, & elevated decks.
+      if (box.max.y < minHeight) return;
+      if (box.max.y - box.min.y < 0.35 && box.min.y < 1.8) return;
+
+      const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      if (rawMats.length === 0) return;
+      const opaqueMaterials = rawMats.slice();
+      const cutawayMaterials = rawMats.map(toCutawayMaterial);
+      box.getCenter(center);
+      const cx = Math.max(-WORLD_HALF + 1, Math.min(WORLD_HALF - 1, center.x));
+      const cz = Math.max(-WORLD_HALF + 1, Math.min(WORLD_HALF - 1, center.z));
+      const chunk = extraChunk ?? getChunkAtWorld(cx, cz);
+      registeredFadeMeshes.add(obj);
+      chunk.fadeables.push({
+        mesh: obj,
+        bounds: box.clone(),
+        opaqueMaterials,
+        cutawayMaterials,
+        isFaded: false,
+      });
+    });
+  };
+
   const placeFadeableBuilding = (
     built: {
       mesh: THREE.Mesh;
@@ -997,6 +1056,7 @@ export function buildMiniBandungWorld(
       buildingRoofs.push({ x, z, w: rx * 2, d: rz * 2, roofY: height });
     }
 
+    registeredFadeMeshes.add(built.mesh);
     chunk.fadeables.push({
       mesh: built.mesh,
       bounds: new THREE.Box3(
@@ -1041,6 +1101,7 @@ export function buildMiniBandungWorld(
     obj.rotation.y = rotY;
     const chunk = getChunkAtWorld(x, z);
     chunk.group.add(obj);
+    registerObjectMeshesAsFadeable(obj, 2.2, chunk);
     if (rx > 0 && rz > 0) {
       reserveBox(minX, maxX, minZ, maxZ, tag ?? 'Prop');
       if (opts.solid ?? true) {
@@ -1157,7 +1218,9 @@ export function buildMiniBandungWorld(
   const kopdarPos = gridToWorld(61.5, 62.2);
   const kopdarMesh = createKopdarBasecamp(mats, texPack);
   kopdarMesh.position.set(kopdarPos.x, 0, kopdarPos.z);
-  getChunkAtWorld(kopdarPos.x, kopdarPos.z).group.add(kopdarMesh);
+  const kopdarChunk = getChunkAtWorld(kopdarPos.x, kopdarPos.z);
+  kopdarChunk.group.add(kopdarMesh);
+  registerObjectMeshesAsFadeable(kopdarMesh, 1.5, kopdarChunk);
   reserveBox(
     kopdarPos.x - 4.4,
     kopdarPos.x + 4.4,
@@ -1478,7 +1541,9 @@ export function buildMiniBandungWorld(
   const terminalCenter = gridToWorld(22.0, 77.2);
   const terminalBuilt = createMegaTerminalCompound(mats, texPack);
   terminalBuilt.root.position.set(terminalCenter.x, 0, terminalCenter.z);
-  getChunkAtWorld(terminalCenter.x, terminalCenter.z).group.add(terminalBuilt.root);
+  const terminalChunk = getChunkAtWorld(terminalCenter.x, terminalCenter.z);
+  terminalChunk.group.add(terminalBuilt.root);
+  registerObjectMeshesAsFadeable(terminalBuilt.root, 1.5, terminalChunk);
   // Reserve full 18.8m x 18.8m block so random infill shops/trees NEVER spawn inside the bus emplasemen!
   reserveBox(
     terminalCenter.x - 9.4,
@@ -1505,7 +1570,9 @@ export function buildMiniBandungWorld(
   const materialCenter = gridToWorld(22.5, 55.95);
   const materialBuilt = createMegaMaterialDepotCompound(mats, texPack);
   materialBuilt.root.position.set(materialCenter.x, 0, materialCenter.z);
-  getChunkAtWorld(materialCenter.x, materialCenter.z).group.add(materialBuilt.root);
+  const materialChunk = getChunkAtWorld(materialCenter.x, materialCenter.z);
+  materialChunk.group.add(materialBuilt.root);
+  registerObjectMeshesAsFadeable(materialBuilt.root, 1.5, materialChunk);
   // Reserve full 18.8m x 15.6m compound so infill buildings/props NEVER overlap the drive-in material yard!
   reserveBox(
     materialCenter.x - 9.4,
@@ -1563,6 +1630,7 @@ export function buildMiniBandungWorld(
     targetChunk.group.add(built.root);
     if (built.fadeableBuilding) {
       const fb = built.fadeableBuilding;
+      registeredFadeMeshes.add(fb.mesh);
       const worldBounds = fb.localBounds.clone().translate(new THREE.Vector3(cx, 0, cz));
       targetChunk.fadeables.push({
         mesh: fb.mesh,
@@ -1572,6 +1640,7 @@ export function buildMiniBandungWorld(
         isFaded: false,
       });
     }
+    registerObjectMeshesAsFadeable(built.root, 1.5, targetChunk);
     const innerBound = WORLD_HALF - 1.92;
     reserveBox(
       Math.max(-innerBound, cx - halfReserveX),
@@ -1639,10 +1708,12 @@ export function buildMiniBandungWorld(
     const rz = swap ? halfW : halfD;
     mesh.position.set(x, 0, z);
     mesh.rotation.y = rotY;
-    getChunkAtWorld(
+    const periChunk = getChunkAtWorld(
       Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, x)),
       Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, z))
-    ).group.add(mesh);
+    );
+    periChunk.group.add(mesh);
+    registerObjectMeshesAsFadeable(mesh, 1.5, periChunk);
 
     // Clamp solid collider strictly inside the playable boundary (-74.9..+74.9) so it never overlaps outer walls!
     const innerBound = WORLD_HALF - 1.92;
@@ -3041,6 +3112,7 @@ export function buildMiniBandungWorld(
     const siteRig = createConstructionSiteRig(texPack, mats, spec);
     const ch = getChunkAtWorld(pt.x, pt.z);
     ch.group.add(siteRig.root);
+    registeredFadeMeshes.add(siteRig.finishedFadeable.mesh);
     reserveBox(pt.x - rx, pt.x + rx, pt.z - rz, pt.z + rz, `Proyek ${cp.buildingName}`);
     colliders.push({
       minX: pt.x - rx,
@@ -5280,11 +5352,27 @@ export function buildMiniBandungWorld(
     dt: number,
     elapsed: number,
     playerX: number,
-    playerZ: number
+    playerZ: number,
+    currentHour = 12,
+    isWeekend = false
   ) => {
+    const nightQuietCutoff = isWeekend ? 21.75 : 20.5;
+    const isQuietNight = currentHour >= nightQuietCutoff;
     for (const actor of livingShopActors) {
       if (!actor.rig.root.parent?.visible) continue;
       const r = actor.rig;
+      const is24hSpot =
+        actor.id.startsWith('term_') ||
+        actor.id.startsWith('klinik_') ||
+        actor.id.startsWith('mini_') ||
+        actor.id.startsWith('grosir_') ||
+        actor.id.includes('kasir') ||
+        actor.id.includes('satpam');
+      if (isQuietNight && !is24hSpot) {
+        r.root.visible = false;
+        continue;
+      }
+      r.root.visible = true;
       const pos = r.root.position;
       const dist = Math.hypot(playerX - pos.x, playerZ - pos.z);
       const t = elapsed + actor.phase;

@@ -3009,9 +3009,11 @@ export class BandungLivingWorld {
     playerX: number,
     playerZ: number,
     safeHavens: { x: number; z: number; radius: number; name: string }[],
-    audio: BandungAudioEngine
+    audio: BandungAudioEngine,
+    radiusMult = 1
   ): boolean {
-    const radiusSq = 9.8 * 9.8;
+    const effRadius = 9.8 * Math.max(1, radiusMult);
+    const radiusSq = effRadius * effRadius;
     let scaredBegal = false;
 
     for (const v of this.traffic) {
@@ -3069,7 +3071,7 @@ export class BandungLivingWorld {
     for (const b of this.begals) {
       if (b.state !== 'chasing') continue;
       const dist = Math.hypot(b.rig.root.position.x - playerX, b.rig.root.position.z - playerZ);
-      if (dist < 14 && nearSafe) {
+      if (dist < 14 * Math.max(1, radiusMult) && nearSafe) {
         b.state = 'fleeing';
         b.stateTimer = 8.0;
         b.globalCooldown = 75.0;
@@ -3253,11 +3255,18 @@ export class BandungLivingWorld {
     jamNotification: { text: string; tone: 'warning' | 'success' } | null;
     nearbyJamBoost: number;
   } {
-    // Organic cause-and-effect congestion: time-of-day weighted causes + strict >= 34m anti-popup guard!
+    // Organic cause-and-effect congestion: time-of-day weighted causes, strict >= 34m anti-popup guard,
+    // and ZERO new late-night jams (weekday quiet after 20:00, weekend quiet after 21:30)!
     let jamNotification: { text: string; tone: 'warning' | 'success' } | null = null;
+    const jamCutoffHour = isWeekend ? 21.5 : 20.0;
     this.jamTimer -= dt;
 
     if (this.jamPhase === 'clear') {
+      if (currentHour >= jamCutoffHour) {
+        this.jamTimer = 14.0;
+        this.clearJamBottleneck();
+        return { activeJam: null, jamNotification: null, nearbyJamBoost: 0 };
+      }
       if (this.jamTimer <= 0) {
         const candidates = this.jamCorridors
           .map((c, idx) => ({ c, idx }))
@@ -3312,9 +3321,12 @@ export class BandungLivingWorld {
     const cor = this.jamCorridors[this.activeJamIdx];
     this.jamWaveTimer += dt;
 
-    if (this.jamPhase === 'packed' && this.jamTimer <= 0) {
+    if (
+      this.jamPhase === 'packed' &&
+      (this.jamTimer <= 0 || currentHour >= jamCutoffHour + 0.25)
+    ) {
       this.jamPhase = 'clearing';
-      this.jamTimer = 8.0;
+      this.jamTimer = 6.5;
       this.clearJamBottleneck();
       jamNotification = {
         text: `Antrean di ${cor.name} mulai terurai! Arus kembali lancar.`,
@@ -3974,9 +3986,24 @@ export class BandungLivingWorld {
     ];
     let organicQueuedNearby = 0;
 
-    // 1. Living Intersection-Graph City Traffic (strict lane alignment, ordered bumper-to-bumper jams, & lively klakson!).
-    for (const v of this.traffic) {
-      const active = !v.weekendOnly || params.isWeekend;
+    // 1. Living Intersection-Graph City Traffic (strict lane alignment, ordered bumper-to-bumper jams, & night thinning!).
+    const trafficRatio = params.isWeekend
+      ? hour >= 22.5
+        ? 0.34
+        : hour >= 21.25
+          ? 0.62
+          : 1.0
+      : hour >= 22.0
+        ? 0.22
+        : hour >= 20.75
+          ? 0.44
+          : hour >= 19.5
+            ? 0.72
+            : 1.0;
+    const activeTrafficLimit = Math.max(4, Math.round(this.traffic.length * trafficRatio));
+    for (let vIdx = 0; vIdx < this.traffic.length; vIdx++) {
+      const v = this.traffic[vIdx];
+      const active = (!v.weekendOnly || params.isWeekend) && vIdx < activeTrafficLimit;
       v.collider.solid = active;
       if (!active) {
         v.rig.root.visible = false;
@@ -4570,8 +4597,19 @@ export class BandungLivingWorld {
       }
     }
 
-    // 2. Dynamic Graph-Roaming Rival Ojols (unpredictable turns across main roads & Gang Tikus alleys!).
-    for (const ojol of this.rivalOjols) {
+    // 2. Dynamic Graph-Roaming Rival Ojols (half head home on quiet weekday late nights!).
+    const maxNightOjols =
+      !params.isWeekend && hour >= 21.5
+        ? Math.ceil(this.rivalOjols.length * 0.5)
+        : this.rivalOjols.length;
+    for (let oIdx = 0; oIdx < this.rivalOjols.length; oIdx++) {
+      const ojol = this.rivalOjols[oIdx];
+      const ojolActive = oIdx < maxNightOjols || ojol.racingPickup !== null;
+      ojol.collider.solid = ojolActive;
+      if (!ojolActive) {
+        ojol.rig.root.visible = false;
+        continue;
+      }
       ojol.scoreTimer -= dt;
       if (ojol.scoreTimer <= 0) {
         ojol.delivered += 1;
@@ -4981,25 +5019,27 @@ export class BandungLivingWorld {
     // 5. Living City NPCs: spatial O(N) anti-overlap separation, predictive passing, & time-scheduled school/market life!
     this.rebuildNpcSpatialBuckets();
     const rainOpen = params.rainIntensity > 0.14;
-    const popFactor = getPopulationFactorForHour(hour);
+    const popFactor = getPopulationFactorForHour(hour, params.isWeekend);
     const farTickParity = this.npcFrameCounter % 2;
+    const marketEndHour = params.isWeekend ? 21.5 : 20.25;
+    const eveningEndHour = params.isWeekend ? 22.5 : 21.0;
     for (let npcIdx = 0; npcIdx < this.npcs.length; npcIdx++) {
       const npc = this.npcs[npcIdx];
-      // Time-scheduled crowd density: school rush (06:45-09:15 & 12:00-15:30), market bustle, & evening plaza!
+      // Time-scheduled crowd density: school rush, market bustle, & evening plaza (genuinely quiet late weekday nights!).
       let hourActive = false;
       if (npc.schedule === 'school_rush') {
         hourActive = (hour >= 6.75 && hour <= 9.25) || (hour >= 12.0 && hour <= 15.5);
       } else if (npc.schedule === 'market') {
-        hourActive = (hour >= 6.5 && hour <= 14.5) || (hour >= 16.0 && hour <= 21.8);
+        hourActive = (hour >= 6.5 && hour <= 14.5) || (hour >= 16.0 && hour <= marketEndHour);
       } else if (npc.schedule === 'evening') {
-        hourActive = hour >= 16.0 && hour <= 22.5;
+        hourActive = hour >= 16.0 && hour <= eveningEndHour;
       } else {
         hourActive =
           npc.kind === 'polisi' ||
-          npc.kind === 'ojol_warkop' ||
+          (npc.kind === 'ojol_warkop' && (params.isWeekend || hour < 22.5)) ||
           (npc.kind === 'satpam' && hour >= 7.0 && hour <= 16.5) ||
           (npc.kind === 'sweeper' && hour >= 6.0 && hour <= 18.5) ||
-          (npc.kind === 'bengkel_cust' && hour >= 8.0 && hour <= 20.5) ||
+          (npc.kind === 'bengkel_cust' && hour >= 8.0 && hour <= 20.0) ||
           npc.popRank <= popFactor;
       }
       if (!hourActive) {

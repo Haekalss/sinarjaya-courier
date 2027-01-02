@@ -8,7 +8,15 @@ import {
   persistSaveData,
   resetSaveData,
 } from './game/save';
-import type { HudSnapshot, SaveData } from './types';
+import type {
+  BikeModelId,
+  HelmetStyleId,
+  HudSnapshot,
+  JacketStyleId,
+  SaveData,
+  UpgradeKey,
+  UpgradeLevels,
+} from './types';
 import { BandungHudController } from './ui/hud';
 
 function bootstrap(): void {
@@ -202,6 +210,44 @@ function bootstrap(): void {
       if (!engine) return;
       engine.resolvePlotTwist(twist, accept);
       hud.syncSaveUI(engine.save);
+      hud.syncScreens(engine.mode, engine.save);
+    },
+    onStartStoryQuest(questId) {
+      if (!engine) return;
+      if (engine.startStoryQuest(questId)) {
+        hud.syncSaveUI(engine.save);
+        hud.syncScreens('playing', engine.save);
+      }
+    },
+    onMarkStoryRead() {
+      if (!engine) return;
+      engine.markStoryInboxRead();
+      hud.renderHomeBook(engine.save, engine.isAtKontrakan());
+    },
+    onResolveDilemma(choice) {
+      if (!engine) return;
+      engine.resolveRoadDilemma(choice);
+      hud.syncSaveUI(engine.save);
+      hud.syncScreens('playing', engine.save);
+    },
+    onSelectEnding(choice) {
+      if (!engine) return;
+      if (engine.selectStoryEnding(choice)) {
+        hud.syncSaveUI(engine.save);
+        hud.renderHomeBook(engine.save, engine.isAtKontrakan());
+      }
+    },
+    onCutsceneNext() {
+      if (!engine) return;
+      engine.advanceCutsceneBeat();
+      hud.syncScreens(engine.mode, engine.save);
+      hud.syncSaveUI(engine.save);
+    },
+    onCutsceneSkip() {
+      if (!engine) return;
+      engine.skipCutscene();
+      hud.syncScreens(engine.mode, engine.save);
+      hud.syncSaveUI(engine.save);
     },
     onStartSpbuRefuel(mode, useKasbon) {
       if (!engine) return;
@@ -286,6 +332,20 @@ function bootstrap(): void {
     onBuyOrEquipBike(model) {
       if (!engine) return;
       if (engine.buyOrEquipBikeAtBengkel(model)) {
+        hud.syncSaveUI(engine.save);
+        hud.renderBengkel(engine.save);
+      }
+    },
+    onBuyOrEquipHelmetStyle(style) {
+      if (!engine) return;
+      if (engine.buyOrEquipHelmetStyle(style)) {
+        hud.syncSaveUI(engine.save);
+        hud.renderBengkel(engine.save);
+      }
+    },
+    onBuyOrEquipJacketStyle(style) {
+      if (!engine) return;
+      if (engine.buyOrEquipJacketStyle(style)) {
         hud.syncSaveUI(engine.save);
         hud.renderBengkel(engine.save);
       }
@@ -446,6 +506,16 @@ function bootstrap(): void {
         hud.showPlotTwist(twist, engine.save);
         hud.syncScreens('twist', engine.save);
       },
+      onDilemmaTrigger(dilemma) {
+        if (!engine) return;
+        hud.showDilemma(dilemma);
+        hud.syncScreens('dilemma', engine.save);
+      },
+      onCutsceneStateChange(view) {
+        if (!engine) return;
+        hud.showCutsceneBeat(view, engine.save.profile);
+        hud.syncScreens(engine.mode, engine.save);
+      },
       onRestAdvisory() {
         if (!engine) return;
         hud.syncScreens('overtime', engine.save);
@@ -523,19 +593,35 @@ function bootstrap(): void {
     },
     getJamHorns: () => engine?.getJamHornsTriggered() ?? 0,
     getUpgrades: () => engine?.save.upgrades ?? null,
-    grantCashAndBuyUpgrade: (key: 'mesin' | 'knalpot' | 'helm' | 'ban' | 'suspensi' | 'tas') => {
+    grantCashAndBuyUpgrade: (key: UpgradeKey) => {
       if (!engine) return false;
-      engine.save.cash = Math.max(engine.save.cash, 250000);
+      engine.save.cash = Math.max(engine.save.cash, 500000);
       const ok = engine.buyUpgrade(key);
       hud.syncSaveUI(engine.save);
       return ok;
     },
-    openBengkelForQA: () => {
+    openBengkelForQA: (tab?: 'upgrades' | 'garage' | 'apparel') => {
       if (!engine) return;
       returnModeAfterModal = 'playing';
-      engine.save.cash = Math.max(engine.save.cash, 250000);
+      engine.save.cash = Math.max(engine.save.cash, 800000);
+      if (tab) hud.setBengkelTab(tab);
       engine.setMode('bengkel');
       hud.syncScreens('bengkel', engine.save);
+    },
+    getFadeableDebug: () => engine?.getFadeableDebug() ?? null,
+    equipLoadout: (opts: {
+      bikeModel?: BikeModelId;
+      bikeColor?: string;
+      helmetStyle?: HelmetStyleId;
+      helmetColor?: string;
+      jacketStyle?: JacketStyleId;
+      jacketColor?: string;
+      upgrades?: Partial<UpgradeLevels>;
+    }) => {
+      if (!engine) return null;
+      engine.equipLoadoutForQA(opts);
+      hud.syncSaveUI(engine.save);
+      return { profile: engine.save.profile, upgrades: engine.save.upgrades };
     },
     openFullMap: () => hud.openFullMap(),
     forceJam: (corridorIdx = 2) => engine?.forceTrafficJamForInspection(corridorIdx) ?? null,
@@ -558,6 +644,60 @@ function bootstrap(): void {
       if (!engine) return;
       engine.applySettings({ showTouchControls: true });
       hud.syncSaveUI(engine.save);
+    },
+    getStoryDebug: () => engine?.getStoryDebug() ?? null,
+    openStoryTab: () => {
+      if (!engine) return;
+      engine.setMode('home');
+      hud.setHomeTab('story');
+      hud.renderHomeBook(engine.save, engine.isAtKontrakan());
+      hud.syncScreens('home', engine.save, false, engine.isAtKontrakan());
+    },
+    startStoryQuest: (questId: string) => {
+      if (!engine) return false;
+      const ok = engine.startStoryQuest(questId);
+      if (ok) {
+        hud.syncSaveUI(engine.save);
+        hud.syncScreens('playing', engine.save);
+      }
+      return ok;
+    },
+    triggerDilemma: () => engine?.triggerRoadDilemmaNow() ?? null,
+    resolveDilemma: (choice: 'A' | 'B') => {
+      if (!engine) return;
+      engine.resolveRoadDilemma(choice);
+      hud.syncSaveUI(engine.save);
+      hud.syncScreens('playing', engine.save);
+    },
+    setChapter: (ch: number) => {
+      if (!engine) return;
+      engine.save.story.chapter = Math.max(1, Math.min(5, Math.round(ch)));
+      hud.syncSaveUI(engine.save);
+    },
+    selectEnding: (choice: 'pangkalan_mandiri' | 'legenda_aspal') => {
+      if (!engine) return false;
+      const ok = engine.selectStoryEnding(choice);
+      hud.syncSaveUI(engine.save);
+      return ok;
+    },
+    getHotspot: () => engine?.getCurrentHotspot() ?? null,
+    getShiftBoundaryDebug: () => engine?.getShiftBoundaryDebug() ?? null,
+    completeActiveOrderForQA: () => engine?.completeActiveOrderForInspection() ?? false,
+    triggerChapterCutscene: (ch: number) => engine?.triggerChapterCutsceneForQA(ch) ?? false,
+    triggerRoadTwistCutscene: (twistId?: string) =>
+      engine?.triggerRoadTwistCutsceneForQA(twistId) ?? false,
+    getPendingTwist: () => engine?.save.story.pendingTwist ?? null,
+    payAllDebtForQA: () => {
+      if (!engine) return null;
+      engine.save.cash = Math.max(engine.save.cash, engine.save.debtRemaining + 50000);
+      const res = engine.payDebtInstallment(engine.save.debtRemaining);
+      hud.syncSaveUI(engine.save);
+      return {
+        returnedTwist: res,
+        debtRemaining: engine.save.debtRemaining,
+        pendingTwist: engine.save.story.pendingTwist,
+        mode: engine.mode,
+      };
     },
   };
 
@@ -605,6 +745,40 @@ function bootstrap(): void {
       } else if (e.code === 'Escape') {
         e.preventDefault();
         engine.skipIntroCutscene();
+        hud.syncScreens('playing', engine.save);
+      }
+      return;
+    }
+
+    if (engine.mode === 'cutscene') {
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        hud.handleCutsceneAdvance();
+      } else if (e.code === 'Escape') {
+        e.preventDefault();
+        engine.skipCutscene();
+        hud.syncScreens(engine.mode, engine.save);
+      }
+      return;
+    }
+
+    if (engine.mode === 'home' && e.code === 'KeyC') {
+      e.preventDefault();
+      engine.setMode('playing');
+      hud.syncScreens('playing', engine.save);
+      return;
+    }
+
+    if (engine.mode === 'dilemma') {
+      if (e.code === 'Digit1' || e.code === 'Numpad1') {
+        e.preventDefault();
+        engine.resolveRoadDilemma('A');
+        hud.syncSaveUI(engine.save);
+        hud.syncScreens('playing', engine.save);
+      } else if (e.code === 'Digit2' || e.code === 'Numpad2' || e.code === 'Escape') {
+        e.preventDefault();
+        engine.resolveRoadDilemma('B');
+        hud.syncSaveUI(engine.save);
         hud.syncScreens('playing', engine.save);
       }
       return;

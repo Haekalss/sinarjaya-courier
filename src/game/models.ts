@@ -5,6 +5,8 @@ import type {
   ConstructionStage,
   CourierProfile,
   FaceState,
+  HelmetStyleId,
+  JacketStyleId,
   PackageType,
   RoadworkPlotSpec,
   RoadworkStage,
@@ -637,6 +639,265 @@ function attachExpressiveController(
   };
 }
 
+function buildCourierHelmetRig(
+  headPivot: THREE.Group,
+  texPack: ProceduralTexturePack,
+  mats: SharedMaterialLibrary,
+  scaleFactor = 1.0
+) {
+  const helmetMat = new THREE.MeshLambertMaterial({
+    color: '#e89b3c',
+    map: texPack.fabricOverlayMap,
+  });
+  const leatherTrimMat = new THREE.MeshLambertMaterial({ color: '#6b4226' });
+  const goggleStrapMat = new THREE.MeshLambertMaterial({ color: '#1b2230' });
+  const goggleLensMat = new THREE.MeshLambertMaterial({
+    color: '#f5a623',
+    emissive: '#d97706',
+    emissiveIntensity: 0.35,
+  });
+  const darkVisorMat = new THREE.MeshLambertMaterial({
+    color: '#162436',
+    emissive: '#284a6e',
+    emissiveIntensity: 0.25,
+  });
+  const racingAccentMat = new THREE.MeshLambertMaterial({ color: '#eef2f6' });
+
+  const container = new THREE.Group();
+  container.scale.setScalar(scaleFactor);
+  headPivot.add(container);
+
+  // 1. Half-Face Ojol (standar)
+  const standarGroup = new THREE.Group();
+  const stdShell = new THREE.Mesh(getSharedBoxGeometry(0.4, 0.22, 0.4), helmetMat);
+  stdShell.position.set(0, 0.29, -0.01);
+  standarGroup.add(stdShell);
+  const stdVisor = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.06, 0.12), sharedDarkMetalMat);
+  stdVisor.position.set(0, 0.23, 0.21);
+  standarGroup.add(stdVisor);
+  container.add(standarGroup);
+
+  // 2. Bogo Retro (rounded dome + brown leather rim + convex bubble glass)
+  const bogoGroup = new THREE.Group();
+  const bogoBase = new THREE.Mesh(getSharedBoxGeometry(0.42, 0.19, 0.42), helmetMat);
+  bogoBase.position.set(0, 0.28, -0.01);
+  bogoGroup.add(bogoBase);
+  const bogoDome = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.08, 0.36), helmetMat);
+  bogoDome.position.set(0, 0.40, -0.01);
+  bogoGroup.add(bogoDome);
+  const bogoRim = new THREE.Mesh(getSharedBoxGeometry(0.44, 0.05, 0.44), leatherTrimMat);
+  bogoRim.position.set(0, 0.19, -0.01);
+  bogoGroup.add(bogoRim);
+  const bogoBubble = new THREE.Mesh(getSharedBoxGeometry(0.35, 0.16, 0.11), darkVisorMat);
+  bogoBubble.position.set(0, 0.15, 0.21);
+  bogoGroup.add(bogoBubble);
+  const bogoStripe = new THREE.Mesh(getSharedBoxGeometry(0.08, 0.1, 0.43), racingAccentMat);
+  bogoStripe.position.set(0, 0.40, -0.01);
+  bogoGroup.add(bogoStripe);
+  bogoGroup.visible = false;
+  container.add(bogoGroup);
+
+  // 3. Full-Face Racing (sleek aero shell + full chin guard + dark racing visor)
+  const fullfaceGroup = new THREE.Group();
+  const ffTop = new THREE.Mesh(getSharedBoxGeometry(0.42, 0.24, 0.44), helmetMat);
+  ffTop.position.set(0, 0.29, -0.01);
+  fullfaceGroup.add(ffTop);
+  const ffCrest = new THREE.Mesh(getSharedBoxGeometry(0.14, 0.06, 0.34), racingAccentMat);
+  ffCrest.position.set(0, 0.42, -0.03);
+  fullfaceGroup.add(ffCrest);
+  for (const sx of [-0.19, 0.19]) {
+    const cheek = new THREE.Mesh(getSharedBoxGeometry(0.07, 0.16, 0.28), helmetMat);
+    cheek.position.set(sx, 0.13, 0.06);
+    fullfaceGroup.add(cheek);
+  }
+  const ffChin = new THREE.Mesh(getSharedBoxGeometry(0.41, 0.12, 0.2), helmetMat);
+  ffChin.position.set(0, 0.055, 0.14);
+  fullfaceGroup.add(ffChin);
+  const ffVent = new THREE.Mesh(getSharedBoxGeometry(0.14, 0.05, 0.05), sharedDarkMetalMat);
+  ffVent.position.set(0, 0.06, 0.24);
+  fullfaceGroup.add(ffVent);
+  const ffVisor = new THREE.Mesh(getSharedBoxGeometry(0.4, 0.13, 0.08), darkVisorMat);
+  ffVisor.position.set(0, 0.175, 0.205);
+  fullfaceGroup.add(ffVisor);
+  fullfaceGroup.visible = false;
+  container.add(fullfaceGroup);
+
+  // 4. Helm Cross Peak (extended sun peak + pointed jaw bar + off-road goggles)
+  const trailHelmGroup = new THREE.Group();
+  const trShell = new THREE.Mesh(getSharedBoxGeometry(0.4, 0.23, 0.42), helmetMat);
+  trShell.position.set(0, 0.29, -0.01);
+  trailHelmGroup.add(trShell);
+  const trPeak = new THREE.Mesh(getSharedBoxGeometry(0.32, 0.05, 0.28), helmetMat);
+  trPeak.position.set(0, 0.34, 0.27);
+  trPeak.rotation.x = -0.2;
+  trailHelmGroup.add(trPeak);
+  const trPeakStripe = new THREE.Mesh(getSharedBoxGeometry(0.1, 0.06, 0.24), racingAccentMat);
+  trPeakStripe.position.set(0, 0.35, 0.24);
+  trPeakStripe.rotation.x = -0.2;
+  trailHelmGroup.add(trPeakStripe);
+  const trJaw = new THREE.Mesh(getSharedBoxGeometry(0.34, 0.11, 0.24), helmetMat);
+  trJaw.position.set(0, 0.06, 0.19);
+  trJaw.rotation.x = 0.08;
+  trailHelmGroup.add(trJaw);
+  const trStrap = new THREE.Mesh(getSharedBoxGeometry(0.43, 0.07, 0.44), goggleStrapMat);
+  trStrap.position.set(0, 0.19, -0.01);
+  trailHelmGroup.add(trStrap);
+  const trGoggles = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.11, 0.07), goggleLensMat);
+  trGoggles.position.set(0, 0.19, 0.22);
+  trailHelmGroup.add(trGoggles);
+  trailHelmGroup.visible = false;
+  container.add(trailHelmGroup);
+
+  // Upgrade overlays (Helm Pelindung Lv1-3)
+  const helmGlassVisor = new THREE.Mesh(getSharedBoxGeometry(0.38, 0.12, 0.06), darkVisorMat);
+  helmGlassVisor.position.set(0, 0.16, 0.2);
+  helmGlassVisor.visible = false;
+  container.add(helmGlassVisor);
+
+  const helmChinGuard = new THREE.Mesh(
+    getSharedBoxGeometry(0.39, 0.11, 0.16),
+    mats.getFabricMat('#253145')
+  );
+  helmChinGuard.position.set(0, 0.05, 0.14);
+  helmChinGuard.visible = false;
+  container.add(helmChinGuard);
+
+  const helmSpoiler = new THREE.Mesh(
+    getSharedBoxGeometry(0.28, 0.08, 0.16),
+    new THREE.MeshLambertMaterial({ color: '#f5c147', emissive: '#e09a24', emissiveIntensity: 0.35 })
+  );
+  helmSpoiler.position.set(0, 0.36, -0.22);
+  helmSpoiler.rotation.x = 0.28;
+  helmSpoiler.visible = false;
+  container.add(helmSpoiler);
+
+  let currentStyle: HelmetStyleId = 'standar';
+  let currentUpgradeLevel = 0;
+
+  const refreshOverlays = () => {
+    standarGroup.visible = currentStyle === 'standar';
+    bogoGroup.visible = currentStyle === 'bogo';
+    fullfaceGroup.visible = currentStyle === 'fullface';
+    trailHelmGroup.visible = currentStyle === 'trail';
+    helmGlassVisor.visible = currentStyle === 'standar' && currentUpgradeLevel >= 1;
+    helmChinGuard.visible = currentStyle === 'standar' && currentUpgradeLevel >= 2;
+    helmSpoiler.visible = currentUpgradeLevel >= 3;
+  };
+
+  return {
+    container,
+    applyStyle(style: HelmetStyleId, colorHex: string) {
+      currentStyle = style;
+      helmetMat.color.set(colorHex);
+      refreshOverlays();
+    },
+    applyUpgradeLevel(level: number) {
+      currentUpgradeLevel = level;
+      refreshOverlays();
+    },
+  };
+}
+
+function buildCourierJacketStyleGroup(
+  torsoParent: THREE.Group,
+  jacketMat: THREE.Material,
+  mats: SharedMaterialLibrary,
+  torsoOffsetY: number
+) {
+  const stripeMat = mats.getFabricMat('#e89b3c');
+  const darkRibMat = mats.getFabricMat('#1f2633');
+  const lightTrimMat = mats.getFabricMat('#eef3f8');
+  const goldTrimMat = mats.getFabricMat('#f2b844');
+
+  const container = new THREE.Group();
+  container.position.y = torsoOffsetY;
+  torsoParent.add(container);
+
+  // 1. Jaket Ojol Reflektif
+  const ojolGroup = new THREE.Group();
+  const ojolBand = new THREE.Mesh(getSharedBoxGeometry(0.44, 0.09, 0.3), stripeMat);
+  ojolBand.position.y = -0.04;
+  ojolGroup.add(ojolBand);
+  const ojolPatch = new THREE.Mesh(getSharedBoxGeometry(0.11, 0.07, 0.02), lightTrimMat);
+  ojolPatch.position.set(0.11, 0.12, 0.15);
+  ojolGroup.add(ojolPatch);
+  container.add(ojolGroup);
+
+  // 2. Bomber Street (thick collar + hem rib + chest zipper & pockets)
+  const bomberGroup = new THREE.Group();
+  const bomberCollar = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.09, 0.29), darkRibMat);
+  bomberCollar.position.y = 0.24;
+  bomberGroup.add(bomberCollar);
+  const bomberHem = new THREE.Mesh(getSharedBoxGeometry(0.44, 0.09, 0.3), darkRibMat);
+  bomberHem.position.y = -0.22;
+  bomberGroup.add(bomberHem);
+  const bomberZip = new THREE.Mesh(getSharedBoxGeometry(0.05, 0.44, 0.03), lightTrimMat);
+  bomberZip.position.set(0, 0.0, 0.145);
+  bomberGroup.add(bomberZip);
+  for (const sx of [-0.12, 0.12]) {
+    const pocket = new THREE.Mesh(getSharedBoxGeometry(0.11, 0.09, 0.03), darkRibMat);
+    pocket.position.set(sx, -0.08, 0.145);
+    bomberGroup.add(pocket);
+  }
+  bomberGroup.visible = false;
+  container.add(bomberGroup);
+
+  // 3. Parka Anti-Hujan (folded rear hood + storm flap + extended coat hem)
+  const parkaGroup = new THREE.Group();
+  const parkaHood = new THREE.Mesh(getSharedBoxGeometry(0.34, 0.17, 0.17), jacketMat);
+  parkaHood.position.set(0, 0.18, -0.17);
+  parkaHood.rotation.x = 0.18;
+  parkaGroup.add(parkaHood);
+  const parkaHoodTrim = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.05, 0.18), darkRibMat);
+  parkaHoodTrim.position.set(0, 0.25, -0.16);
+  parkaGroup.add(parkaHoodTrim);
+  const parkaFlap = new THREE.Mesh(getSharedBoxGeometry(0.11, 0.49, 0.04), darkRibMat);
+  parkaFlap.position.set(0, 0.0, 0.145);
+  parkaGroup.add(parkaFlap);
+  const parkaLower = new THREE.Mesh(getSharedBoxGeometry(0.44, 0.13, 0.3), jacketMat);
+  parkaLower.position.y = -0.25;
+  parkaGroup.add(parkaLower);
+  const parkaDraw = new THREE.Mesh(getSharedBoxGeometry(0.45, 0.04, 0.31), goldTrimMat);
+  parkaDraw.position.y = -0.14;
+  parkaGroup.add(parkaDraw);
+  parkaGroup.visible = false;
+  container.add(parkaGroup);
+
+  // 4. Jaket Touring Balap (shoulder armor + twin vertical racing stripes + stand collar)
+  const racingGroup = new THREE.Group();
+  const racingCollar = new THREE.Mesh(getSharedBoxGeometry(0.32, 0.09, 0.27), darkRibMat);
+  racingCollar.position.y = 0.25;
+  racingGroup.add(racingCollar);
+  for (const sx of [-0.21, 0.21]) {
+    const pad = new THREE.Mesh(getSharedBoxGeometry(0.13, 0.12, 0.31), darkRibMat);
+    pad.position.set(sx, 0.2, 0);
+    racingGroup.add(pad);
+    const padAccent = new THREE.Mesh(getSharedBoxGeometry(0.14, 0.04, 0.32), goldTrimMat);
+    padAccent.position.set(sx, 0.15, 0);
+    racingGroup.add(padAccent);
+  }
+  for (const sx of [-0.09, 0.09]) {
+    const stripe = new THREE.Mesh(getSharedBoxGeometry(0.055, 0.49, 0.3), lightTrimMat);
+    stripe.position.set(sx, 0.0, 0);
+    racingGroup.add(stripe);
+  }
+  const belt = new THREE.Mesh(getSharedBoxGeometry(0.44, 0.07, 0.3), darkRibMat);
+  belt.position.y = -0.22;
+  racingGroup.add(belt);
+  racingGroup.visible = false;
+  container.add(racingGroup);
+
+  return {
+    container,
+    applyStyle(style: JacketStyleId) {
+      ojolGroup.visible = style === 'ojol';
+      bomberGroup.visible = style === 'bomber';
+      parkaGroup.visible = style === 'parka';
+      racingGroup.visible = style === 'racing';
+    },
+  };
+}
+
 export function createScooterRig(
   texPack: ProceduralTexturePack,
   mats: SharedMaterialLibrary
@@ -724,6 +985,144 @@ export function createScooterRig(
   bebekGroup.add(bebekHighFender);
   bebekGroup.visible = false;
   chassisPivot.add(bebekGroup);
+
+  // 4. Maxi Skutik Bongsor (nmax): wide boomerang fairing, center tunnel, tall tinted windshield.
+  const nmaxGroup = new THREE.Group();
+  const silverAccentMat = new THREE.MeshLambertMaterial({ color: '#c8d1dc' });
+  const windshieldMat = new THREE.MeshLambertMaterial({
+    color: '#1b2b3d',
+    transparent: true,
+    opacity: 0.78,
+  });
+  const nmaxRear = new THREE.Mesh(getSharedBoxGeometry(0.72, 0.4, 0.86), bodyMat);
+  nmaxRear.position.set(0, 0.52, -0.26);
+  nmaxRear.castShadow = true;
+  nmaxGroup.add(nmaxRear);
+  const nmaxTunnel = new THREE.Mesh(getSharedBoxGeometry(0.26, 0.24, 0.44), sharedDarkMetalMat);
+  nmaxTunnel.position.set(0, 0.44, 0.14);
+  nmaxGroup.add(nmaxTunnel);
+  for (const sx of [-0.37, 0.37]) {
+    const boomerang = new THREE.Mesh(getSharedBoxGeometry(0.06, 0.22, 0.62), silverAccentMat);
+    boomerang.position.set(sx, 0.54, -0.14);
+    nmaxGroup.add(boomerang);
+  }
+  const nmaxCowl = new THREE.Mesh(getSharedBoxGeometry(0.68, 0.64, 0.34), bodyMat);
+  nmaxCowl.position.set(0, 0.65, 0.44);
+  nmaxCowl.rotation.x = -0.24;
+  nmaxCowl.castShadow = true;
+  nmaxGroup.add(nmaxCowl);
+  const nmaxWindshield = new THREE.Mesh(getSharedBoxGeometry(0.46, 0.44, 0.05), windshieldMat);
+  nmaxWindshield.position.set(0, 1.12, 0.44);
+  nmaxWindshield.rotation.x = -0.38;
+  nmaxGroup.add(nmaxWindshield);
+  for (const sx of [-0.18, 0.18]) {
+    const brow = new THREE.Mesh(getSharedBoxGeometry(0.14, 0.07, 0.08), sharedLampWarmMat);
+    brow.position.set(sx, 0.77, 0.6);
+    nmaxGroup.add(brow);
+  }
+  nmaxGroup.visible = false;
+  chassisPivot.add(nmaxGroup);
+
+  // 5. Motor Trail Off-Road (trail): high motocross beak fender, USD gold forks, slim tank & side plates.
+  const trailGroup = new THREE.Group();
+  const usdGoldMat = new THREE.MeshLambertMaterial({ color: '#dfa428' });
+  const plateWhiteMat = new THREE.MeshLambertMaterial({ color: '#eef2f6' });
+  const trailFrame = new THREE.Mesh(getSharedBoxGeometry(0.24, 0.28, 0.78), sharedDarkMetalMat);
+  trailFrame.position.set(0, 0.54, -0.02);
+  trailGroup.add(trailFrame);
+  const trailSkid = new THREE.Mesh(getSharedBoxGeometry(0.28, 0.1, 0.38), silverAccentMat);
+  trailSkid.position.set(0, 0.36, 0.06);
+  trailGroup.add(trailSkid);
+  const trailTank = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.3, 0.46), bodyMat);
+  trailTank.position.set(0, 0.82, 0.18);
+  trailTank.rotation.x = 0.14;
+  trailTank.castShadow = true;
+  trailGroup.add(trailTank);
+  for (const sx of [-0.21, 0.21]) {
+    const shroud = new THREE.Mesh(getSharedBoxGeometry(0.08, 0.24, 0.34), bodyMat);
+    shroud.position.set(sx, 0.74, 0.26);
+    shroud.rotation.x = -0.18;
+    trailGroup.add(shroud);
+    const numPlate = new THREE.Mesh(getSharedBoxGeometry(0.07, 0.2, 0.34), plateWhiteMat);
+    numPlate.position.set(sx, 0.66, -0.34);
+    trailGroup.add(numPlate);
+    const fork = new THREE.Mesh(getSharedCylinderGeometry(0.036, 0.032, 0.68, 6), usdGoldMat);
+    fork.position.set(sx * 0.72, 0.66, 0.48);
+    fork.rotation.x = -0.26;
+    trailGroup.add(fork);
+  }
+  const trailBeak = new THREE.Mesh(getSharedBoxGeometry(0.22, 0.07, 0.56), bodyMat);
+  trailBeak.position.set(0, 0.78, 0.64);
+  trailBeak.rotation.x = -0.12;
+  trailBeak.castShadow = true;
+  trailGroup.add(trailBeak);
+  const trailTail = new THREE.Mesh(getSharedBoxGeometry(0.24, 0.08, 0.52), bodyMat);
+  trailTail.position.set(0, 0.79, -0.56);
+  trailTail.rotation.x = 0.18;
+  trailGroup.add(trailTail);
+  trailGroup.visible = false;
+  chassisPivot.add(trailGroup);
+
+  // 6. Sport Naked 150cc (sport): muscular fuel tank, engine block, belly pan, swept racing tail & mask.
+  const sportGroup = new THREE.Group();
+  const sportEngine = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.3, 0.38), sharedDarkMetalMat);
+  sportEngine.position.set(0, 0.47, 0.04);
+  sportEngine.castShadow = true;
+  sportGroup.add(sportEngine);
+  const sportBelly = new THREE.Mesh(getSharedBoxGeometry(0.34, 0.14, 0.46), bodyMat);
+  sportBelly.position.set(0, 0.29, 0.14);
+  sportGroup.add(sportBelly);
+  const sportTank = new THREE.Mesh(getSharedBoxGeometry(0.52, 0.34, 0.52), bodyMat);
+  sportTank.position.set(0, 0.84, 0.15);
+  sportTank.castShadow = true;
+  sportGroup.add(sportTank);
+  const sportTankTop = new THREE.Mesh(getSharedBoxGeometry(0.2, 0.06, 0.44), sharedDarkMetalMat);
+  sportTankTop.position.set(0, 1.02, 0.15);
+  sportGroup.add(sportTankTop);
+  for (const sx of [-0.27, 0.27]) {
+    const radCowl = new THREE.Mesh(getSharedBoxGeometry(0.08, 0.28, 0.32), bodyMat);
+    radCowl.position.set(sx, 0.68, 0.34);
+    radCowl.rotation.x = -0.24;
+    sportGroup.add(radCowl);
+    const trellis = new THREE.Mesh(getSharedBoxGeometry(0.06, 0.12, 0.48), silverAccentMat);
+    trellis.position.set(sx * 0.82, 0.62, -0.02);
+    trellis.rotation.x = -0.22;
+    sportGroup.add(trellis);
+  }
+  const sportMask = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.24, 0.22), bodyMat);
+  sportMask.position.set(0, 0.84, 0.53);
+  sportMask.rotation.x = -0.22;
+  sportGroup.add(sportMask);
+  const sportTail = new THREE.Mesh(getSharedBoxGeometry(0.4, 0.2, 0.58), bodyMat);
+  sportTail.position.set(0, 0.77, -0.45);
+  sportTail.rotation.x = 0.22;
+  sportTail.castShadow = true;
+  sportGroup.add(sportTail);
+  sportGroup.visible = false;
+  chassisPivot.add(sportGroup);
+
+  // Sparepart visual upgrade: Tangki Jumbo & Eco (touring auxiliary canister on right chassis frame).
+  const tankUpgradeGroup = new THREE.Group();
+  const ecoCanister = new THREE.Mesh(
+    getSharedCylinderGeometry(0.06, 0.06, 0.36, 8),
+    silverAccentMat
+  );
+  ecoCanister.rotation.x = Math.PI / 2;
+  ecoCanister.position.set(0.35, 0.44, -0.26);
+  tankUpgradeGroup.add(ecoCanister);
+  const touringPod = new THREE.Mesh(
+    getSharedBoxGeometry(0.14, 0.22, 0.34),
+    new THREE.MeshLambertMaterial({ color: '#c43b31' })
+  );
+  touringPod.position.set(0.36, 0.56, -0.34);
+  touringPod.visible = false;
+  tankUpgradeGroup.add(touringPod);
+  const touringCap = new THREE.Mesh(getSharedBoxGeometry(0.16, 0.06, 0.1), silverAccentMat);
+  touringCap.position.set(0.36, 0.69, -0.34);
+  touringCap.visible = false;
+  tankUpgradeGroup.add(touringCap);
+  tankUpgradeGroup.visible = false;
+  chassisPivot.add(tankUpgradeGroup);
 
   const seat = new THREE.Mesh(getSharedBoxGeometry(0.46, 0.16, 0.62), seatMat);
   seat.position.set(0, 0.76, -0.2);
@@ -827,6 +1226,29 @@ export function createScooterRig(
   headLamp.position.set(0, 0.06, 0.11);
   handlebarPivot.add(headLamp);
 
+  // Sparepart visual upgrade: Lampu LED & Klakson Keong (twin LED pods + high-output projector).
+  const ledSpotMat = new THREE.MeshStandardMaterial({
+    color: '#e6f7ff',
+    emissive: '#9be7ff',
+    emissiveIntensity: 1.25,
+    roughness: 0.25,
+  });
+  const ledSpotGroup = new THREE.Group();
+  for (const sx of [-0.22, 0.22]) {
+    const podHousing = new THREE.Mesh(getSharedBoxGeometry(0.1, 0.1, 0.12), sharedDarkMetalMat);
+    podHousing.position.set(sx, -0.02, 0.1);
+    ledSpotGroup.add(podHousing);
+    const podLens = new THREE.Mesh(getSharedBoxGeometry(0.08, 0.08, 0.04), ledSpotMat);
+    podLens.position.set(sx, -0.02, 0.17);
+    ledSpotGroup.add(podLens);
+  }
+  const ledCenterBezel = new THREE.Mesh(getSharedBoxGeometry(0.24, 0.14, 0.06), ledSpotMat);
+  ledCenterBezel.position.set(0, 0.06, 0.16);
+  ledCenterBezel.visible = false;
+  ledSpotGroup.add(ledCenterBezel);
+  ledSpotGroup.visible = false;
+  handlebarPivot.add(ledSpotGroup);
+
   const headlightHalo = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: texPack.haloWarmMap,
@@ -885,7 +1307,6 @@ export function createScooterRig(
       roughness: 0.88,
     })
   );
-  const stripeMat = mats.getFabricMat('#e89b3c');
   const pantsMat = mats.getFabricMat('#273144');
   const hairMat = mats.getFabricMat('#201a17');
 
@@ -911,9 +1332,7 @@ export function createScooterRig(
   torsoMesh.castShadow = true;
   riderTorso.add(torsoMesh);
 
-  const jacketStripe = new THREE.Mesh(getSharedBoxGeometry(0.44, 0.09, 0.3), stripeMat);
-  jacketStripe.position.y = 0.24;
-  riderTorso.add(jacketStripe);
+  const jacketStyles = buildCourierJacketStyleGroup(riderTorso, jacketMat, mats, 0.28);
 
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(0.16, 0.04, 0.05);
@@ -945,42 +1364,7 @@ export function createScooterRig(
   headPivot.position.set(0, 0.54, 0.02);
   riderTorso.add(headPivot);
 
-  const helmetShell = new THREE.Mesh(
-    getSharedBoxGeometry(0.4, 0.22, 0.4),
-    mats.getFabricMat('#e89b3c')
-  );
-  helmetShell.position.set(0, 0.29, -0.01);
-  headPivot.add(helmetShell);
-
-  const visor = new THREE.Mesh(getSharedBoxGeometry(0.36, 0.06, 0.12), sharedDarkMetalMat);
-  visor.position.set(0, 0.23, 0.21);
-  headPivot.add(visor);
-
-  // Sparepart visual upgrades: Helm Lv1 (smoked glass visor), Lv2 (full-face chin guard), Lv3 (touring spoiler).
-  const helmGlassVisor = new THREE.Mesh(
-    getSharedBoxGeometry(0.38, 0.12, 0.06),
-    new THREE.MeshLambertMaterial({ color: '#1b2c40', emissive: '#2b5073', emissiveIntensity: 0.25 })
-  );
-  helmGlassVisor.position.set(0, 0.16, 0.2);
-  helmGlassVisor.visible = false;
-  headPivot.add(helmGlassVisor);
-
-  const helmChinGuard = new THREE.Mesh(
-    getSharedBoxGeometry(0.39, 0.11, 0.16),
-    mats.getFabricMat('#253145')
-  );
-  helmChinGuard.position.set(0, 0.05, 0.14);
-  helmChinGuard.visible = false;
-  headPivot.add(helmChinGuard);
-
-  const helmSpoiler = new THREE.Mesh(
-    getSharedBoxGeometry(0.28, 0.08, 0.16),
-    new THREE.MeshLambertMaterial({ color: '#f5c147', emissive: '#e09a24', emissiveIntensity: 0.35 })
-  );
-  helmSpoiler.position.set(0, 0.35, -0.22);
-  helmSpoiler.rotation.x = 0.28;
-  helmSpoiler.visible = false;
-  headPivot.add(helmSpoiler);
+  const helmetRig = buildCourierHelmetRig(headPivot, texPack, mats, 1.0);
 
   // Sparepart visual upgrades: Knalpot racing canister tip & golden rear shock springs.
   const exhaustTipMat = new THREE.MeshLambertMaterial({
@@ -1078,6 +1462,8 @@ export function createScooterRig(
 
   let isFpvActive = false;
   let isPushingActive = false;
+  let lampuLevel = 0;
+  let riderSeatY = 0.78;
   let passengerKind: 'none' | 'normal' | 'student' | 'ghost' = 'none';
 
   const refreshMirrorRefls = () => {
@@ -1172,10 +1558,31 @@ export function createScooterRig(
         exhaustTipMat.emissiveIntensity = 0;
       }
 
-      // Helm 3D upgrade: Lv1 smoked visor -> Lv2 full-face chin guard -> Lv3 touring spoiler!
-      helmGlassVisor.visible = upgrades.helm >= 1;
-      helmChinGuard.visible = upgrades.helm >= 2;
-      helmSpoiler.visible = upgrades.helm >= 3;
+      // Helm 3D upgrade overlays (works seamlessly across all 4 helmet styles).
+      helmetRig.applyUpgradeLevel(upgrades.helm);
+
+      // Lampu LED & Klakson visual pods + stronger beam.
+      lampuLevel = upgrades.lampu ?? 0;
+      ledSpotGroup.visible = lampuLevel >= 1 && !isFpvActive;
+      ledCenterBezel.visible = lampuLevel >= 2;
+      if (lampuLevel >= 3) {
+        ledSpotMat.color.set('#fff5cc');
+        ledSpotMat.emissive.set('#6ee7ff');
+        beamMat.color.set('#dff6ff');
+      } else if (lampuLevel >= 1) {
+        ledSpotMat.color.set('#e6f7ff');
+        ledSpotMat.emissive.set('#9be7ff');
+        beamMat.color.set('#eef8ff');
+      } else {
+        beamMat.color.set('#ffe0a8');
+      }
+      headlightBeam.scale.set(1 + lampuLevel * 0.26, 1 + lampuLevel * 0.22, 1);
+
+      // Tangki Jumbo & Eco side touring canister.
+      const tangkiLvl = upgrades.tangki ?? 0;
+      tankUpgradeGroup.visible = tangkiLvl >= 1;
+      touringPod.visible = tangkiLvl >= 2;
+      touringCap.visible = tangkiLvl >= 3;
 
       // Suspensi golden shock absorber coils.
       shockCoilGroup.visible = upgrades.suspensi >= 1;
@@ -1190,8 +1597,23 @@ export function createScooterRig(
       vespaGroup.visible = profile.bikeModel === 'vespa';
       maticGroup.visible = profile.bikeModel === 'matic';
       bebekGroup.visible = profile.bikeModel === 'bebek';
+      nmaxGroup.visible = profile.bikeModel === 'nmax';
+      trailGroup.visible = profile.bikeModel === 'trail';
+      sportGroup.visible = profile.bikeModel === 'sport';
       femaleHairGroup.visible = profile.gender === 'cewe';
-      floorboard.position.y = profile.bikeModel === 'bebek' ? 0.36 : 0.3;
+      helmetRig.applyStyle(profile.helmetStyle ?? 'standar', profile.helmetColor ?? '#e89b3c');
+      jacketStyles.applyStyle(profile.jacketStyle ?? 'ojol');
+
+      const isTrail = profile.bikeModel === 'trail';
+      const isSport = profile.bikeModel === 'sport';
+      const isBebek = profile.bikeModel === 'bebek';
+      const isNmax = profile.bikeModel === 'nmax';
+      floorboard.visible = !isTrail && !isSport;
+      floorboard.position.y = isBebek ? 0.36 : 0.3;
+      seat.position.set(0, isTrail ? 0.85 : isSport ? 0.82 : 0.76, isNmax ? -0.18 : -0.2);
+      seat.scale.set(isNmax ? 1.15 : isTrail ? 0.74 : isSport ? 0.86 : 1.0, 1, isNmax ? 1.16 : 1.0);
+      riderSeatY = isTrail ? 0.86 : isSport ? 0.83 : 0.78;
+      handlebarPivot.position.set(0, isTrail ? 1.05 : isSport ? 0.94 : 0.96, isSport ? 0.44 : 0.4);
     },
     applyPerks(perks: TwistPerkId[]) {
       modifGroup.visible = perks.includes('modif_motor');
@@ -1206,6 +1628,7 @@ export function createScooterRig(
       // Hide front-facing headlamp flare in POV so the backlit handlebar speedometer stays glare-free.
       headlightHalo.visible = !isFpv;
       headLamp.visible = !isFpv;
+      ledSpotGroup.visible = lampuLevel >= 1 && !isFpv;
       refreshMirrorRefls();
     },
     setPushState(isPushing: boolean, moveSpeed: number, elapsed: number, dt = 0.016) {
@@ -1266,7 +1689,7 @@ export function createScooterRig(
 
       // Rider body leans naturally into corners, tucks slightly at speed, and braces on braking!
       const targetRiderX = 0.05 * footDownBlend - steerAngle * speedRatio * 0.09;
-      const targetRiderY = 0.78 + idleBreathY - footDownBlend * 0.025;
+      const targetRiderY = riderSeatY + idleBreathY - footDownBlend * 0.025;
       riderPivot.position.x += (targetRiderX - riderPivot.position.x) * rate;
       riderPivot.position.y += (targetRiderY - riderPivot.position.y) * rate;
       riderPivot.position.z += (-0.14 - riderPivot.position.z) * rate;
@@ -1323,9 +1746,17 @@ export function createScooterRig(
       }
     },
     setDuskGlow(glowFactor: number) {
-      headLampMat.emissiveIntensity = 0.55 + glowFactor * 1.5;
-      (headlightHalo.material as THREE.SpriteMaterial).opacity = 0.15 + glowFactor * 0.78;
-      (headlightBeam.material as THREE.MeshBasicMaterial).opacity = glowFactor * 0.52;
+      const ledBoost = 1 + lampuLevel * 0.28;
+      headLampMat.emissiveIntensity = (0.55 + glowFactor * 1.5) * ledBoost;
+      ledSpotMat.emissiveIntensity = 0.75 + glowFactor * (1.2 + lampuLevel * 0.45);
+      (headlightHalo.material as THREE.SpriteMaterial).opacity = Math.min(
+        1,
+        (0.15 + glowFactor * 0.78) * (1 + lampuLevel * 0.14)
+      );
+      (headlightBeam.material as THREE.MeshBasicMaterial).opacity = Math.min(
+        0.88,
+        glowFactor * (0.52 + lampuLevel * 0.12)
+      );
       tailLightMat.emissiveIntensity = 0.45 + glowFactor * 0.95;
     },
   };
@@ -1345,7 +1776,6 @@ export function createOnFootRig(
     color: '#1f6e52',
     map: texPack.fabricOverlayMap,
   });
-  const stripeMat = mats.getFabricMat('#e89b3c');
   const pantsMat = mats.getFabricMat('#273144');
   const hairMat = mats.getFabricMat('#201a17');
 
@@ -1370,9 +1800,8 @@ export function createOnFootRig(
   torsoMesh.castShadow = true;
   torsoPivot.add(torsoMesh);
 
-  const stripe = new THREE.Mesh(getSharedBoxGeometry(0.42, 0.08, 0.28), stripeMat);
-  stripe.position.y = 0.22;
-  torsoPivot.add(stripe);
+  const onFootJacketStyles = buildCourierJacketStyleGroup(torsoPivot, jacketMat, mats, 0.24);
+  onFootJacketStyles.container.scale.set(0.95, 0.96, 0.94);
 
   const leftArmPivot = new THREE.Group();
   leftArmPivot.position.set(0.25, 0.42, 0);
@@ -1400,13 +1829,7 @@ export function createOnFootRig(
   headPivot.position.set(0, 0.49, 0);
   torsoPivot.add(headPivot);
 
-  const helmet = new THREE.Mesh(getSharedBoxGeometry(0.39, 0.2, 0.39), mats.getFabricMat('#e89b3c'));
-  helmet.position.set(0, 0.28, -0.01);
-  headPivot.add(helmet);
-
-  const visor = new THREE.Mesh(getSharedBoxGeometry(0.35, 0.05, 0.12), sharedDarkMetalMat);
-  visor.position.set(0, 0.22, 0.2);
-  headPivot.add(visor);
+  const onFootHelmetRig = buildCourierHelmetRig(headPivot, texPack, mats, 0.97);
 
   const femaleHairGroup = new THREE.Group();
   const ponytail = new THREE.Mesh(getSharedBoxGeometry(0.16, 0.32, 0.14), hairMat);
@@ -1449,12 +1872,14 @@ export function createOnFootRig(
     applyProfile(profile: CourierProfile) {
       jacketMat.color.set(profile.jacketColor);
       femaleHairGroup.visible = profile.gender === 'cewe';
+      onFootHelmetRig.applyStyle(profile.helmetStyle ?? 'standar', profile.helmetColor ?? '#e89b3c');
+      onFootJacketStyles.applyStyle(profile.jacketStyle ?? 'ojol');
     },
     setFirstPersonMode(isFpv: boolean) {
       leftLegPivot.visible = !isFpv;
       rightLegPivot.visible = !isFpv;
       torsoMesh.visible = !isFpv;
-      stripe.visible = !isFpv;
+      onFootJacketStyles.container.visible = !isFpv;
       leftArmPivot.visible = !isFpv;
       rightArmPivot.visible = !isFpv;
       headPivot.visible = !isFpv;
@@ -5005,7 +5430,7 @@ export function createMegaTerminalCompound(
     { geom: getSharedBoxGeometry(2.4, 0.1, 0.22), matIdx: 5, pos: [0.9, 3.32, -5.82] },
     { geom: getSharedBoxGeometry(2.6, 0.1, 0.22), matIdx: 1, pos: [1.0, 3.1, -5.82] },
 
-    // Kios Minuman & Roti Terminal (right peron — lively warm awning + wooden snack counter!)
+    // Kios Minuman & Roti Terminal (right peron, lively warm awning + wooden snack counter)
     { geom: getSharedBoxGeometry(3.8, 2.45, 2.0), matIdx: 9, pos: [4.2, 1.52, -7.25] },
     { geom: getSharedBoxGeometry(4.1, 0.28, 1.3), matIdx: 11, pos: [4.2, 2.68, -6.05] },
     { geom: getSharedBoxGeometry(3.4, 0.95, 0.65), matIdx: 11, pos: [4.2, 0.78, -6.0] },
@@ -5354,7 +5779,7 @@ export function createMegaSupermarketCompound(
     { geom: getSharedBoxGeometry(0.62, 0.1, 1.15), matIdx: 1, pos: [0.6, 0.052, 2.4] },
     { geom: getSharedBoxGeometry(0.62, 0.1, 1.15), matIdx: 1, pos: [1.8, 0.052, 2.4] },
 
-    // MASSIVE Supermarket Hall along North back (15.8m wide x 3.0m deep x 4.4m tall — front doors face SOUTH +Z directly into camera!)
+    // MASSIVE Supermarket Hall along North back (15.8m wide x 3.0m deep x 4.4m tall, front doors face SOUTH +Z directly into camera)
     { geom: getSharedBoxGeometry(15.8, 3.8, 3.0), matIdx: 2, pos: [0, 1.9, -2.0] },
     // Bold Blue-Red-Yellow Supermarket Fascia Crown
     { geom: getSharedBoxGeometry(16.2, 0.78, 3.3), matIdx: 3, pos: [0, 4.08, -2.0] },

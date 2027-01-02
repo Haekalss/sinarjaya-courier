@@ -242,6 +242,49 @@
           </div>
         </section>
 
+        <!-- A Space for the Unbound-Style Slice-of-Life & Road Incident Cutscene Overlay -->
+        <section
+          id="cutscene-overlay"
+          class="cutscene-overlay mood-warm"
+          hidden
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cutscene-scene-title"
+        >
+          <header class="cutscene-bar-top">
+            <div class="cutscene-meta-left">
+              <span id="cutscene-kicker" class="cutscene-kicker">BAB 2 / 5</span>
+              <h2 id="cutscene-scene-title" class="cutscene-scene-title">Sore Gerimis di Warung Bu Tati</h2>
+              <span id="cutscene-location" class="cutscene-location">Warung Makan Pasar Selatan</span>
+            </div>
+            <button type="button" id="btn-cutscene-skip" class="btn btn-ghost btn-xs cutscene-skip-btn">
+              Lewati (Esc)
+            </button>
+          </header>
+
+          <div class="cutscene-bar-bottom">
+            <div id="cutscene-dialogue-box" class="cutscene-dialogue-box" role="group" aria-label="Dialog cerita">
+              <div id="cutscene-portrait" class="cutscene-portrait-frame" aria-hidden="true"></div>
+              <div class="cutscene-dialogue-body">
+                <div class="cutscene-speaker-row">
+                  <div class="cutscene-speaker-id">
+                    <strong id="cutscene-speaker-name" class="cutscene-speaker-name">Bu Tati</strong>
+                    <span id="cutscene-speaker-role" class="cutscene-speaker-role">Pemilik Warung Makan</span>
+                  </div>
+                  <span id="cutscene-step" class="cutscene-step">1 / 4</span>
+                </div>
+                <p id="cutscene-text" class="cutscene-text"></p>
+                <div class="cutscene-dialogue-foot">
+                  <span class="cutscene-hint-copy">Klik dialog atau tekan Space</span>
+                  <button type="button" id="btn-cutscene-next" class="btn btn-primary btn-xs cutscene-next-btn">
+                    Lanjut (Space)
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- Minimal, Airy Gameplay HUD (85%+ unobstructed 3D viewport) -->
         <div id="hud-layer" class="hud-layer" hidden>
           <button
@@ -302,21 +345,13 @@
 
                 <div class="hud-sub-row">
                   <span id="hud-zone-name" class="hud-zone-sub">Gang Tikus RT 04 &amp; Kontrakan</span>
+                  <span id="hud-tupo-pill" class="hud-tupo-pill" title="Target Tutup Poin Harian">Tupo 0/5</span>
+                  <span id="hud-hotspot-pill" class="hud-hotspot-pill" hidden>Zona Gacor +25%</span>
                   <span id="hud-env-badge" class="hud-env-pill" hidden></span>
                 </div>
               </div>
 
               <nav class="hud-top-right" aria-label="Kontrol cepat permainan">
-                <button
-                  type="button"
-                  id="btn-hud-notebook"
-                  class="hud-icon-btn hud-icon-only"
-                  aria-label="Buka Buku Catatan (C)"
-                  title="Buku Catatan (C)"
-                >
-                  <span id="icon-notebook-slot" class="icon-slot" aria-hidden="true"></span>
-                  <kbd class="hud-kbd-hint" aria-hidden="true">C</kbd>
-                </button>
                 <button
                   type="button"
                   id="btn-hud-camera"
@@ -401,7 +436,25 @@
                 </div>
               </section>
 
-              <aside class="minimap-box" aria-label="Navigasi GPS Kota Sinarjaya">
+              <aside class="minimap-box courier-gps-phone" aria-label="HP Kurir mode GPS Kota Sinarjaya">
+                <div class="phone-mini-bar">
+                  <span class="phone-mini-signal">
+                    <span class="signal-dot" aria-hidden="true"></span>
+                    <span>GPS</span>
+                  </span>
+                  <button
+                    type="button"
+                    id="btn-hud-notebook"
+                    class="phone-open-btn"
+                    aria-label="Buka HP Kurir: Dompet, Pesan Warga, dan Catatan (C)"
+                    title="Buka HP Kurir (C)"
+                  >
+                    <span id="icon-notebook-slot" class="icon-slot phone-btn-icon" aria-hidden="true"></span>
+                    <span class="phone-open-label">HP</span>
+                    <kbd class="phone-open-kbd" aria-hidden="true">C</kbd>
+                    <span id="hud-notebook-dot" class="phone-unread-pill" hidden>1</span>
+                  </button>
+                </div>
                 <div id="hud-gps-bar" class="minimap-gps-bar" hidden role="status" aria-live="polite">
                   <span id="hud-gps-icon" class="minimap-gps-icon" aria-hidden="true"></span>
                   <span class="minimap-gps-copy">
@@ -574,6 +627,7 @@
                   <div class="legend-item"><span class="legend-dot dot-polisi">P</span><span>Pos Polantas</span></div>
                   <div class="legend-item"><span class="legend-dot dot-build">C</span><span>Proyek Gedung</span></div>
                   <div class="legend-item"><span class="legend-dot dot-jam">!</span><span>Jalur Padat / Macet</span></div>
+                  <div class="legend-item"><span class="legend-dot dot-gacor">G</span><span>Zona Gacor (+25%)</span></div>
                 </div>
               </div>
             </div>
@@ -602,7 +656,8 @@
             <h2 id="howto-modal-title" class="modal-heading">Panduan Singkat</h2>
             <div class="modal-scroll-body">
               <ul class="howto-list">
-                <li><strong>Order &amp; GPS:</strong> Terima order (<kbd>Y</kbd>) lalu ikuti garis warna &amp; panah belok di peta. Peta kecil berputar mengikuti arah motormu. Klik peta atau tekan <kbd>M</kbd> untuk peta penuh.</li>
+                <li><strong>Order &amp; GPS:</strong> Terima order (<kbd>Y</kbd>) lalu ikuti garis warna &amp; panah belok di peta. Ada order Paket, Ojek, Borongan 2 Tujuan, Kargo Berat, dan Terminal Kilat.</li>
+                <li><strong>Tupo, Zona Gacor &amp; Kisah:</strong> Kumpulkan poin Tupo harian (5/10/16) untuk bonus saldo, pantau lingkaran emas Zona Gacor (+25%) di peta, dan buka Buku Catatan (<kbd>C</kbd>) tab <strong>Kisah &amp; HP</strong> untuk misi warga Kota Sinarjaya.</li>
                 <li><strong>Jajan &amp; Bensin:</strong> Dekati cincin bercahaya di lapak/SPBU, lalu klik tombol <kbd>G</kbd> di atas lapak untuk beli makanan atau bensin.</li>
                 <li><strong>Bengkel &amp; Sparepart:</strong> Ke Bengkel (<kbd>B</kbd>) untuk servis atau pasang Knalpot (suara beda!), Helm, Mesin, Ban, dan Suspensi.</li>
                 <li><strong>Kontrol Desktop:</strong> <kbd>WASD</kbd> jalan, <kbd>Space</kbd> drift, <kbd>E</kbd> klakson, <kbd>F</kbd> turun/naik, <kbd>M</kbd> peta, <kbd>C</kbd> catatan, <kbd>V</kbd> kamera, <kbd>Esc</kbd> jeda.</li>
@@ -620,60 +675,65 @@
           </div>
         </section>
 
-        <!-- Buku Catatan Hidup (2 clean tabs: Keuangan & Sewa | Lencana & Misteri) -->
+        <!-- Right-Docked Courier Smartphone (replaces GPS on the right when opened via C or HP button!) -->
         <section
           id="home-modal"
-          class="overlay-screen"
+          class="overlay-screen phone-overlay"
           hidden
           role="dialog"
           aria-modal="true"
           aria-labelledby="home-modal-title"
         >
-          <div class="dialog-card modal-card modal-wide">
-            <div class="modal-header-split">
-              <div>
-                <span id="home-chapter-code" class="modal-kicker">MINGGU 1 - SENIN</span>
-                <h2 id="home-modal-title" class="modal-heading">Buku Catatan Hidup Kurir</h2>
-                <p id="home-rating-desc" class="modal-copy">
+          <div class="courier-phone-shell">
+            <div class="phone-top-notch" aria-hidden="true">
+              <span class="phone-speaker-slit"></span>
+            </div>
+
+            <header class="phone-status-bar">
+              <div class="phone-status-left">
+                <span class="phone-carrier">SINAR-4G</span>
+                <span id="phone-live-clock" class="phone-live-clock">08:00</span>
+              </div>
+              <button type="button" id="btn-home-close" class="btn btn-ghost btn-xs phone-back-gps-btn">
+                &larr; Mode GPS (Esc)
+              </button>
+            </header>
+
+            <div class="phone-app-header">
+              <div class="phone-app-title-group">
+                <span id="home-chapter-code" class="modal-kicker">BAB 1 / 5 | SENIN</span>
+                <h2 id="home-modal-title" class="phone-app-title">HP Kurir Sinarjaya</h2>
+              </div>
+              <div class="phone-wallet-chip">
+                <span id="home-tier-badge" class="phone-tier-label">Akun Gacor</span>
+                <strong id="home-cash" class="phone-cash-val">Rp35.000</strong>
+              </div>
+            </div>
+
+            <div class="phone-screen-body">
+              <div id="panel-home-finance" class="phone-tab-pane" role="tabpanel" aria-labelledby="tab-home-finance">
+                <p id="home-rating-desc" class="phone-rating-note">
                   Status Akun: Gacor (4.6 / 5.0). Sewa kontrakan jatuh tempo Minggu malam.
                 </p>
-              </div>
-              <div class="cash-pill">
-                <span id="home-tier-badge" class="stat-label">Saldo Tersedia</span>
-                <strong id="home-cash" class="stat-value accent-text">Rp35.000</strong>
-              </div>
-            </div>
 
-            <div class="modal-tabs" role="tablist" aria-label="Bagian Buku Catatan">
-              <button
-                type="button"
-                id="tab-home-finance"
-                class="seg-btn"
-                role="tab"
-                aria-selected="true"
-                aria-controls="panel-home-finance"
-              >
-                Keuangan &amp; Sewa
-              </button>
-              <button
-                type="button"
-                id="tab-home-badges"
-                class="seg-btn"
-                role="tab"
-                aria-selected="false"
-                aria-controls="panel-home-badges"
-              >
-                Lencana &amp; Misteri
-              </button>
-            </div>
+                <article class="finance-card tupo-summary-card">
+                  <div class="upgrade-top">
+                    <h3 class="upgrade-name">Target Tupo Harian</h3>
+                    <span id="home-tupo-badge" class="upgrade-level">0 / 5 Poin</span>
+                  </div>
+                  <p id="home-tupo-text" class="upgrade-desc">
+                    Perunggu (5 poin: +Rp15rb), Perak (10 poin: +Rp30rb), Emas (16 poin: +Rp55rb &amp; +0.12 rating).
+                  </p>
+                  <div class="order-progress-track finance-track" aria-hidden="true">
+                    <div id="home-tupo-fill" class="order-progress-fill fill-tupo"></div>
+                  </div>
+                </article>
 
-            <div class="modal-scroll-body">
-              <div id="panel-home-finance" role="tabpanel" aria-labelledby="tab-home-finance">
-                <div class="home-finance-grid">
+                <div class="phone-stack-grid">
                   <article class="finance-card">
                     <div class="upgrade-top">
                       <h3 class="upgrade-name">Sewa Kontrakan Mingguan</h3>
-                      <span class="upgrade-level">Target Rp150.000</span>
+                      <span class="upgrade-level">Rp150.000</span>
                     </div>
                     <p id="home-rent-text" class="upgrade-desc">Terbayar Rp0 / Rp150.000</p>
                     <div class="order-progress-track finance-track" aria-hidden="true">
@@ -692,7 +752,7 @@
                   <article class="finance-card">
                     <div class="upgrade-top">
                       <h3 class="upgrade-name">Rincian Hutang &amp; Cicilan</h3>
-                      <span id="home-debt-badge" class="upgrade-level">Total Rp350.000</span>
+                      <span id="home-debt-badge" class="upgrade-level">Rp350.000</span>
                     </div>
                     <p id="home-debt-text" class="upgrade-desc">Sisa Rp350.000</p>
                     <div class="order-progress-track finance-track" aria-hidden="true">
@@ -709,10 +769,66 @@
                     </div>
                   </article>
                 </div>
+
+                <div class="phone-home-actions">
+                  <button type="button" id="btn-home-sleep" class="btn btn-primary btn-sm">
+                    Tidur &amp; Akhiri Hari Ini
+                  </button>
+                  <button type="button" id="btn-home-pin-kontrakan" class="btn btn-secondary btn-sm" hidden>
+                    Pin GPS Kontrakan
+                  </button>
+                  <span id="home-sleep-hint" class="sleep-hint-text" hidden>
+                    Pulang ke Kontrakan RT 04 (ikon H) untuk tidur istirahat.
+                  </span>
+                </div>
               </div>
 
-              <div id="panel-home-badges" role="tabpanel" aria-labelledby="tab-home-badges" hidden>
-                <div class="home-collections-grid">
+              <div id="panel-home-story" class="phone-tab-pane" role="tabpanel" aria-labelledby="tab-home-story" hidden>
+                <article class="story-chapter-card">
+                  <div class="upgrade-top">
+                    <span id="story-chapter-code" class="modal-kicker">BAB 1 / 5</span>
+                    <span id="story-chapter-progress" class="upgrade-level">0 / 7 Misi</span>
+                  </div>
+                  <h3 id="story-chapter-title" class="story-chapter-title">Anak Baru Gang RT 04</h3>
+                  <p id="story-chapter-summary" class="upgrade-desc"></p>
+                  <p id="story-chapter-goal" class="story-chapter-goal"></p>
+                </article>
+
+                <section id="story-ending-box" class="story-ending-box" hidden aria-label="Pilihan Bab 5">
+                  <div class="upgrade-top">
+                    <h3 class="upgrade-name">Pilihan Langkah Besar (Bab 5)</h3>
+                    <span id="story-ending-status" class="upgrade-level">Siap Dipilih</span>
+                  </div>
+                  <p id="story-ending-copy" class="upgrade-desc">
+                    Perjalananmu sudah dikenal seluruh Kota Sinarjaya. Pilih jalan masa depanmu (game tetap bebas dimainkan tanpa tamat):
+                  </p>
+                  <div id="story-ending-actions" class="story-ending-grid phone-ending-stack">
+                    <button type="button" id="btn-ending-pangkalan" class="story-choice-card">
+                      <strong>Buka Pangkalan Kurir RT 04</strong>
+                      <span>Bangun pangkalan bareng Bang Hendra. Bonus permanen: tarif semua order +15%.</span>
+                    </button>
+                    <button type="button" id="btn-ending-legenda" class="story-choice-card">
+                      <strong>Jadi Legenda Aspal Sinarjaya</strong>
+                      <span>Tetap bebas keliling kota setiap hari. Bonus permanen: bensin 15% lebih irit &amp; tip cepat/VIP +20%.</span>
+                    </button>
+                  </div>
+                </section>
+
+                <div class="phone-story-stack">
+                  <section class="collection-box" aria-label="Pesan masuk misi warga">
+                    <h3 class="collection-title">Chat Masuk Warga</h3>
+                    <div id="story-inbox-list" class="story-inbox-list"></div>
+                  </section>
+
+                  <section class="collection-box" aria-label="Kenalan warga dan kontak VIP">
+                    <h3 class="collection-title">Kontak Warga &amp; VIP</h3>
+                    <div id="story-affinity-list" class="story-affinity-list"></div>
+                  </section>
+                </div>
+              </div>
+
+              <div id="panel-home-badges" class="phone-tab-pane" role="tabpanel" aria-labelledby="tab-home-badges" hidden>
+                <div class="phone-stack-grid">
                   <div class="collection-box">
                     <h3 class="collection-title">Lencana &amp; Perk Permanen</h3>
                     <div id="home-perks-list" class="collection-list"></div>
@@ -725,19 +841,75 @@
               </div>
             </div>
 
-            <div class="modal-footer-actions">
-              <button type="button" id="btn-home-sleep" class="btn btn-primary">
-                Tidur &amp; Akhiri Hari Ini
+            <nav class="phone-nav-dock" role="tablist" aria-label="Aplikasi HP Kurir">
+              <button
+                type="button"
+                id="tab-home-finance"
+                class="phone-dock-btn"
+                role="tab"
+                aria-selected="true"
+                aria-controls="panel-home-finance"
+              >
+                <span class="phone-dock-label">Dompet</span>
               </button>
-              <button type="button" id="btn-home-pin-kontrakan" class="btn btn-secondary" hidden>
-                Pin GPS Kontrakan
+              <button
+                type="button"
+                id="tab-home-story"
+                class="phone-dock-btn story-tab-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="panel-home-story"
+              >
+                <span class="phone-dock-label">Pesan</span>
+                <span id="home-story-badge" class="tab-unread-badge" hidden>0</span>
               </button>
-              <button type="button" id="btn-home-close" class="btn btn-ghost">
-                Kembali ke Jalan (Esc)
+              <button
+                type="button"
+                id="tab-home-badges"
+                class="phone-dock-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="panel-home-badges"
+              >
+                <span class="phone-dock-label">Profil</span>
               </button>
-              <span id="home-sleep-hint" class="sleep-hint-text" hidden>
-                Pulang ke Kontrakan RT 04 (ikon H) untuk tidur istirahat.
-              </span>
+            </nav>
+          </div>
+        </section>
+
+        <!-- Slice-of-Life Road Dilemma Modal (2 choices, keyboard 1 / 2) -->
+        <section
+          id="dilemma-modal"
+          class="overlay-screen"
+          hidden
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dilemma-title"
+        >
+          <div class="dialog-card modal-card">
+            <div class="street-plaque">
+              <span id="dilemma-tag" class="street-plaque-code">MOMEN JALANAN</span>
+              <span class="street-plaque-name">KOTA SINARJAYA</span>
+            </div>
+            <h2 id="dilemma-title" class="modal-heading">Momen di Jalanan</h2>
+            <div class="modal-scroll-body">
+              <p id="dilemma-story" class="modal-copy dilemma-story-copy"></p>
+              <div class="dilemma-choices-grid">
+                <button type="button" id="btn-dilemma-a" class="dilemma-choice-btn is-primary-choice">
+                  <span class="dilemma-choice-head">
+                    <kbd class="dilemma-kbd">1</kbd>
+                    <strong id="dilemma-a-label">Pilihan A</strong>
+                  </span>
+                  <small id="dilemma-a-hint" class="dilemma-choice-hint"></small>
+                </button>
+                <button type="button" id="btn-dilemma-b" class="dilemma-choice-btn">
+                  <span class="dilemma-choice-head">
+                    <kbd class="dilemma-kbd">2</kbd>
+                    <strong id="dilemma-b-label">Pilihan B</strong>
+                  </span>
+                  <small id="dilemma-b-hint" class="dilemma-choice-hint"></small>
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -1044,8 +1216,8 @@
             </div>
             <div class="modal-header-split">
               <div>
-                <h2 id="bengkel-modal-title" class="modal-heading">Bengkel &amp; Sparepart</h2>
-                <p class="modal-copy">Servis, upgrade sparepart, ganti motor &amp; cat.</p>
+                <h2 id="bengkel-modal-title" class="modal-heading">Bengkel, Motor &amp; Gaya</h2>
+                <p class="modal-copy">Servis, 8 sparepart, 6 model motor, helm, jaket &amp; cat ulang.</p>
               </div>
               <div class="cash-pill">
                 <span class="stat-label">Saldo</span>
@@ -1072,7 +1244,17 @@
                 aria-selected="false"
                 aria-controls="panel-bengkel-garage"
               >
-                Motor &amp; Cat
+                Showroom Motor
+              </button>
+              <button
+                type="button"
+                id="tab-bengkel-apparel"
+                class="seg-btn"
+                role="tab"
+                aria-selected="false"
+                aria-controls="panel-bengkel-apparel"
+              >
+                Helm &amp; Jaket
               </button>
             </div>
 
@@ -1089,22 +1271,36 @@
               </div>
 
               <div id="panel-bengkel-garage" role="tabpanel" aria-labelledby="tab-bengkel-garage" hidden>
+                <p class="bengkel-section-label">Pilihan Motor Kota Sinarjaya (6 Model)</p>
                 <div id="bengkel-bikes-list" class="upgrade-list"></div>
-                <div class="bengkel-repaint-grid">
-                  <div class="repaint-card">
-                    <div class="repaint-head">
-                      <strong>Cat Ulang Motor</strong>
-                      <span class="upgrade-level">Rp10.000</span>
-                    </div>
-                    <div id="bengkel-bike-colors" class="swatch-row"></div>
+                <div class="repaint-card bengkel-single-repaint">
+                  <div class="repaint-head">
+                    <strong>Cat Ulang Bodi Motor</strong>
+                    <span class="upgrade-level">Rp10.000</span>
                   </div>
-                  <div class="repaint-card">
-                    <div class="repaint-head">
-                      <strong>Ganti Warna Jaket</strong>
-                      <span class="upgrade-level">Rp8.000</span>
-                    </div>
-                    <div id="bengkel-jacket-colors" class="swatch-row"></div>
+                  <div id="bengkel-bike-colors" class="swatch-row"></div>
+                </div>
+              </div>
+
+              <div id="panel-bengkel-apparel" role="tabpanel" aria-labelledby="tab-bengkel-apparel" hidden>
+                <p class="bengkel-section-label">Model Helm (4 Gaya)</p>
+                <div id="bengkel-helmets-list" class="upgrade-list"></div>
+                <div class="repaint-card bengkel-single-repaint">
+                  <div class="repaint-head">
+                    <strong>Warna Cat Helm</strong>
+                    <span class="upgrade-level">Rp7.000</span>
                   </div>
+                  <div id="bengkel-helmet-colors" class="swatch-row"></div>
+                </div>
+
+                <p class="bengkel-section-label">Model Jaket Kurir (4 Gaya)</p>
+                <div id="bengkel-jackets-list" class="upgrade-list"></div>
+                <div class="repaint-card bengkel-single-repaint">
+                  <div class="repaint-head">
+                    <strong>Warna Jaket Kurir</strong>
+                    <span class="upgrade-level">Rp8.000</span>
+                  </div>
+                  <div id="bengkel-jacket-colors" class="swatch-row"></div>
                 </div>
               </div>
             </div>
@@ -1135,6 +1331,7 @@
 
             <div class="modal-scroll-body">
               <div id="recap-rent-notice" class="fac-info-box" hidden></div>
+              <div id="recap-story-box" class="recap-story-box" hidden></div>
 
               <div class="recap-summary-row">
                 <div class="recap-metric">

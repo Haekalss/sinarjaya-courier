@@ -1,4 +1,5 @@
 import type {
+  ActiveHotspotZone,
   ActiveJamInfo,
   ActiveOrder,
   ActiveRoadworkInfo,
@@ -539,6 +540,7 @@ export class BandungMinimap {
     floodDepth: number;
     activeJam: ActiveJamInfo | null;
     activeRoadwork?: ActiveRoadworkInfo | null;
+    hotspot?: ActiveHotspotZone | null;
     trafficLights?: TrafficLightState[];
     ojols: { x: number; z: number; racing: boolean }[];
     begals: { x: number; z: number; chasing: boolean }[];
@@ -586,6 +588,23 @@ export class BandungMinimap {
       const f1 = this.worldToBasePx(params.floodRect.maxX, params.floodRect.maxZ);
       ctx.fillStyle = `rgba(56, 152, 224, ${0.24 + params.floodDepth * 0.34})`;
       ctx.fillRect(f0.bx - playerBase.bx, f0.by - playerBase.by, f1.bx - f0.bx, f1.by - f0.by);
+    }
+
+    // Dynamic Zona Gacor golden surge zone in map space!
+    if (params.hotspot) {
+      const hc = this.worldToBasePx(params.hotspot.x, params.hotspot.z);
+      const pxPerWorld = BASE_MAP_SIZE / (GRID_SIZE * TILE_SIZE);
+      const rPx = params.hotspot.radius * pxPerWorld;
+      const pulse = 0.16 + Math.sin(params.elapsed * 3.4) * 0.06;
+      ctx.beginPath();
+      ctx.arc(hc.bx - playerBase.bx, hc.by - playerBase.by, rPx, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(245, 185, 66, ${pulse})`;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 193, 71, 0.72)';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([6, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
 
     // Active Traffic Jam corridor overlay in map space (vivid red Google Maps traffic strip!).
@@ -918,6 +937,7 @@ export class BandungMinimap {
       playerYaw: number;
       activeJam: ActiveJamInfo | null;
       activeRoadwork?: ActiveRoadworkInfo | null;
+      hotspot?: ActiveHotspotZone | null;
       order: ActiveOrder | null;
       emergencyCompass: EmergencyCompassTarget | null;
     }
@@ -958,6 +978,27 @@ export class BandungMinimap {
       fctx.fillText(txt, px, py + 0.5);
     }
     fctx.restore();
+
+    if (params.hotspot) {
+      const hx = sx(params.hotspot.x);
+      const hy = sy(params.hotspot.z);
+      const hr = (params.hotspot.radius / (GRID_SIZE * TILE_SIZE)) * fw;
+      fctx.save();
+      fctx.beginPath();
+      fctx.arc(hx, hy, hr, 0, Math.PI * 2);
+      fctx.fillStyle = 'rgba(245, 185, 66, 0.22)';
+      fctx.fill();
+      fctx.strokeStyle = '#f5c147';
+      fctx.lineWidth = 2;
+      fctx.setLineDash([5, 4]);
+      fctx.stroke();
+      fctx.setLineDash([]);
+      fctx.font = '800 9.5px system-ui, sans-serif';
+      fctx.textAlign = 'center';
+      fctx.fillStyle = '#fef08a';
+      fctx.fillText('ZONA GACOR +25%', hx, Math.max(12, hy - hr - 5));
+      fctx.restore();
+    }
 
     if (params.activeJam) {
       fctx.fillStyle = 'rgba(232, 68, 56, 0.45)';

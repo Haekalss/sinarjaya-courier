@@ -1,4 +1,4 @@
-# Sinarjaya Courier HD-2D `v1.2.0`
+# Sinarjaya Courier HD-2D `v1.3.0`
 
 Simulasi kehidupan kurir paket dan ojek harian berlatar kota fiksi **Kota Sinarjaya** dengan gaya visual **HD-2D voxel diorama** berbasis Three.js dan TypeScript. Dibangun agar ringan berjalan langsung di browser desktop, HP, tablet, hingga controller Gamepad dengan audio prosedural Web Audio, navigasi GPS Heading-Up ala Google Maps, kamera Isometrik dan First-Person (FPP), serta siklus cuaca acak dan waktu dinamis.
 

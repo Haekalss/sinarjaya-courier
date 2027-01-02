@@ -2,6 +2,8 @@ import type {
   AccountTier,
   BikeModelId,
   DebtItem,
+  HelmetStyleId,
+  JacketStyleId,
   PackageType,
   PlotTwistEvent,
   UpgradeKey,
@@ -61,6 +63,7 @@ export interface BikeModelSpec {
   id: BikeModelId;
   name: string;
   tagline: string;
+  isStarter: boolean;
   price: number;
   speedBonus: number;
   accelMult: number;
@@ -73,6 +76,7 @@ export const BIKE_MODELS: BikeModelSpec[] = [
     id: 'vespa',
     name: 'Vespa Klasik',
     tagline: 'Stabil & santai di jalur paving Koridor Sinar',
+    isStarter: true,
     price: 85000,
     speedBonus: 0,
     accelMult: 1.0,
@@ -83,6 +87,7 @@ export const BIKE_MODELS: BikeModelSpec[] = [
     id: 'matic',
     name: 'Skutik Matic',
     tagline: 'Lincah di tikungan gang tikus & tarikan responsif',
+    isStarter: true,
     price: 95000,
     speedBonus: 0.15,
     accelMult: 1.08,
@@ -93,16 +98,119 @@ export const BIKE_MODELS: BikeModelSpec[] = [
     id: 'bebek',
     name: 'Bebek Tangguh',
     tagline: 'Ground clearance tinggi, lebih tahan genangan & tanjakan',
+    isStarter: true,
     price: 110000,
     speedBonus: 0.25,
     accelMult: 1.02,
     turnMult: 0.96,
     floodMitigation: 0.18,
   },
+  {
+    id: 'nmax',
+    name: 'Maxi Skutik Bongsor',
+    tagline: 'Dek lebar, windshield tinggi & nyaman buat perjalanan jauh',
+    isStarter: false,
+    price: 260000,
+    speedBonus: 0.45,
+    accelMult: 1.08,
+    turnMult: 0.96,
+    floodMitigation: 0.14,
+  },
+  {
+    id: 'trail',
+    name: 'Motor Trail Off-Road',
+    tagline: 'Suspensi jangkung, kebal genangan banjir & redam lubang',
+    isStarter: false,
+    price: 320000,
+    speedBonus: 0.35,
+    accelMult: 1.14,
+    turnMult: 1.16,
+    floodMitigation: 0.38,
+  },
+  {
+    id: 'sport',
+    name: 'Sport Naked 150cc',
+    tagline: 'Tangki kekar, tarikan galak & top speed kencang di arteri',
+    isStarter: false,
+    price: 420000,
+    speedBonus: 0.72,
+    accelMult: 1.24,
+    turnMult: 1.04,
+    floodMitigation: 0.12,
+  },
+];
+
+export interface HelmetStyleSpec {
+  id: HelmetStyleId;
+  name: string;
+  tagline: string;
+  price: number;
+}
+
+export const HELMET_STYLES: HelmetStyleSpec[] = [
+  {
+    id: 'standar',
+    name: 'Half-Face Ojol',
+    tagline: 'Ringan & praktis buat narik harian keliling kota',
+    price: 0,
+  },
+  {
+    id: 'bogo',
+    name: 'Bogo Retro',
+    tagline: 'Batok bulat klasik dengan kaca cembung & lis kulit',
+    price: 38000,
+  },
+  {
+    id: 'fullface',
+    name: 'Full-Face Racing',
+    tagline: 'Moncong pelindung penuh & visor gelap aerodinamis',
+    price: 65000,
+  },
+  {
+    id: 'trail',
+    name: 'Helm Cross Peak',
+    tagline: 'Pet panjang off-road dengan tali goggle kontras',
+    price: 72000,
+  },
+];
+
+export interface JacketStyleSpec {
+  id: JacketStyleId;
+  name: string;
+  tagline: string;
+  price: number;
+}
+
+export const JACKET_STYLES: JacketStyleSpec[] = [
+  {
+    id: 'ojol',
+    name: 'Jaket Ojol Reflektif',
+    tagline: 'Garis reflektif terang, ciri khas kurir Sinarjaya',
+    price: 0,
+  },
+  {
+    id: 'bomber',
+    name: 'Bomber Street',
+    tagline: 'Kerah rib tebal, saku depan & potongan kasual kota',
+    price: 45000,
+  },
+  {
+    id: 'parka',
+    name: 'Parka Anti-Hujan',
+    tagline: 'Tudung belakang lipat & kancing depan tahan gerimis',
+    price: 68000,
+  },
+  {
+    id: 'racing',
+    name: 'Jaket Touring Balap',
+    tagline: 'Bantalan bahu kontras & strip balap ganda di dada',
+    price: 92000,
+  },
 ];
 
 export const REPAINT_BIKE_COST = 10000;
 export const REPAINT_JACKET_COST = 8000;
+export const REPAINT_HELMET_COST = 7000;
 
 export const JACKET_SWATCHES = [
   { id: 'hijau', label: 'Hijau Kurir', hex: '#1f6e52' },
@@ -110,6 +218,8 @@ export const JACKET_SWATCHES = [
   { id: 'biru', label: 'Biru Langit', hex: '#285e96' },
   { id: 'bata', label: 'Merah Bata', hex: '#a84239' },
   { id: 'plum', label: 'Ungu Senja', hex: '#64468a' },
+  { id: 'karbon', label: 'Hitam Karbon', hex: '#272e3a' },
+  { id: 'army', label: 'Hijau Army', hex: '#4d5c38' },
 ] as const;
 
 export const BIKE_COLOR_SWATCHES = [
@@ -118,6 +228,18 @@ export const BIKE_COLOR_SWATCHES = [
   { id: 'merah', label: 'Merah Marun', hex: '#9e3b35' },
   { id: 'biru', label: 'Biru Navy', hex: '#2c4c78' },
   { id: 'hitam', label: 'Hitam Doff', hex: '#2c3340' },
+  { id: 'kuning', label: 'Kuning Sport', hex: '#d8a324' },
+  { id: 'putih', label: 'Putih Mutiara', hex: '#e4e8ee' },
+] as const;
+
+export const HELMET_COLOR_SWATCHES = [
+  { id: 'amber', label: 'Kuning Kurir', hex: '#e89b3c' },
+  { id: 'hijau', label: 'Hijau Sinar', hex: '#1f6e52' },
+  { id: 'hitam', label: 'Hitam Doff', hex: '#242933' },
+  { id: 'putih', label: 'Putih Glossy', hex: '#e7ebf0' },
+  { id: 'merah', label: 'Merah Balap', hex: '#b83a32' },
+  { id: 'biru', label: 'Biru Cobalt', hex: '#285e96' },
+  { id: 'krem', label: 'Krem Retro', hex: '#cbb693' },
 ] as const;
 
 export const INITIAL_DEBT_ITEMS: DebtItem[] = [
@@ -381,6 +503,24 @@ export const UPGRADE_SPECS: UpgradeSpec[] = [
     tierNames: ['Tas Thermal', 'Box Fiber', 'Box Cargo Pro'],
     costs: [32000, 70000, 125000],
   },
+  {
+    key: 'lampu',
+    name: 'Lampu LED & Klakson',
+    shortTag: 'Terang & Lantang',
+    description: 'Sorot malam makin terang & klakson lebih jauh mengusir begal.',
+    effectPerLevel: '+35% jangkauan klakson & sorot LED lebih terang/lv',
+    tierNames: ['LED Putih', 'Projie Biled', 'Laser Tourer'],
+    costs: [32000, 68000, 118000],
+  },
+  {
+    key: 'tangki',
+    name: 'Tangki Jumbo & Eco',
+    shortTag: 'Super Irit',
+    description: 'Bensin jauh lebih awet untuk narik seharian tanpa antre SPBU.',
+    effectPerLevel: '-14% konsumsi bensin & tangki touring cadangan/lv',
+    tierNames: ['Injeksi Eco', 'Tangki +30%', 'Touring Jumbo'],
+    costs: [36000, 76000, 132000],
+  },
 ];
 
 export interface PackageCatalogEntry {
@@ -533,9 +673,18 @@ export function getAccountTier(rating: number): AccountTier {
   return 'anyep';
 }
 
-export function getPopulationFactorForHour(hour: number): number {
-  if (hour >= 22.0) return 0.14;
-  if (hour >= 18.5) return 0.52;
+export function getPopulationFactorForHour(hour: number, isWeekend = false): number {
+  if (isWeekend) {
+    if (hour >= 22.5) return 0.16;
+    if (hour >= 21.0) return 0.42;
+    if (hour >= 19.0) return 0.76;
+    if (hour >= 15.0) return 1.0;
+    if (hour >= 11.0) return 0.84;
+    return 0.82;
+  }
+  if (hour >= 22.0) return 0.08;
+  if (hour >= 20.5) return 0.22;
+  if (hour >= 19.25) return 0.44;
   if (hour >= 15.0) return 1.0;
   if (hour >= 11.0) return 0.76;
   return 0.86;

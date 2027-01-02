@@ -4,18 +4,25 @@ import type {
   CourierGender,
   CourierProfile,
   DebtItem,
+  EndingChoiceId,
+  HelmetStyleId,
+  JacketStyleId,
   SaveData,
   SavedLiveSession,
   SettingsState,
+  StoryCharacterId,
+  StoryProgressState,
   TwistPerkId,
   UpgradeLevels,
 } from '../types';
 import {
   BIKE_COLOR_SWATCHES,
+  HELMET_COLOR_SWATCHES,
   INITIAL_DEBT_ITEMS,
   JACKET_SWATCHES,
   SCOOTER_PHYSICS,
 } from './constants';
+import { createDefaultStoryState } from './story';
 
 // Hybrid 3-tier storage: IndexedDB (durable primary) + localStorage (instant sync boot) + tiny Session Cookie.
 const STORAGE_KEY_V4 = 'sinarjaya_courier_hd2d_save_v4';
@@ -42,6 +49,41 @@ const VALID_PERKS: Set<TwistPerkId> = new Set([
   'jaket_badai',
   'kredit_motor',
   'asuransi_jalan',
+  'pangkalan_mandiri',
+  'legenda_aspal',
+]);
+
+const VALID_STORY_CHARS: StoryCharacterId[] = [
+  'ibu_kontrakan',
+  'bang_hendra',
+  'kang_ujang',
+  'bu_tati',
+  'mandor_material',
+  'kernet_terminal',
+  'kang_udin',
+];
+
+const VALID_BIKE_MODELS: Set<BikeModelId> = new Set([
+  'vespa',
+  'matic',
+  'bebek',
+  'nmax',
+  'trail',
+  'sport',
+]);
+
+const VALID_HELMET_STYLES: Set<HelmetStyleId> = new Set([
+  'standar',
+  'bogo',
+  'fullface',
+  'trail',
+]);
+
+const VALID_JACKET_STYLES: Set<JacketStyleId> = new Set([
+  'ojol',
+  'bomber',
+  'parka',
+  'racing',
 ]);
 
 export function createDefaultProfile(): CourierProfile {
@@ -49,6 +91,9 @@ export function createDefaultProfile(): CourierProfile {
     name: 'Bima',
     gender: 'cowo',
     jacketColor: JACKET_SWATCHES[0].hex,
+    jacketStyle: 'ojol',
+    helmetStyle: 'standar',
+    helmetColor: HELMET_COLOR_SWATCHES[0].hex,
     bikeModel: 'vespa',
     bikeColor: BIKE_COLOR_SWATCHES[0].hex,
     configured: false,
@@ -93,6 +138,8 @@ export function createDefaultSave(): SaveData {
     lastSpbuDramaDay: -10,
     profile: createDefaultProfile(),
     ownedBikes: ['vespa'],
+    ownedHelmetStyles: ['standar'],
+    ownedJacketStyles: ['ojol'],
     upgrades: {
       ban: 0,
       knalpot: 0,
@@ -100,6 +147,8 @@ export function createDefaultSave(): SaveData {
       suspensi: 0,
       tas: 0,
       mesin: 0,
+      lampu: 0,
+      tangki: 0,
     },
     settings: {
       muted: false,
@@ -117,6 +166,7 @@ export function createDefaultSave(): SaveData {
       reducedMotion: prefersReduced,
       fixedWeather: 'auto',
     },
+    story: createDefaultStoryState(),
     liveSession: null,
   };
 }
@@ -159,16 +209,29 @@ export function migrateSaveV3toV4(parsed: Partial<SaveData> | null | undefined):
     suspensi: clampUpgrade(parsed.upgrades?.suspensi),
     tas: clampUpgrade(parsed.upgrades?.tas),
     mesin: clampUpgrade(parsed.upgrades?.mesin),
+    lampu: clampUpgrade(parsed.upgrades?.lampu),
+    tangki: clampUpgrade(parsed.upgrades?.tangki),
   };
 
   const pRaw = parsed.profile;
   const gender: CourierGender = pRaw?.gender === 'cewe' ? 'cewe' : 'cowo';
   const bikeModel: BikeModelId =
-    pRaw?.bikeModel === 'matic' || pRaw?.bikeModel === 'bebek' ? pRaw.bikeModel : 'vespa';
+    pRaw?.bikeModel && VALID_BIKE_MODELS.has(pRaw.bikeModel) ? pRaw.bikeModel : 'vespa';
+  const helmetStyle: HelmetStyleId =
+    pRaw?.helmetStyle && VALID_HELMET_STYLES.has(pRaw.helmetStyle)
+      ? pRaw.helmetStyle
+      : 'standar';
+  const jacketStyle: JacketStyleId =
+    pRaw?.jacketStyle && VALID_JACKET_STYLES.has(pRaw.jacketStyle)
+      ? pRaw.jacketStyle
+      : 'ojol';
   const profile: CourierProfile = {
     name: sanitizeCourierName(pRaw?.name, fallback.profile.name),
     gender,
     jacketColor: sanitizeColor(pRaw?.jacketColor, fallback.profile.jacketColor),
+    jacketStyle,
+    helmetStyle,
+    helmetColor: sanitizeColor(pRaw?.helmetColor, fallback.profile.helmetColor),
     bikeModel,
     bikeColor: sanitizeColor(pRaw?.bikeColor, fallback.profile.bikeColor),
     configured: Boolean(pRaw?.configured),
@@ -177,11 +240,29 @@ export function migrateSaveV3toV4(parsed: Partial<SaveData> | null | undefined):
   const ownedSet = new Set<BikeModelId>();
   if (Array.isArray(parsed.ownedBikes)) {
     for (const b of parsed.ownedBikes) {
-      if (b === 'vespa' || b === 'matic' || b === 'bebek') ownedSet.add(b);
+      if (VALID_BIKE_MODELS.has(b)) ownedSet.add(b);
     }
   }
   ownedSet.add(bikeModel);
   const ownedBikes = Array.from(ownedSet);
+
+  const ownedHelmetSet = new Set<HelmetStyleId>(['standar']);
+  if (Array.isArray(parsed.ownedHelmetStyles)) {
+    for (const h of parsed.ownedHelmetStyles) {
+      if (VALID_HELMET_STYLES.has(h)) ownedHelmetSet.add(h);
+    }
+  }
+  ownedHelmetSet.add(helmetStyle);
+  const ownedHelmetStyles = Array.from(ownedHelmetSet);
+
+  const ownedJacketSet = new Set<JacketStyleId>(['ojol']);
+  if (Array.isArray(parsed.ownedJacketStyles)) {
+    for (const j of parsed.ownedJacketStyles) {
+      if (VALID_JACKET_STYLES.has(j)) ownedJacketSet.add(j);
+    }
+  }
+  ownedJacketSet.add(jacketStyle);
+  const ownedJacketStyles = Array.from(ownedJacketSet);
 
   const cam: CameraViewMode = parsed.settings?.cameraMode === 'fpv' ? 'fpv' : 'iso';
   const rawMusicVol = clampUnit(parsed.settings?.musicVolume, fallback.settings.musicVolume);
@@ -329,6 +410,80 @@ export function migrateSaveV3toV4(parsed: Partial<SaveData> | null | undefined):
     };
   }
 
+  const rawStory = parsed.story as Partial<StoryProgressState> | undefined;
+  const defStory = createDefaultStoryState();
+  const affinity = { ...defStory.affinity };
+  if (rawStory?.affinity && typeof rawStory.affinity === 'object') {
+    for (const cid of VALID_STORY_CHARS) {
+      const val = rawStory.affinity[cid];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        affinity[cid] = Math.max(0, Math.min(10, Math.floor(val)));
+      }
+    }
+  }
+  const endingChoice: EndingChoiceId | null =
+    rawStory?.endingChoice === 'pangkalan_mandiri' ||
+    rawStory?.endingChoice === 'legenda_aspal'
+      ? rawStory.endingChoice
+      : null;
+  const story: StoryProgressState = {
+    chapter:
+      typeof rawStory?.chapter === 'number' && Number.isFinite(rawStory.chapter)
+        ? Math.max(1, Math.min(5, Math.floor(rawStory.chapter)))
+        : 1,
+    completedQuestIds: Array.isArray(rawStory?.completedQuestIds)
+      ? rawStory.completedQuestIds.filter((s): s is string => typeof s === 'string')
+      : [],
+    readQuestIds: Array.isArray(rawStory?.readQuestIds)
+      ? rawStory.readQuestIds.filter((s): s is string => typeof s === 'string')
+      : [],
+    affinity,
+    vipContacts: Array.isArray(rawStory?.vipContacts)
+      ? rawStory.vipContacts.filter((s): s is StoryCharacterId =>
+          VALID_STORY_CHARS.includes(s as StoryCharacterId)
+        )
+      : [],
+    seenDilemmaIds: Array.isArray(rawStory?.seenDilemmaIds)
+      ? rawStory.seenDilemmaIds.filter((s): s is string => typeof s === 'string')
+      : [],
+    seenCutsceneIds: Array.isArray(rawStory?.seenCutsceneIds)
+      ? rawStory.seenCutsceneIds.filter((s): s is string => typeof s === 'string')
+      : [],
+    pendingTwist:
+      rawStory?.pendingTwist &&
+      typeof rawStory.pendingTwist === 'object' &&
+      typeof rawStory.pendingTwist.twistId === 'string' &&
+      typeof rawStory.pendingTwist.remainingSec === 'number' &&
+      Number.isFinite(rawStory.pendingTwist.remainingSec)
+        ? {
+            twistId: rawStory.pendingTwist.twistId,
+            remainingSec: Math.max(0, Math.round(rawStory.pendingTwist.remainingSec)),
+            remainingDeliveries:
+              typeof rawStory.pendingTwist.remainingDeliveries === 'number' &&
+              Number.isFinite(rawStory.pendingTwist.remainingDeliveries)
+                ? Math.max(0, Math.floor(rawStory.pendingTwist.remainingDeliveries))
+                : 0,
+          }
+        : null,
+    solidarityCount:
+      typeof rawStory?.solidarityCount === 'number' && Number.isFinite(rawStory.solidarityCount)
+        ? Math.max(0, Math.floor(rawStory.solidarityCount))
+        : 0,
+    endingChoice,
+    dailyTupoPoints:
+      typeof rawStory?.dailyTupoPoints === 'number' && Number.isFinite(rawStory.dailyTupoPoints)
+        ? Math.max(0, Math.floor(rawStory.dailyTupoPoints))
+        : 0,
+    dailyTupoClaimedTier:
+      typeof rawStory?.dailyTupoClaimedTier === 'number' &&
+      Number.isFinite(rawStory.dailyTupoClaimedTier)
+        ? Math.max(0, Math.min(3, Math.floor(rawStory.dailyTupoClaimedTier)))
+        : 0,
+    dailyJournal: Array.isArray(rawStory?.dailyJournal)
+      ? rawStory.dailyJournal.filter((s): s is string => typeof s === 'string').slice(0, 8)
+      : [],
+  };
+
   return {
     version: 4,
     cash:
@@ -398,8 +553,11 @@ export function migrateSaveV3toV4(parsed: Partial<SaveData> | null | undefined):
         : -10,
     profile,
     ownedBikes,
+    ownedHelmetStyles,
+    ownedJacketStyles,
     upgrades,
     settings,
+    story,
     liveSession,
   };
 }

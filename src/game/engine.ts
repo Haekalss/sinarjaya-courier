@@ -3,30 +3,38 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type {
+  ActiveCutsceneView,
+  ActiveHotspotZone,
   ActiveJamInfo,
   ActiveOrder,
   BikeModelId,
   CameraViewMode,
   ColliderBox,
   CourierProfile,
+  CutsceneSceneDef,
   DaySummaryData,
   DeliveryRecord,
   DeliverySpot,
   EmergencyCompassTarget,
+  EndingChoiceId,
   FacilityPromptView,
   FacilitySpot,
+  HelmetStyleId,
   HudSnapshot,
+  JacketStyleId,
   OrderDemandState,
   OrderOffer,
   OrderType,
   PackageType,
   ParkingAttendantPrompt,
   PlotTwistEvent,
+  RoadDilemmaEvent,
   SaveData,
   SavedLiveSession,
   SpbuQueueState,
   SpeechBubbleView,
   UpgradeKey,
+  UpgradeLevels,
 } from '../types';
 import { AiNpcDirector } from './aiNpcDirector';
 import { BandungAudioEngine } from './audio';
@@ -41,13 +49,17 @@ import {
   GHOST_LEGEND_ENTRIES,
   GRID_SIZE,
   HAPPY_LINES,
+  HELMET_STYLES,
   INTRO_CUTSCENE_BEATS,
   isSpbuRushHour,
+  JACKET_STYLES,
   MERCHANT_NAMES,
   OJEK_PASSENGER_LABELS,
   PACKAGE_CATALOG,
   PICKUP_LINES,
+  PLOT_TWIST_DECK,
   REPAINT_BIKE_COST,
+  REPAINT_HELMET_COST,
   REPAINT_JACKET_COST,
   SCOOTER_PHYSICS,
   TILE_SIZE,
@@ -61,12 +73,18 @@ import {
   ZONE_LABELS,
 } from './constants';
 import {
+  buildChapterCutscene,
+  buildSuratClimaxCutscene,
+  buildTwistCutscene,
+  createPendingTwistSchedule,
+  selectDelayedRoadTwist,
+} from './cutscenes';
+import {
   appendDebtItem,
   applyChargeOrKasbon,
   applyDebtPayment,
   applyPlotTwistDecision,
   applyRentPayment,
-  selectNextPlotTwist,
 } from './economy';
 import { CityEffectPools } from './effectPools';
 import { disposeSharedGeometryPool, getGeometryPoolStats } from './geometryPool';
@@ -86,6 +104,25 @@ import {
 import { BandungLivingWorld } from './npcs';
 import { persistSaveData } from './save';
 import { expDampFactor, SpatialHashGrid } from './spatialHash';
+import {
+  appendDailyJournal,
+  applyRoadDilemmaOption,
+  awardTupoPoints,
+  chooseEndingPath,
+  completeStoryQuest,
+  computeOrderTupoPoints,
+  evaluateChapterProgression,
+  getActiveHotspotForTime,
+  getAvailableStoryQuests,
+  getCurrentChapterDef,
+  getNextTupoTier,
+  getUnreadStoryCount,
+  isPointInHotspot,
+  pickRoadDilemma,
+  resetDailyStoryTrackers,
+  STORY_CHARACTER_META,
+  STORY_QUESTS,
+} from './story';
 import { createProceduralTexturePack, type ProceduralTexturePack } from './textures';
 import { BandungWeatherSystem } from './weather';
 import {
@@ -112,6 +149,10 @@ export interface InputState {
   analogY: number;
   analogDirectIso: boolean;
   analogBrake: number;
+}
+
+function isPassengerOrder(orderType: OrderType): boolean {
+  return orderType === 'ojek' || orderType === 'ghost_ojek';
 }
 
 interface BurstParticle {
@@ -294,6 +335,8 @@ export class BandungCourierEngine {
   private currentHour = SHIFT_START_HOUR;
   private restAdvisoryShown = false;
   private overtimeActive = false;
+  private pendingShiftBoundary: 'none' | 'rest_22' | 'midnight_24' = 'none';
+  private shiftEndGraceTimer = 0;
   private activeCameraMode: CameraViewMode = 'iso';
   private orderCounter = 0;
   private pendingOffer: OrderOffer | null = null;
@@ -330,9 +373,20 @@ export class BandungCourierEngine {
   private onHomeTrigger: () => void;
   private onFacilityTrigger: (facility: FacilitySpot) => void;
   private onPlotTwistTrigger: (twist: PlotTwistEvent) => void;
+  private onDilemmaTrigger?: (dilemma: RoadDilemmaEvent) => void;
+  private onCutsceneStateChange?: (view: ActiveCutsceneView | null) => void;
   private onRestAdvisory: () => void;
   private onIntroStateChange?: (active: boolean) => void;
   private onContextLost?: (lost: boolean) => void;
+  private activeDilemma: RoadDilemmaEvent | null = null;
+  private deliveriesSinceDilemma = 0;
+  private activeCutsceneDef: CutsceneSceneDef | null = null;
+  private activeCutsceneBeatIdx = 0;
+  private activeCutsceneElapsed = 0;
+  private activeCutsceneOnDone: (() => void) | null = null;
+  private activeCutsceneTilt = false;
+  private cutsceneSmokeAccum = 0;
+  private debtRecoveryChecked = false;
 
   constructor(
     container: HTMLElement,
@@ -345,6 +399,8 @@ export class BandungCourierEngine {
       onHomeTrigger: () => void;
       onFacilityTrigger: (facility: FacilitySpot) => void;
       onPlotTwistTrigger: (twist: PlotTwistEvent) => void;
+      onDilemmaTrigger?: (dilemma: RoadDilemmaEvent) => void;
+      onCutsceneStateChange?: (view: ActiveCutsceneView | null) => void;
       onRestAdvisory: () => void;
       onIntroStateChange?: (active: boolean) => void;
       onContextLost?: (lost: boolean) => void;
@@ -361,6 +417,8 @@ export class BandungCourierEngine {
     this.onHomeTrigger = callbacks.onHomeTrigger;
     this.onFacilityTrigger = callbacks.onFacilityTrigger;
     this.onPlotTwistTrigger = callbacks.onPlotTwistTrigger;
+    this.onDilemmaTrigger = callbacks.onDilemmaTrigger;
+    this.onCutsceneStateChange = callbacks.onCutsceneStateChange;
     this.onRestAdvisory = callbacks.onRestAdvisory;
     this.onIntroStateChange = callbacks.onIntroStateChange;
     this.onContextLost = callbacks.onContextLost;
@@ -929,6 +987,8 @@ export class BandungCourierEngine {
     this.currentHour = Math.max(SHIFT_START_HOUR, Math.min(23.85, ls.hour));
     this.restAdvisoryShown = ls.restAdvisoryShown || this.currentHour >= SHIFT_REST_HOUR;
     this.overtimeActive = ls.overtimeActive || this.currentHour >= SHIFT_REST_HOUR;
+    this.pendingShiftBoundary = 'none';
+    this.shiftEndGraceTimer = 0;
     this.recordsToday = [];
     this.resumedDeliveredToday = ls.deliveredToday;
     this.resumedEarnedToday = ls.earnedToday;
@@ -996,6 +1056,7 @@ export class BandungCourierEngine {
     const clk = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     const zoneLabel = this.onFlyover ? 'Flyover Lingkar Barat' : ZONE_LABELS[getZoneAtWorld(px, pz)];
     this.showBanner(`Melanjutkan shift ${DAY_NAMES[this.save.dayIndex]} (${clk}) di ${zoneLabel}.`, 'success', 3.4);
+    this.ensurePendingTwistIfDebtCleared(true);
   }
 
   public startNewShift(morningStamina?: number): void {
@@ -1020,6 +1081,8 @@ export class BandungCourierEngine {
     this.currentHour = SHIFT_START_HOUR;
     this.restAdvisoryShown = false;
     this.overtimeActive = false;
+    this.pendingShiftBoundary = 'none';
+    this.shiftEndGraceTimer = 0;
     this.recordsToday = [];
     this.streak = 0;
     this.pendingOffer = null;
@@ -1057,10 +1120,11 @@ export class BandungCourierEngine {
       ttl: 4.5,
     };
     this.showBanner(
-      `Pagi ${DAY_NAMES[this.save.dayIndex]} di Kontrakan! Buka Buku Catatan kapan saja dengan tombol C atau ikon Buku.`,
+      `Pagi ${DAY_NAMES[this.save.dayIndex]} di Kontrakan! Buka HP Kurir kapan saja dengan tombol C atau tombol HP di peta.`,
       'neutral',
       3.5
     );
+    this.ensurePendingTwistIfDebtCleared(true);
   }
 
   public advanceNextDay(morningStamina?: number): void {
@@ -1076,6 +1140,8 @@ export class BandungCourierEngine {
     this.save.fuel = Math.round(this.fuel);
     this.save.durability = Math.round(this.durability);
     this.save.liveSession = null;
+    resetDailyStoryTrackers(this.save);
+    this.deliveriesSinceDilemma = 0;
     persistSaveData(this.save);
     this.startNewShift(morningStamina);
   }
@@ -1110,10 +1176,13 @@ export class BandungCourierEngine {
   }
 
   public setManualClockHour(hour: number): void {
-    const clamped = Math.max(SHIFT_START_HOUR, Math.min(23.5, hour));
+    const clamped = Math.max(SHIFT_START_HOUR, Math.min(23.98, hour));
     this.currentHour = clamped;
     this.restAdvisoryShown = clamped >= SHIFT_REST_HOUR;
     this.overtimeActive = clamped >= SHIFT_REST_HOUR;
+    this.pendingShiftBoundary = 'none';
+    this.shiftEndGraceTimer = 0;
+    this.orderDemand = this.computeOrderDemand(clamped);
     const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
     const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
     this.world.updateScheduledVendors(clamped, this.elapsed, this.weather.state.duskGlow, px, pz);
@@ -1136,6 +1205,8 @@ export class BandungCourierEngine {
   public chooseOvertimeContinue(): void {
     if (this.mode !== 'overtime') return;
     this.overtimeActive = true;
+    this.pendingShiftBoundary = 'none';
+    this.shiftEndGraceTimer = 0;
     this.mode = 'playing';
     this.audio.unlock();
     this.syncCameraProjection();
@@ -1179,6 +1250,8 @@ export class BandungCourierEngine {
     this.clearSpotNpc();
     this.pendingOffer = null;
     this.activeOrder = null;
+    this.pendingShiftBoundary = 'none';
+    this.shiftEndGraceTimer = 0;
     this.mode = 'title';
     this.syncCameraProjection();
   }
@@ -1208,46 +1281,272 @@ export class BandungCourierEngine {
     return true;
   }
 
+  private ensurePendingTwistIfDebtCleared(fastRecovery = false): void {
+    this.debtRecoveryChecked = true;
+    if (this.save.settings.cozyMode) return;
+    if (this.save.story.pendingTwist) return;
+    const threshold = Math.max(20000, Math.round(this.save.debtCycleTotal * 0.1));
+    if (this.save.debtRemaining <= threshold) {
+      const chosen = selectDelayedRoadTwist(this.save);
+      this.save.story.pendingTwist = createPendingTwistSchedule(
+        chosen.id,
+        Math.random,
+        fastRecovery
+      );
+      persistSaveData(this.save);
+    }
+  }
+
   public payDebtInstallment(amount: number): PlotTwistEvent | null {
     const res = applyDebtPayment(this.save, amount);
     if (res.paid <= 0) return null;
     this.audio.playUpgradeBuy();
-    persistSaveData(this.save);
 
-    if (res.triggeredTwist) {
-      return this.rollEndlessPlotTwist();
+    // Never spring an abrupt plot twist right on the pay button!
+    // Celebrate the relief first, then schedule a real delayed in-world road incident cutscene.
+    if (res.triggeredTwist && !this.save.story.pendingTwist) {
+      const chosen = selectDelayedRoadTwist(this.save);
+      this.save.story.pendingTwist = createPendingTwistSchedule(chosen.id);
+      persistSaveData(this.save);
+      this.showBanner(
+        res.remainingDebt <= 0
+          ? 'Alhamdulillah, semua tagihan lunas! Nikmati leganya jalanan Kota Sinarjaya.'
+          : `Cicilan tinggal ${formatRupiah(res.remainingDebt)} lagi! Rasanya makin lega.`,
+        'success',
+        3.8
+      );
+      return null;
     }
+
+    persistSaveData(this.save);
     this.showBanner(
-      `Cicilan hutang dibayar ${formatRupiah(res.paid)}. Sisa ${formatRupiah(res.remainingDebt)}.`,
+      res.remainingDebt <= 0
+        ? 'Alhamdulillah, semua tagihan lunas Rp0!'
+        : `Cicilan hutang dibayar ${formatRupiah(res.paid)}. Sisa ${formatRupiah(res.remainingDebt)}.`,
       'success',
       2.8
     );
     return null;
   }
 
-  private rollEndlessPlotTwist(): PlotTwistEvent {
-    const chosen = selectNextPlotTwist(this.save);
-    this.audio.playPlotTwistChord();
-    this.setMode('twist');
-    this.onPlotTwistTrigger(chosen);
-    return chosen;
+  public getActiveCutsceneView(): ActiveCutsceneView | null {
+    if (!this.activeCutsceneDef) return null;
+    const beat =
+      this.activeCutsceneDef.beats[
+        Math.min(this.activeCutsceneBeatIdx, this.activeCutsceneDef.beats.length - 1)
+      ];
+    if (!beat) return null;
+    return {
+      sceneId: this.activeCutsceneDef.id,
+      kicker: this.activeCutsceneDef.kicker,
+      title: this.activeCutsceneDef.title,
+      locationLabel: this.activeCutsceneDef.locationLabel,
+      mood: this.activeCutsceneDef.mood,
+      step: this.activeCutsceneBeatIdx + 1,
+      total: this.activeCutsceneDef.beats.length,
+      beat,
+    };
+  }
+
+  public startCutscene(scene: CutsceneSceneDef, onDone?: () => void): void {
+    this.activeCutsceneDef = scene;
+    this.activeCutsceneBeatIdx = 0;
+    this.activeCutsceneElapsed = 0;
+    this.activeCutsceneOnDone = onDone ?? null;
+    this.activeCutsceneTilt = false;
+    this.cutsceneSmokeAccum = 0;
+    this.scooterSpeed = 0;
+    this.scooterVelX = 0;
+    this.scooterVelZ = 0;
+    this.mode = 'cutscene';
+    this.syncCameraProjection();
+    if (scene.cameraAnchor !== 'player') {
+      const from = gridToWorld(scene.cameraAnchor.gx, scene.cameraAnchor.gz);
+      const look = gridToWorld(scene.cameraAnchor.lookGx, scene.cameraAnchor.lookGz);
+      this.camera.position.set(from.x + 8.4, 8.2, from.z + 10.2);
+      this.camera.lookAt(look.x, 1.4, look.z);
+    } else {
+      const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
+      const py = this.onFoot ? 0 : this.playerElevation;
+      const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
+      this.camera.position.set(px + 5.4, py + 5.8, pz + 6.8);
+      this.camera.lookAt(px, py + 0.72, pz);
+    }
+    if (scene.beats[0]) {
+      this.applyCutsceneBeatEffects(scene.beats[0]);
+    }
+    this.onCutsceneStateChange?.(this.getActiveCutsceneView());
+  }
+
+  private applyCutsceneBeatEffects(beat: CutsceneSceneDef['beats'][number]): void {
+    if (beat.sfx === 'crash') this.audio.playCrash();
+    else if (beat.sfx === 'horn') this.audio.playCourierHorn();
+    else if (beat.sfx === 'chime') this.audio.playPickupChime();
+    else if (beat.sfx === 'whisper') this.audio.playGhostWhisper();
+    else if (beat.sfx === 'chord') this.audio.playPlotTwistChord();
+
+    if (beat.cameraImpact && !this.save.settings.reducedMotion) {
+      this.cameraShake = 0.65;
+    }
+    this.activeCutsceneTilt = Boolean(beat.bikeTilted);
+    if (beat.smokeBurst) {
+      this.spawnBurst(this.scooterPos.x, this.playerElevation + 0.5, this.scooterPos.z, '#f2b149', 14);
+      this.spawnSmokePuff(this.scooterPos.x, this.playerElevation + 0.55, this.scooterPos.z, 4);
+    }
+  }
+
+  public advanceCutsceneBeat(): void {
+    if (this.mode !== 'cutscene' || !this.activeCutsceneDef) return;
+    this.activeCutsceneBeatIdx += 1;
+    if (this.activeCutsceneBeatIdx >= this.activeCutsceneDef.beats.length) {
+      this.finishCutscene();
+      return;
+    }
+    this.applyCutsceneBeatEffects(this.activeCutsceneDef.beats[this.activeCutsceneBeatIdx]);
+    this.onCutsceneStateChange?.(this.getActiveCutsceneView());
+  }
+
+  public skipCutscene(): void {
+    if (this.mode !== 'cutscene' || !this.activeCutsceneDef) return;
+    this.finishCutscene();
+  }
+
+  private finishCutscene(): void {
+    const finished = this.activeCutsceneDef;
+    const doneCb = this.activeCutsceneOnDone;
+    this.activeCutsceneDef = null;
+    this.activeCutsceneBeatIdx = 0;
+    this.activeCutsceneOnDone = null;
+    this.activeCutsceneTilt = false;
+    this.scooter.chassisPivot.rotation.z = 0;
+
+    if (finished && !this.save.story.seenCutsceneIds.includes(finished.id)) {
+      this.save.story.seenCutsceneIds.push(finished.id);
+      persistSaveData(this.save);
+    }
+    this.onCutsceneStateChange?.(null);
+
+    if (doneCb) {
+      doneCb();
+    } else {
+      this.setMode('playing');
+    }
+  }
+
+  public triggerTwistCutscene(twist: PlotTwistEvent): void {
+    const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
+    const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
+    const zoneLabel = ZONE_LABELS[getZoneAtWorld(px, pz)];
+    const scene = buildTwistCutscene(twist, this.save.profile.name, zoneLabel);
+    this.startCutscene(scene, () => {
+      this.audio.playPlotTwistChord();
+      this.setMode('twist');
+      this.onPlotTwistTrigger(twist);
+    });
+  }
+
+  public triggerChapterCutsceneIfUnseen(chapter: number): boolean {
+    const scene = buildChapterCutscene(chapter, this.save.profile.name);
+    if (!scene || this.save.story.seenCutsceneIds.includes(scene.id)) return false;
+    this.startCutscene(scene);
+    return true;
+  }
+
+  public triggerChapterCutsceneForQA(chapter: number): boolean {
+    const scene = buildChapterCutscene(chapter, this.save.profile.name);
+    if (!scene) return false;
+    this.startCutscene(scene);
+    return true;
+  }
+
+  public triggerRoadTwistCutsceneForQA(twistId?: string): boolean {
+    const twist =
+      (twistId ? PLOT_TWIST_DECK.find((t) => t.id === twistId) : undefined) ??
+      PLOT_TWIST_DECK.find((t) => t.id === 'twist_nabrak_tikungan') ??
+      PLOT_TWIST_DECK[0];
+    this.triggerTwistCutscene(twist);
+    return true;
+  }
+
+  public getFadeableDebug(): {
+    totalFadeables: number;
+    currentlyFadedCount: number;
+    playerWorld: { x: number; z: number };
+  } {
+    let totalFadeables = 0;
+    let currentlyFadedCount = 0;
+    for (const chunk of this.world.chunks) {
+      totalFadeables += chunk.fadeables.length;
+      for (const f of chunk.fadeables) {
+        if (f.isFaded) currentlyFadedCount += 1;
+      }
+    }
+    const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
+    const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
+    return {
+      totalFadeables,
+      currentlyFadedCount,
+      playerWorld: { x: Number(px.toFixed(2)), z: Number(pz.toFixed(2)) },
+    };
+  }
+
+  public equipLoadoutForQA(opts: {
+    bikeModel?: BikeModelId;
+    bikeColor?: string;
+    helmetStyle?: HelmetStyleId;
+    helmetColor?: string;
+    jacketStyle?: JacketStyleId;
+    jacketColor?: string;
+    upgrades?: Partial<UpgradeLevels>;
+  }): void {
+    if (opts.bikeModel) {
+      if (!this.save.ownedBikes.includes(opts.bikeModel)) {
+        this.save.ownedBikes.push(opts.bikeModel);
+      }
+      this.save.profile.bikeModel = opts.bikeModel;
+    }
+    if (opts.bikeColor) this.save.profile.bikeColor = opts.bikeColor;
+    if (opts.helmetStyle) {
+      if (!this.save.ownedHelmetStyles.includes(opts.helmetStyle)) {
+        this.save.ownedHelmetStyles.push(opts.helmetStyle);
+      }
+      this.save.profile.helmetStyle = opts.helmetStyle;
+    }
+    if (opts.helmetColor) this.save.profile.helmetColor = opts.helmetColor;
+    if (opts.jacketStyle) {
+      if (!this.save.ownedJacketStyles.includes(opts.jacketStyle)) {
+        this.save.ownedJacketStyles.push(opts.jacketStyle);
+      }
+      this.save.profile.jacketStyle = opts.jacketStyle;
+    }
+    if (opts.jacketColor) this.save.profile.jacketColor = opts.jacketColor;
+    if (opts.upgrades) {
+      this.save.upgrades = { ...this.save.upgrades, ...opts.upgrades };
+    }
+    this.scooter.applyProfile(this.save.profile);
+    this.scooter.applyUpgrades(this.save.upgrades);
+    this.onFootRig.applyProfile(this.save.profile);
+    persistSaveData(this.save);
   }
 
   public resolvePlotTwist(twist: PlotTwistEvent, accept: boolean): void {
     const applied = applyPlotTwistDecision(this.save, twist, accept);
     if (applied) {
       this.scooter.applyPerks(this.save.unlockedPerks);
+      if (twist.id === 'twist_nabrak_tikungan') {
+        this.durability = Math.max(35, Math.round(this.durability * 0.72));
+        this.save.durability = this.durability;
+      }
       persistSaveData(this.save);
       this.showBanner(
-        `Tagihan baru dicatat. Lencana "${twist.badge}" & perk permanen kini aktif!`,
+        `Tagihan baru dicatat di HP. Lencana "${twist.badge}" & perk permanen kini aktif!`,
         'warning',
-        4.0
+        4.2
       );
     } else {
       this.showBanner('Mode Santai: kejadian dilewati, nikmati hari dengan tenang!', 'success', 3.0);
     }
-    this.setMode('home');
-    this.onHomeTrigger();
+    this.setMode('playing');
   }
 
   public sleepAtKontrakan(): void {
@@ -1344,21 +1643,92 @@ export class BandungCourierEngine {
     return true;
   }
 
-  public repaintAtBengkel(kind: 'bike' | 'jacket', colorHex: string): boolean {
-    const cost = kind === 'bike' ? REPAINT_BIKE_COST : REPAINT_JACKET_COST;
-    const current = kind === 'bike' ? this.save.profile.bikeColor : this.save.profile.jacketColor;
+  public buyOrEquipHelmetStyle(style: HelmetStyleId): boolean {
+    const spec = HELMET_STYLES.find((h) => h.id === style);
+    if (!spec) return false;
+
+    const owned = this.save.ownedHelmetStyles.includes(style);
+    if (owned) {
+      if (this.save.profile.helmetStyle === style) return false;
+      this.save.profile.helmetStyle = style;
+      this.scooter.applyProfile(this.save.profile);
+      this.onFootRig.applyProfile(this.save.profile);
+      this.audio.playMountToggle(true);
+      persistSaveData(this.save);
+      this.showBanner(`Helm diganti ke ${spec.name}!`, 'success', 2.6);
+      return true;
+    }
+
+    if (this.save.cash < spec.price) return false;
+    this.save.cash -= spec.price;
+    this.save.ownedHelmetStyles.push(style);
+    this.save.profile.helmetStyle = style;
+    this.scooter.applyProfile(this.save.profile);
+    this.onFootRig.applyProfile(this.save.profile);
+    this.audio.playUpgradeBuy();
+    persistSaveData(this.save);
+    this.showBanner(`${spec.name} dibeli & langsung dipakai!`, 'success', 3.0);
+    return true;
+  }
+
+  public buyOrEquipJacketStyle(style: JacketStyleId): boolean {
+    const spec = JACKET_STYLES.find((j) => j.id === style);
+    if (!spec) return false;
+
+    const owned = this.save.ownedJacketStyles.includes(style);
+    if (owned) {
+      if (this.save.profile.jacketStyle === style) return false;
+      this.save.profile.jacketStyle = style;
+      this.scooter.applyProfile(this.save.profile);
+      this.onFootRig.applyProfile(this.save.profile);
+      this.audio.playMountToggle(true);
+      persistSaveData(this.save);
+      this.showBanner(`Jaket diganti ke ${spec.name}!`, 'success', 2.6);
+      return true;
+    }
+
+    if (this.save.cash < spec.price) return false;
+    this.save.cash -= spec.price;
+    this.save.ownedJacketStyles.push(style);
+    this.save.profile.jacketStyle = style;
+    this.scooter.applyProfile(this.save.profile);
+    this.onFootRig.applyProfile(this.save.profile);
+    this.audio.playUpgradeBuy();
+    persistSaveData(this.save);
+    this.showBanner(`${spec.name} dibeli & langsung dipakai!`, 'success', 3.0);
+    return true;
+  }
+
+  public repaintAtBengkel(kind: 'bike' | 'jacket' | 'helmet', colorHex: string): boolean {
+    const cost =
+      kind === 'bike'
+        ? REPAINT_BIKE_COST
+        : kind === 'helmet'
+          ? REPAINT_HELMET_COST
+          : REPAINT_JACKET_COST;
+    const current =
+      kind === 'bike'
+        ? this.save.profile.bikeColor
+        : kind === 'helmet'
+          ? this.save.profile.helmetColor
+          : this.save.profile.jacketColor;
     if (current.toLowerCase() === colorHex.toLowerCase()) return false;
     if (this.save.cash < cost) return false;
 
     this.save.cash -= cost;
     if (kind === 'bike') this.save.profile.bikeColor = colorHex;
+    else if (kind === 'helmet') this.save.profile.helmetColor = colorHex;
     else this.save.profile.jacketColor = colorHex;
     this.scooter.applyProfile(this.save.profile);
     this.onFootRig.applyProfile(this.save.profile);
     this.audio.playUpgradeBuy();
     persistSaveData(this.save);
     this.showBanner(
-      kind === 'bike' ? 'Cat motor baru selesai dipasang!' : 'Warna jaket baru dipakai!',
+      kind === 'bike'
+        ? 'Cat motor baru selesai dipasang!'
+        : kind === 'helmet'
+          ? 'Warna helm baru selesai dicat!'
+          : 'Warna jaket baru dipakai!',
       'success',
       2.6
     );
@@ -1602,6 +1972,207 @@ export class BandungCourierEngine {
     this.positionCameraImmediate();
   }
 
+  public getCurrentHotspot(): ActiveHotspotZone {
+    return getActiveHotspotForTime(this.currentHour, this.save.dayIndex);
+  }
+
+  public getStoryDebug(): {
+    chapter: number;
+    chapterTitle: string;
+    tupoPoints: number;
+    tupoTier: number;
+    completedQuests: string[];
+    availableQuests: string[];
+    unreadCount: number;
+    vipContacts: string[];
+    endingChoice: string | null;
+    hotspot: ActiveHotspotZone;
+  } {
+    const ch = getCurrentChapterDef(this.save.story.chapter);
+    return {
+      chapter: ch.chapter,
+      chapterTitle: ch.title,
+      tupoPoints: this.save.story.dailyTupoPoints,
+      tupoTier: this.save.story.dailyTupoClaimedTier,
+      completedQuests: [...this.save.story.completedQuestIds],
+      availableQuests: getAvailableStoryQuests(this.save).map((q) => q.id),
+      unreadCount: getUnreadStoryCount(this.save),
+      vipContacts: [...this.save.story.vipContacts],
+      endingChoice: this.save.story.endingChoice,
+      hotspot: this.getCurrentHotspot(),
+    };
+  }
+
+  public markStoryInboxRead(): void {
+    const avail = getAvailableStoryQuests(this.save);
+    let changed = false;
+    for (const q of avail) {
+      if (!this.save.story.readQuestIds.includes(q.id)) {
+        this.save.story.readQuestIds.push(q.id);
+        changed = true;
+      }
+    }
+    if (changed) persistSaveData(this.save);
+  }
+
+  public startStoryQuest(questId: string): boolean {
+    const quest = STORY_QUESTS.find((q) => q.id === questId);
+    if (!quest) return false;
+    if (quest.chapter > this.save.story.chapter) return false;
+    if (this.save.story.completedQuestIds.includes(quest.id)) return false;
+
+    if (this.pendingShiftBoundary !== 'none' || this.shiftEndGraceTimer > 0) {
+      this.showBanner(
+        'Shift hari ini sudah berakhir. Ambil misi warga ini besok pagi ya!',
+        'warning',
+        3.2
+      );
+      return false;
+    }
+
+    if (this.activeOrder) {
+      this.showBanner(
+        'Selesaikan orderan yang sedang jalan dulu sebelum mengambil misi tokoh.',
+        'warning',
+        3.2
+      );
+      return false;
+    }
+
+    const findSpot = (id: string): DeliverySpot | undefined =>
+      this.world.merchantSpots.find((m) => m.id === id) ??
+      this.world.deliverySpots.find((d) => d.id === id);
+
+    const pickupSpot = findSpot(quest.pickupSpotId) ?? this.world.merchantSpots[0];
+    const dropSpot = findSpot(quest.dropSpotId) ?? this.world.deliverySpots[0];
+    const secondSpot = quest.secondDropSpotId ? findSpot(quest.secondDropSpotId) : undefined;
+
+    this.pendingOffer = null;
+    this.orderCounter += 1;
+    const tasBonus = this.save.upgrades.tas * 4;
+    const isHeavy = quest.orderKind === 'heavy_cargo';
+    const isExpress = quest.orderKind === 'terminal_express';
+    const maxTime = (isExpress ? 38 : secondSpot ? 48 : 50) + tasBonus;
+    const maxIntegrity = isHeavy ? 3 + this.save.upgrades.tas : 99;
+
+    this.activeOrder = {
+      id: this.orderCounter,
+      orderType: 'story_quest',
+      stage: 'pickup',
+      pickupSpotId: pickupSpot.id,
+      pickupName: pickupSpot.name,
+      pickupZone: pickupSpot.zone,
+      pickupX: pickupSpot.x,
+      pickupZ: pickupSpot.z,
+      spotId: dropSpot.id,
+      spotName: dropSpot.name,
+      zone: dropSpot.zone,
+      x: dropSpot.x,
+      z: dropSpot.z,
+      customerName: quest.senderName,
+      merchantName: pickupSpot.name,
+      itemLabel: quest.itemLabel,
+      packageType: isHeavy ? 'pecah_belah' : 'reguler',
+      timeLeft: maxTime,
+      maxTime,
+      isLate: false,
+      isContested: false,
+      rivalName: null,
+      integrity: maxIntegrity,
+      maxIntegrity,
+      baseReward: quest.reward,
+      fastTip: 5000,
+      nightBonus: this.overtimeActive ? 12000 : 0,
+      rainSurge: this.weather.state.rainIntensity > 0.2,
+      weekendMultiplier: getWeekendMultiplier(this.save.dayIndex),
+      passengerBoarded: false,
+      isHeavyCargo: isHeavy,
+      batchStopIndex: secondSpot ? 1 : undefined,
+      batchTotalStops: secondSpot ? 2 : undefined,
+      secondSpotId: secondSpot?.id,
+      secondSpotName: secondSpot?.name,
+      secondX: secondSpot?.x,
+      secondZ: secondSpot?.z,
+      storyQuestId: quest.id,
+      storySenderName: quest.senderName,
+      vipSenderId: quest.senderId,
+      tupoPoints: quest.tupoPoints,
+    };
+
+    if (!this.save.story.readQuestIds.includes(quest.id)) {
+      this.save.story.readQuestIds.push(quest.id);
+      persistSaveData(this.save);
+    }
+
+    this.spawnSpotNpc(pickupSpot, true, false);
+    this.scooter.setPackageVisual(null);
+    this.scooter.setPassengerVisual('none');
+    this.setMode('playing');
+    this.audio.playPickupChime();
+    this.showBanner(
+      `Misi ${quest.senderName} diterima! Jemput di ${pickupSpot.name} lalu antar ke ${dropSpot.name}.`,
+      'success',
+      4.0
+    );
+    return true;
+  }
+
+  public triggerRoadDilemmaNow(): RoadDilemmaEvent | null {
+    if (this.activeDilemma) return this.activeDilemma;
+    const isWeekend = this.save.dayIndex >= 5;
+    const isRaining = this.weather.state.rainIntensity > 0.2;
+    const dilemma = pickRoadDilemma(this.save, isWeekend, isRaining);
+    this.activeDilemma = dilemma;
+    this.setMode('dilemma');
+    this.audio.playOrderPing();
+    this.onDilemmaTrigger?.(dilemma);
+    return dilemma;
+  }
+
+  public resolveRoadDilemma(choice: 'A' | 'B'): void {
+    if (!this.activeDilemma) return;
+    const dilemma = this.activeDilemma;
+    this.activeDilemma = null;
+
+    this.save.fuel = Math.round(this.fuel);
+    this.save.stamina = Math.round(this.stamina);
+    this.save.durability = Math.round(this.durability);
+
+    const res = applyRoadDilemmaOption(this.save, dilemma, choice);
+    this.fuel = this.save.fuel;
+    this.stamina = this.save.stamina;
+    this.durability = this.save.durability;
+    persistSaveData(this.save);
+
+    this.setMode('playing');
+    this.audio.playPickupChime();
+
+    const extras: string[] = [];
+    if (res.tupoClaimed.length > 0) {
+      const last = res.tupoClaimed[res.tupoClaimed.length - 1];
+      extras.push(`${last.label} (+${formatRupiah(last.bonusCash)})`);
+    }
+    if (res.unlockedVip) {
+      extras.push(`Kontak VIP: ${STORY_CHARACTER_META[res.unlockedVip].name}`);
+    }
+    const extraText = extras.length > 0 ? ` [${extras.join(' | ')}]` : '';
+    this.showBanner(`${res.option.resultText}${extraText}`, 'success', 4.6);
+  }
+
+  public selectStoryEnding(choice: EndingChoiceId): boolean {
+    if (this.save.story.chapter < 5 || this.save.story.endingChoice) return false;
+    const res = chooseEndingPath(this.save, choice);
+    this.scooter.applyPerks(this.save.unlockedPerks);
+    persistSaveData(this.save);
+    this.audio.playDeliverySuccess(true);
+    this.showBanner(
+      `Bab 5 Tuntas: ${res.title}! Perk "${res.perkLabel}" aktif selamanya.`,
+      'success',
+      5.0
+    );
+    return true;
+  }
+
   public renderFullCityMap(canvas: HTMLCanvasElement): void {
     if (!this.minimap) return;
     const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
@@ -1614,6 +2185,7 @@ export class BandungCourierEngine {
       activeRoadwork: this.world.getActiveRoadwork(),
       order: this.activeOrder,
       emergencyCompass: this.getEmergencyCompassTarget(px, pz),
+      hotspot: this.getCurrentHotspot(),
     });
   }
 
@@ -1811,16 +2383,50 @@ export class BandungCourierEngine {
 
     const catalog = PACKAGE_CATALOG[offer.packageType];
     const tasBonus = this.save.upgrades.tas * 4;
-    const maxTime = (offer.orderType === 'package' ? catalog.timerSec : 44) + tasBonus;
+    const isPassenger = isPassengerOrder(offer.orderType);
+    const baseTimer =
+      offer.orderType === 'terminal_express'
+        ? 34
+        : offer.orderType === 'heavy_cargo'
+          ? 48
+          : offer.orderType === 'batch'
+            ? 44
+            : isPassenger
+              ? 44
+              : catalog.timerSec;
+    const maxTime = baseTimer + tasBonus;
     const maxIntegrity =
-      offer.orderType === 'package' && offer.packageType === 'pecah_belah'
-        ? catalog.baseIntegrity + this.save.upgrades.tas
-        : 99;
+      offer.orderType === 'heavy_cargo'
+        ? 3 + this.save.upgrades.tas
+        : !isPassenger && offer.packageType === 'pecah_belah'
+          ? catalog.baseIntegrity + this.save.upgrades.tas
+          : 99;
     const weekendMultiplier = getWeekendMultiplier(this.save.dayIndex);
-    const isContested = offer.orderType === 'package' && this.orderCounter >= 2 && this.orderCounter % 3 === 0;
+    const isContested =
+      offer.orderType === 'package' && this.orderCounter >= 2 && this.orderCounter % 3 === 0;
     const rivalName = isContested
       ? this.living.assignContestedPickup(offer.pickupX, offer.pickupZ)
       : null;
+    const baseReward =
+      offer.orderType === 'batch'
+        ? 34000
+        : offer.orderType === 'heavy_cargo'
+          ? 30000
+          : offer.orderType === 'terminal_express'
+            ? 28000
+            : isPassenger
+              ? 20000
+              : catalog.baseReward;
+    const fastTip =
+      offer.orderType === 'terminal_express'
+        ? 9000
+        : offer.orderType === 'batch'
+          ? 8000
+          : offer.orderType === 'heavy_cargo'
+            ? 7000
+            : isPassenger
+              ? 6500
+              : catalog.fastTip;
 
     this.activeOrder = {
       id: offer.id,
@@ -1847,13 +2453,25 @@ export class BandungCourierEngine {
       rivalName,
       integrity: maxIntegrity,
       maxIntegrity,
-      baseReward: offer.orderType === 'package' ? catalog.baseReward : 20000,
-      fastTip: offer.orderType === 'package' ? catalog.fastTip : 6500,
+      baseReward,
+      fastTip,
       nightBonus: offer.nightBonus,
       rainSurge: offer.rainSurge,
       weekendMultiplier,
       passengerBoarded: false,
       ghostLegendTitle: offer.ghostLegendTitle,
+      isHeavyCargo: offer.isHeavyCargo,
+      batchStopIndex: offer.secondSpotId ? 1 : undefined,
+      batchTotalStops: offer.secondSpotId ? 2 : undefined,
+      secondSpotId: offer.secondSpotId,
+      secondSpotName: offer.secondSpotName,
+      secondX: offer.secondX,
+      secondZ: offer.secondZ,
+      hotspotBonus: offer.hotspotBonus,
+      vipSenderId: offer.vipSenderId,
+      tupoPoints:
+        offer.tupoPoints ??
+        computeOrderTupoPoints(offer.orderType, offer.packageType, offer.rainSurge),
     };
 
     const pickupSpot =
@@ -1861,7 +2479,7 @@ export class BandungCourierEngine {
       this.world.deliverySpots.find((d) => d.id === offer.pickupSpotId) ??
       this.world.merchantSpots[0];
 
-    this.spawnSpotNpc(pickupSpot, offer.orderType === 'package', offer.orderType === 'ghost_ojek');
+    this.spawnSpotNpc(pickupSpot, !isPassenger, offer.orderType === 'ghost_ojek');
     this.scooter.setPackageVisual(null);
     this.scooter.setPassengerVisual('none');
     this.audio.playPickupChime();
@@ -1870,6 +2488,12 @@ export class BandungCourierEngine {
       this.showBanner(`Order Ojek Malam diterima! Jemput penumpang di ${offer.pickupName}.`, 'spooky', 3.4);
     } else if (offer.orderType === 'ojek') {
       this.showBanner(`Order Ojek diterima! Jemput ${offer.customerName} di ${offer.pickupName} (tekan F).`, 'neutral', 3.2);
+    } else if (offer.orderType === 'batch') {
+      this.showBanner(`Order Gabungan 2 Tujuan diterima! Pickup di ${offer.pickupName} (ring kuning).`, 'success', 3.4);
+    } else if (offer.orderType === 'heavy_cargo') {
+      this.showBanner(`Kargo Berat diterima! Ambil di ${offer.pickupName}, hati-hati lubang jalan.`, 'warning', 3.4);
+    } else if (offer.orderType === 'terminal_express') {
+      this.showBanner(`Terminal Kilat diterima! Cepat jemput di ${offer.pickupName}, jadwal bus mepet!`, 'warning', 3.4);
     } else {
       this.showBanner(`Order diterima! Pickup di ${offer.pickupName} (ring kuning).`, 'neutral', 3.0);
     }
@@ -1924,7 +2548,14 @@ export class BandungCourierEngine {
     this.hornWaveMesh.position.set(px, this.playerElevation + 0.08, pz);
     this.hornWaveAge = 0;
 
-    const scaredBegal = this.living.triggerHornReaction(px, pz, this.world.safeHavens, this.audio);
+    const hornRadiusMult = 1 + (this.save.upgrades.lampu ?? 0) * 0.35;
+    const scaredBegal = this.living.triggerHornReaction(
+      px,
+      pz,
+      this.world.safeHavens,
+      this.audio,
+      hornRadiusMult
+    );
     if (scaredBegal) {
       this.save.cash += 5000;
       persistSaveData(this.save);
@@ -1938,7 +2569,7 @@ export class BandungCourierEngine {
     this.audio.unlock();
 
     // Quick Ojek passenger boarding or dropoff with F right from the scooter!
-    if (!this.onFoot && this.activeOrder && this.activeOrder.orderType !== 'package') {
+    if (!this.onFoot && this.activeOrder && isPassengerOrder(this.activeOrder.orderType)) {
       if (this.activeOrder.stage === 'pickup') {
         const d = Math.hypot(
           this.scooterPos.x - this.activeOrder.pickupX,
@@ -2019,7 +2650,7 @@ export class BandungCourierEngine {
       this.onFootRig.root.rotation.y = this.footYaw;
       const carrying =
         this.activeOrder &&
-        this.activeOrder.orderType === 'package' &&
+        !isPassengerOrder(this.activeOrder.orderType) &&
         this.activeOrder.stage === 'deliver'
           ? this.activeOrder.packageType
           : null;
@@ -2042,7 +2673,7 @@ export class BandungCourierEngine {
       this.scooter.riderPivot.visible = true;
       const carrying =
         this.activeOrder &&
-        this.activeOrder.orderType === 'package' &&
+        !isPassengerOrder(this.activeOrder.orderType) &&
         this.activeOrder.stage === 'deliver'
           ? this.activeOrder.packageType
           : null;
@@ -2201,7 +2832,7 @@ export class BandungCourierEngine {
     this.scene.add(rig.root);
     this.activeSpotNpc = { rig, spot, angryTriggered: false, isMerchant, isGhost };
 
-    const isOjek = this.activeOrder && this.activeOrder.orderType !== 'package';
+    const isOjek = this.activeOrder && isPassengerOrder(this.activeOrder.orderType);
     const beaconHex = isGhost ? '#8be8ff' : isOjek ? '#4cb5ff' : isMerchant ? '#f2b149' : '#42cc86';
     this.targetBeaconGroup.position.set(spot.x, 0, spot.z);
     this.targetRingMat.color.set(beaconHex);
@@ -2211,12 +2842,18 @@ export class BandungCourierEngine {
 
   private computeOrderDemand(hour: number): OrderDemandState {
     const tier = getAccountTier(this.save.rating);
+    const isWeekend = this.save.dayIndex >= 5;
     if (tier === 'anyep') return 'sepi';
+    // Late night gets genuinely quiet (especially on weekdays after 21:00!).
+    if (!isWeekend && hour >= 21.0) return 'sepi';
+    if (isWeekend && hour >= 22.15) return 'sepi';
     if ((hour >= 9.6 && hour <= 10.6) || (hour >= 14.0 && hour <= 14.9)) {
       return tier === 'gacor' && this.save.unlockedPerks.includes('sinyal_5g') ? 'normal' : 'sepi';
     }
-    if ((hour >= 11.5 && hour <= 13.5) || (hour >= 17.0 && hour <= 21.0)) {
-      return 'ramai';
+    if (isWeekend) {
+      if ((hour >= 11.5 && hour <= 13.5) || (hour >= 17.0 && hour <= 21.5)) return 'ramai';
+    } else {
+      if ((hour >= 11.5 && hour <= 13.5) || (hour >= 17.0 && hour <= 20.0)) return 'ramai';
     }
     return 'normal';
   }
@@ -2224,12 +2861,34 @@ export class BandungCourierEngine {
   private scheduleNextOfferDelay(): void {
     const tier = getAccountTier(this.save.rating);
     const has5g = this.save.unlockedPerks.includes('sinyal_5g');
-    if (tier === 'gacor') {
-      this.pendingOrderDelay = (has5g ? 3.0 : 4.2) + Math.random() * 2.5;
-    } else if (tier === 'anyep') {
-      this.pendingOrderDelay = 15.0 + Math.random() * 8.0;
+    const isWeekend = this.save.dayIndex >= 5;
+    const hour = this.currentHour;
+    const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
+    const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
+    const inHotspot = isPointInHotspot(px, pz, this.getCurrentHotspot());
+    const hotspotMult = inHotspot ? 0.65 : 1.0;
+
+    // Realistic weekday night lull: progressively fewer incoming orders as night deepens!
+    let nightQuietMult = 1.0;
+    if (isWeekend) {
+      if (hour >= 22.5) nightQuietMult = 2.05;
+      else if (hour >= 21.5) nightQuietMult = 1.35;
     } else {
-      this.pendingOrderDelay = (this.orderDemand === 'ramai' ? 5.0 : 7.5) + Math.random() * 3.5;
+      if (hour >= 22.0) nightQuietMult = 3.1;
+      else if (hour >= 21.0) nightQuietMult = 2.15;
+      else if (hour >= 20.0) nightQuietMult = 1.45;
+    }
+
+    if (tier === 'gacor') {
+      this.pendingOrderDelay =
+        ((has5g ? 3.0 : 4.2) + Math.random() * 2.5) * hotspotMult * nightQuietMult;
+    } else if (tier === 'anyep') {
+      this.pendingOrderDelay = (15.0 + Math.random() * 8.0) * hotspotMult * nightQuietMult;
+    } else {
+      this.pendingOrderDelay =
+        ((this.orderDemand === 'ramai' ? 5.0 : 7.5) + Math.random() * 3.5) *
+        hotspotMult *
+        nightQuietMult;
     }
   }
 
@@ -2239,24 +2898,34 @@ export class BandungCourierEngine {
     const hour = this.currentHour;
     const rainSurge = this.weather.state.rainIntensity > 0.2;
     const nightBonus = this.overtimeActive || this.weather.state.isLateNight ? 12000 : 0;
+    const hotspot = this.getCurrentHotspot();
+    const inHotspot = isPointInHotspot(px, pz, hotspot);
 
-    // Choose between Package (including Kuliner PKL) vs Ojek Penumpang vs Late-Night Ghost Ojek!
+    // Choose across Package, Ojek, Multi-Stop Batch, Heavy Material Cargo, Terminal Express, & Night Ghost Ojek.
     const schoolRush = (hour >= 8.0 && hour <= 9.2) || (hour >= 13.0 && hour <= 14.6);
     let orderType: OrderType = 'package';
     const typeRoll = Math.random();
     if (this.overtimeActive && typeRoll < 0.34) {
       orderType = Math.random() < 0.72 ? 'ghost_ojek' : 'ojek';
-    } else if (schoolRush && typeRoll < 0.58) {
+    } else if (schoolRush && typeRoll < 0.42) {
       orderType = 'ojek';
-    } else if (typeRoll < 0.42) {
+    } else if (typeRoll < 0.14) {
+      orderType = 'batch';
+    } else if (typeRoll < 0.26) {
+      orderType = 'heavy_cargo';
+    } else if (typeRoll < 0.39) {
+      orderType = 'terminal_express';
+    } else if (typeRoll < 0.62) {
       orderType = 'ojek';
     }
 
     let pickupSpot: DeliverySpot;
     let dropSpot: DeliverySpot;
+    let secondSpot: DeliverySpot | null = null;
     let packageType: PackageType = 'reguler';
     let itemLabel = '';
     let ghostLegendTitle: string | undefined;
+    let isHeavyCargo = false;
 
     if (orderType === 'ghost_ojek') {
       const remoteCandidates = this.world.deliverySpots.filter(
@@ -2287,6 +2956,79 @@ export class BandungCourierEngine {
           : pickupSpot.id === 'm_barat_terminal'
             ? 'Penumpang Baru Turun Bus AKAP'
             : OJEK_PASSENGER_LABELS[Math.floor(Math.random() * OJEK_PASSENGER_LABELS.length)];
+    } else if (orderType === 'batch') {
+      const batchOrigins = this.world.merchantSpots.filter((m) =>
+        ['m_selatan_grosir', 'm_selatan_induk', 'm_kencana_kopi', 'm_kencana_distro', 'm_selatan_warung'].includes(m.id)
+      );
+      const originPool = batchOrigins.length > 0 ? batchOrigins : this.world.merchantSpots;
+      pickupSpot = originPool[Math.floor(Math.random() * originPool.length)];
+      const d1Pool = this.world.deliverySpots.filter(
+        (c) => Math.hypot(c.x - pickupSpot.x, c.z - pickupSpot.z) >= 20
+      );
+      dropSpot = (d1Pool.length ? d1Pool : this.world.deliverySpots)[
+        Math.floor(Math.random() * (d1Pool.length || this.world.deliverySpots.length))
+      ];
+      const d2Pool = this.world.deliverySpots.filter(
+        (c) =>
+          c.id !== dropSpot.id &&
+          Math.hypot(c.x - dropSpot.x, c.z - dropSpot.z) >= 16 &&
+          Math.hypot(c.x - dropSpot.x, c.z - dropSpot.z) <= 56
+      );
+      secondSpot = (d2Pool.length ? d2Pool : this.world.deliverySpots.filter((c) => c.id !== dropSpot.id))[
+        Math.floor(Math.random() * (d2Pool.length || Math.max(1, this.world.deliverySpots.length - 1)))
+      ];
+      packageType = 'reguler';
+      itemLabel = `Borongan 2 Tujuan (${dropSpot.name} + ${secondSpot.name})`;
+    } else if (orderType === 'heavy_cargo') {
+      isHeavyCargo = true;
+      const heavyOrigins = this.world.merchantSpots.filter(
+        (m) => m.id === 'm_barat_material' || m.id === 'm_barat_ekspedisi'
+      );
+      pickupSpot = (heavyOrigins.length ? heavyOrigins : this.world.merchantSpots)[
+        Math.floor(Math.random() * (heavyOrigins.length || this.world.merchantSpots.length))
+      ];
+      const cCandidates = this.world.deliverySpots.filter(
+        (c) => Math.hypot(c.x - pickupSpot.x, c.z - pickupSpot.z) >= 24
+      );
+      dropSpot = (cCandidates.length ? cCandidates : this.world.deliverySpots)[
+        Math.floor(Math.random() * (cCandidates.length || this.world.deliverySpots.length))
+      ];
+      packageType = 'pecah_belah';
+      const heavyItems = [
+        'Semen & Keramik Proyek (40 kg)',
+        'Cat Tembok 2 Galon & Thinner',
+        'Pipa Besi & Pompa Air Berat',
+        'Kargo Sparepart Mesin Bengkel',
+      ];
+      itemLabel = heavyItems[Math.floor(Math.random() * heavyItems.length)];
+    } else if (orderType === 'terminal_express') {
+      const fromTerminal = Math.random() < 0.55;
+      const termPickup =
+        this.world.merchantSpots.find((m) => m.id === 'm_barat_terminal') ??
+        this.world.merchantSpots[0];
+      const termDrop =
+        this.world.deliverySpots.find((d) => d.id === 'c_barat_terminal') ??
+        this.world.deliverySpots[0];
+      if (fromTerminal) {
+        pickupSpot = termPickup;
+        const cPool = this.world.deliverySpots.filter(
+          (c) => c.id !== 'c_barat_terminal' && Math.hypot(c.x - pickupSpot.x, c.z - pickupSpot.z) >= 22
+        );
+        dropSpot = (cPool.length ? cPool : this.world.deliverySpots)[
+          Math.floor(Math.random() * (cPool.length || this.world.deliverySpots.length))
+        ];
+        itemLabel = 'Paket Kilat Turun Bus AKAP';
+      } else {
+        const mPool = this.world.merchantSpots.filter(
+          (m) => m.id !== 'm_barat_terminal' && Math.hypot(m.x - termDrop.x, m.z - termDrop.z) >= 22
+        );
+        pickupSpot = (mPool.length ? mPool : this.world.merchantSpots)[
+          Math.floor(Math.random() * (mPool.length || this.world.merchantSpots.length))
+        ];
+        dropSpot = termDrop;
+        itemLabel = 'Titipan Dokumen Kejar Bus AKAP';
+      }
+      packageType = 'reguler';
     } else {
       const mCandidates = this.world.merchantSpots.filter((m) => {
         const d = Math.hypot(m.x - px, m.z - pz);
@@ -2321,13 +3063,49 @@ export class BandungCourierEngine {
       }
     }
 
-    const base = orderType === 'package' ? PACKAGE_CATALOG[packageType].baseReward : 20000;
+    // Check if pickup/drop matches an unlocked VIP contact from Story Affinity!
+    let vipSenderId: OrderOffer['vipSenderId'];
+    if (pickupSpot.id === 'm_selatan_warung' && this.save.story.vipContacts.includes('bu_tati')) {
+      vipSenderId = 'bu_tati';
+    } else if (
+      pickupSpot.id === 'm_barat_material' &&
+      this.save.story.vipContacts.includes('mandor_material')
+    ) {
+      vipSenderId = 'mandor_material';
+    } else if (
+      (pickupSpot.id === 'm_barat_terminal' || dropSpot.id === 'c_barat_terminal') &&
+      this.save.story.vipContacts.includes('kernet_terminal')
+    ) {
+      vipSenderId = 'kernet_terminal';
+    } else if (
+      (dropSpot.id === 'c_gang_kosan' || pickupSpot.id === 'm_gang_kuliner') &&
+      this.save.story.vipContacts.includes('ibu_kontrakan')
+    ) {
+      vipSenderId = 'ibu_kontrakan';
+    }
+
+    const base =
+      orderType === 'batch'
+        ? 34000
+        : orderType === 'heavy_cargo'
+          ? 30000
+          : orderType === 'terminal_express'
+            ? 28000
+            : isPassengerOrder(orderType)
+              ? 20000
+              : PACKAGE_CATALOG[packageType].baseReward;
     const weekendMult = getWeekendMultiplier(this.save.dayIndex);
     const surgeMult = rainSurge ? SCOOTER_PHYSICS.rainSurgeMultiplier : 1.0;
-    const estimatedFare = Math.round((base + nightBonus) * surgeMult * weekendMult);
+    const hotspotMult = inHotspot ? hotspot.bonusMult : 1.0;
+    const pangkalanMult = this.save.unlockedPerks.includes('pangkalan_mandiri') ? 1.15 : 1.0;
+    const vipBonus = vipSenderId ? 5000 : 0;
+    const estimatedFare = Math.round(
+      (base + nightBonus + vipBonus) * surgeMult * weekendMult * hotspotMult * pangkalanMult
+    );
     const distanceMeters = Math.round(
       Math.hypot(pickupSpot.x - px, pickupSpot.z - pz) +
-        Math.hypot(dropSpot.x - pickupSpot.x, dropSpot.z - pickupSpot.z)
+        Math.hypot(dropSpot.x - pickupSpot.x, dropSpot.z - pickupSpot.z) +
+        (secondSpot ? Math.hypot(secondSpot.x - dropSpot.x, secondSpot.z - dropSpot.z) : 0)
     );
 
     this.orderCounter += 1;
@@ -2348,7 +3126,9 @@ export class BandungCourierEngine {
       customerName:
         orderType === 'ghost_ojek'
           ? 'Penumpang Misterius'
-          : CUSTOMER_NAMES[Math.floor(Math.random() * CUSTOMER_NAMES.length)],
+          : vipSenderId
+            ? `${STORY_CHARACTER_META[vipSenderId].name} (VIP)`
+            : CUSTOMER_NAMES[Math.floor(Math.random() * CUSTOMER_NAMES.length)],
       merchantName: MERCHANT_NAMES[Math.floor(Math.random() * MERCHANT_NAMES.length)],
       itemLabel,
       estimatedFare,
@@ -2360,6 +3140,14 @@ export class BandungCourierEngine {
       isPklOrigin: Boolean(pickupSpot.isPkl),
       isSchoolOrigin: Boolean(pickupSpot.isSchool),
       ghostLegendTitle,
+      isHeavyCargo,
+      secondSpotId: secondSpot?.id,
+      secondSpotName: secondSpot?.name,
+      secondX: secondSpot?.x,
+      secondZ: secondSpot?.z,
+      hotspotBonus: inHotspot,
+      vipSenderId,
+      tupoPoints: computeOrderTupoPoints(orderType, packageType, rainSurge),
     };
     this.audio.playOrderPing();
   }
@@ -2434,7 +3222,7 @@ export class BandungCourierEngine {
       this.world.remoteNightSpots.find((s) => s.id === order.spotId) ??
       this.world.deliverySpots[0];
 
-    if (order.orderType !== 'package') {
+    if (isPassengerOrder(order.orderType)) {
       // Ojek dropoff shows glowing target ring without spawning a duplicate waiting NPC.
       this.clearSpotNpc();
       const hex = order.orderType === 'ghost_ojek' ? '#8be8ff' : '#4cb5ff';
@@ -2451,6 +3239,37 @@ export class BandungCourierEngine {
     const order = this.activeOrder;
     if (!order || order.stage !== 'deliver') return;
 
+    // Multi-Stop Batch transition: Leg 1/2 -> Leg 2/2!
+    if (
+      order.batchStopIndex === 1 &&
+      order.secondSpotId &&
+      order.secondSpotName &&
+      order.secondX !== undefined &&
+      order.secondZ !== undefined
+    ) {
+      this.spawnBurst(order.x, 1.15, order.z, '#f2b149', 14);
+      this.audio.playPickupChime();
+      order.batchStopIndex = 2;
+      order.spotId = order.secondSpotId;
+      order.spotName = order.secondSpotName;
+      order.x = order.secondX;
+      order.z = order.secondZ;
+      order.timeLeft = Math.min(order.maxTime + 24, order.timeLeft + 24);
+      order.maxTime = Math.max(order.maxTime, order.timeLeft);
+      order.isLate = false;
+      const nextSpot =
+        this.world.deliverySpots.find((s) => s.id === order.spotId) ??
+        this.world.merchantSpots.find((s) => s.id === order.spotId) ??
+        this.world.deliverySpots[0];
+      this.spawnSpotNpc(nextSpot, false);
+      this.showBanner(
+        `Tujuan 1/2 selesai! Lanjut antar tujuan 2/2 ke ${order.spotName} (+24 detik).`,
+        'success',
+        3.8
+      );
+      return;
+    }
+
     // Special Climax: Ghost Ojek Twist (vanishes from seat & POV mirrors, payment turns into dry leaves!).
     if (order.orderType === 'ghost_ojek') {
       this.scooter.setPassengerVisual('none');
@@ -2463,6 +3282,9 @@ export class BandungCourierEngine {
       if (!this.save.urbanLegendsFound.includes(title)) {
         this.save.urbanLegendsFound.push(title);
       }
+      awardTupoPoints(this.save, 2);
+      appendDailyJournal(this.save, `Mengantar penumpang misterius (${title}).`);
+      const advGhost = evaluateChapterProgression(this.save);
       this.recordsToday.push({
         id: order.id,
         orderType: 'ghost_ojek',
@@ -2483,40 +3305,54 @@ export class BandungCourierEngine {
       });
       persistSaveData(this.save);
       this.showBanner(
-        `Penumpangnya hilang! Uangnya berubah jadi daun kering! (${title} tercatat di Buku Kontrakan)`,
+        advGhost
+          ? `Penumpangnya hilang (${title})! Bab baru terbuka: ${advGhost.code} ${advGhost.title}!`
+          : `Penumpangnya hilang! Uangnya berubah jadi daun kering! (${title} tercatat di Buku Catatan)`,
         'spooky',
         5.0
       );
       this.activeOrder = null;
       this.targetBeaconGroup.visible = false;
-      this.scheduleNextOfferDelay();
+      if (!this.handlePostOrderShiftBoundary()) {
+        this.scheduleNextOfferDelay();
+      }
       return;
     }
 
     const onTime = !order.isLate;
     const fastBonus = onTime && order.timeLeft > 12;
-    const intactBonus =
-      onTime &&
-      order.orderType === 'package' &&
-      order.packageType === 'pecah_belah' &&
-      order.integrity >= order.maxIntegrity;
+    const isFragileCargo =
+      !isPassengerOrder(order.orderType) &&
+      (order.packageType === 'pecah_belah' || Boolean(order.isHeavyCargo));
+    const intactBonus = onTime && isFragileCargo && order.integrity >= order.maxIntegrity;
     const hasNightBonus = order.nightBonus > 0 || this.overtimeActive;
     const surgeMult = order.rainSurge ? SCOOTER_PHYSICS.rainSurgeMultiplier : 1.0;
     const doaIbuMult = this.save.unlockedPerks.includes('doa_ibu') ? 1.05 : 1.0;
+    const pangkalanMult = this.save.unlockedPerks.includes('pangkalan_mandiri') ? 1.15 : 1.0;
+    const hotspotMult = order.hotspotBonus ? 1.25 : 1.0;
+    const legendaTipMult = this.save.unlockedPerks.includes('legenda_aspal') ? 1.2 : 1.0;
 
     let reward = 5000;
     if (onTime) {
       let raw = order.baseReward;
-      if (fastBonus) raw += order.fastTip;
-      if (order.orderType === 'package' && order.packageType === 'pecah_belah') {
-        const ratio = Math.max(0.4, order.integrity / Math.max(1, order.maxIntegrity));
+      if (fastBonus) raw += Math.round(order.fastTip * legendaTipMult);
+      if (isFragileCargo) {
+        const ratio = Math.max(0.45, order.integrity / Math.max(1, order.maxIntegrity));
         raw = Math.round(raw * ratio);
-        if (intactBonus) raw += 4000;
+        if (intactBonus) raw += order.isHeavyCargo ? 5000 : 4000;
       }
+      if (order.vipSenderId) raw += Math.round(5000 * legendaTipMult);
       if (hasNightBonus) raw += 12000;
       this.streak += 1;
       const streakBonus = this.streak >= 3 ? 2500 : 0;
-      reward = Math.round((raw + streakBonus) * surgeMult * order.weekendMultiplier * doaIbuMult);
+      reward = Math.round(
+        (raw + streakBonus) *
+          surgeMult *
+          order.weekendMultiplier *
+          doaIbuMult *
+          pangkalanMult *
+          hotspotMult
+      );
     } else {
       this.streak = 0;
       reward = 5000;
@@ -2528,6 +3364,60 @@ export class BandungCourierEngine {
 
     // Rating directly governs Gacor (>= 4.6) vs Anyep (< 3.6)!
     this.adjustRating(onTime ? (fastBonus ? 0.09 : 0.05) : -0.24);
+
+    // Award daily Tupo points & milestone bonus payouts!
+    const tupoPts =
+      order.tupoPoints ??
+      computeOrderTupoPoints(order.orderType, order.packageType, order.rainSurge);
+    const tupoRes = awardTupoPoints(this.save, onTime ? tupoPts : 1);
+    if (tupoRes.newlyClaimed.length > 0) {
+      const topTier = tupoRes.newlyClaimed[tupoRes.newlyClaimed.length - 1];
+      appendDailyJournal(
+        this.save,
+        `Tembus ${topTier.label} (+${formatRupiah(tupoRes.totalBonusCash)})!`
+      );
+    }
+
+    // Complete Story Quest or evaluate Story Chapter progression!
+    let storyBannerOverride: string | null = null;
+    let advancedChapterNum: number | null = null;
+    const completedQuestId = order.storyQuestId ?? null;
+    if (order.storyQuestId) {
+      const qRes = completeStoryQuest(this.save, order.storyQuestId);
+      if (qRes.quest) {
+        this.spotSpeech = {
+          speaker: qRes.quest.senderName,
+          text: qRes.quest.completionReply,
+          tone: 'happy',
+          priority: 3,
+          x: order.x,
+          z: order.z,
+          ttl: 5.0,
+        };
+        const extras: string[] = [`+${formatRupiah(reward)}`];
+        if (qRes.unlockedVip) {
+          extras.push(`VIP ${STORY_CHARACTER_META[qRes.unlockedVip].name} terbuka`);
+        }
+        if (qRes.advancedChapter) {
+          advancedChapterNum = qRes.advancedChapter.chapter;
+          extras.push(`Naik ke ${qRes.advancedChapter.code}: ${qRes.advancedChapter.title}`);
+        }
+        storyBannerOverride = `Misi "${qRes.quest.title}" selesai! (${extras.join(' | ')})`;
+      }
+    } else {
+      const adv = evaluateChapterProgression(this.save);
+      if (adv) {
+        advancedChapterNum = adv.chapter;
+        storyBannerOverride = `Naik ke ${adv.code}: ${adv.title}! Cek pesan baru di HP (C).`;
+      }
+    }
+
+    if (this.save.story.pendingTwist && this.save.story.pendingTwist.remainingDeliveries > 0) {
+      this.save.story.pendingTwist.remainingDeliveries = Math.max(
+        0,
+        this.save.story.pendingTwist.remainingDeliveries - 1
+      );
+    }
 
     this.recordsToday.push({
       id: order.id,
@@ -2550,27 +3440,44 @@ export class BandungCourierEngine {
 
     if (onTime) {
       if (this.activeSpotNpc) this.activeSpotNpc.rig.expression.setBaseState('happy');
-      const line = HAPPY_LINES[Math.floor(Math.random() * HAPPY_LINES.length)];
-      this.spotSpeech = {
-        speaker: order.customerName,
-        text: line,
-        tone: 'happy',
-        priority: 3,
-        x: order.x,
-        z: order.z,
-        ttl: 3.4,
-      };
-      this.audio.playDeliverySuccess(fastBonus);
+      if (!order.storyQuestId) {
+        const line = HAPPY_LINES[Math.floor(Math.random() * HAPPY_LINES.length)];
+        this.spotSpeech = {
+          speaker: order.customerName,
+          text: line,
+          tone: 'happy',
+          priority: 3,
+          x: order.x,
+          z: order.z,
+          ttl: 3.4,
+        };
+      }
+      this.audio.playDeliverySuccess(fastBonus || tupoRes.newlyClaimed.length > 0);
       this.spawnBurst(order.x, 1.1, order.z, '#52d692', 14);
       const tags: string[] = [];
+      if (order.hotspotBonus) tags.push('Zona Gacor +25%');
       if (order.rainSurge) tags.push('Surge Hujan +30%');
       if (hasNightBonus) tags.push('Bonus Malam');
       if (fastBonus) tags.push('Tip Cepat');
+      if (tupoRes.newlyClaimed.length > 0) {
+        const topTier = tupoRes.newlyClaimed[tupoRes.newlyClaimed.length - 1];
+        tags.push(`${topTier.label} +${formatRupiah(tupoRes.totalBonusCash)}`);
+      }
       const extra = tags.length ? ` (${tags.join(' + ')})` : '';
+      const baseVerb =
+        order.orderType === 'ojek'
+          ? 'Penumpang sampai!'
+          : order.orderType === 'batch'
+            ? 'Borongan 2 tujuan tuntas!'
+            : order.orderType === 'heavy_cargo'
+              ? 'Kargo material sampai!'
+              : order.orderType === 'terminal_express'
+                ? 'Kiriman terminal kilat sampai!'
+                : 'Paket diterima!';
       this.showBanner(
-        `${order.orderType === 'ojek' ? 'Penumpang sampai!' : 'Paket diterima!'} +${formatRupiah(reward)}${extra}`,
+        storyBannerOverride ?? `${baseVerb} +${formatRupiah(reward)}${extra}`,
         'success',
-        3.6
+        storyBannerOverride ? 4.8 : 3.8
       );
     } else {
       if (this.activeSpotNpc) this.activeSpotNpc.rig.expression.setBaseState('angry');
@@ -2586,15 +3493,90 @@ export class BandungCourierEngine {
       };
       this.audio.playAngryGrumble();
       this.spawnBurst(order.x, 1.1, order.z, '#d9584a', 10);
-      this.showBanner(`Telat! Rating turun & ongkir dipotong jadi ${formatRupiah(reward)}.`, 'danger', 3.8);
+      this.showBanner(
+        storyBannerOverride ?? `Telat! Rating turun & ongkir dipotong jadi ${formatRupiah(reward)}.`,
+        storyBannerOverride ? 'success' : 'danger',
+        4.0
+      );
     }
 
+    const wasStoryQuest = Boolean(order.storyQuestId);
     this.activeOrder = null;
     this.onFootRig.setPackageVisual(null);
     this.scooter.setPackageVisual(null);
     this.scooter.setPassengerVisual('none');
     this.targetBeaconGroup.visible = false;
+
+    // If shift clock already reached 22:00 or 24:00 while finishing this order, transition gently after celebrating!
+    if (this.handlePostOrderShiftBoundary()) {
+      return;
+    }
+
     this.scheduleNextOfferDelay();
+
+    // Meaningful Slice-of-Life Cutscenes only at key milestones (Surat 1994 climax & Chapter transitions).
+    if (
+      completedQuestId === 'quest_misteri_surat' &&
+      !this.save.story.seenCutsceneIds.includes('cs_quest_surat_climax')
+    ) {
+      const suratScene = buildSuratClimaxCutscene(this.save.profile.name);
+      this.startCutscene(suratScene, () => {
+        if (advancedChapterNum && this.triggerChapterCutsceneIfUnseen(advancedChapterNum)) {
+          return;
+        }
+        this.setMode('playing');
+      });
+      return;
+    }
+    if (advancedChapterNum && this.triggerChapterCutsceneIfUnseen(advancedChapterNum)) {
+      return;
+    }
+
+    // Organic Slice-of-Life Road Dilemma every 3 normal completed orders!
+    if (!wasStoryQuest && !this.overtimeActive && this.mode === 'playing') {
+      this.deliveriesSinceDilemma += 1;
+      if (this.deliveriesSinceDilemma >= 3) {
+        this.deliveriesSinceDilemma = 0;
+        this.triggerRoadDilemmaNow();
+      }
+    }
+  }
+
+  private handlePostOrderShiftBoundary(): boolean {
+    if (this.pendingShiftBoundary === 'rest_22') {
+      this.shiftEndGraceTimer = 1.4;
+      return true;
+    }
+    if (this.pendingShiftBoundary === 'midnight_24') {
+      this.shiftEndGraceTimer = 1.6;
+      return true;
+    }
+    return false;
+  }
+
+  public getShiftBoundaryDebug(): {
+    hour: number;
+    pendingShiftBoundary: 'none' | 'rest_22' | 'midnight_24';
+    shiftEndGraceTimer: number;
+    hasActiveOrder: boolean;
+    mode: HudSnapshot['mode'];
+  } {
+    return {
+      hour: Number(this.currentHour.toFixed(3)),
+      pendingShiftBoundary: this.pendingShiftBoundary,
+      shiftEndGraceTimer: Number(this.shiftEndGraceTimer.toFixed(2)),
+      hasActiveOrder: this.activeOrder !== null,
+      mode: this.mode,
+    };
+  }
+
+  public completeActiveOrderForInspection(): boolean {
+    if (!this.activeOrder) return false;
+    if (this.activeOrder.stage === 'pickup') {
+      this.completePickupStage();
+    }
+    this.completeActiveOrder();
+    return true;
   }
 
   // Anti-Softlock M8: Fainting rescue when stamina reaches 0%!
@@ -2614,6 +3596,8 @@ export class BandungCourierEngine {
 
   private concludeShift(reason: DaySummaryData['endReason'] = 'normal'): void {
     this.mode = 'recap';
+    this.pendingShiftBoundary = 'none';
+    this.shiftEndGraceTimer = 0;
     this.clearSpotNpc();
     this.living.clearContestedPickup();
     this.pendingOffer = null;
@@ -2666,6 +3650,10 @@ export class BandungCourierEngine {
       lateCount: this.recordsToday.filter((r) => !r.onTime).length,
       rating: this.save.rating,
       cashTotal: this.save.cash,
+      tupoPoints: this.save.story.dailyTupoPoints,
+      tupoClaimedTier: this.save.story.dailyTupoClaimedTier,
+      storyChapter: this.save.story.chapter,
+      dailyJournal: [...this.save.story.dailyJournal],
     });
   }
 
@@ -3133,7 +4121,7 @@ export class BandungCourierEngine {
       while (turnDelta < -Math.PI) turnDelta += Math.PI * 2;
       const holdingPkg = Boolean(
         this.activeOrder &&
-          this.activeOrder.orderType === 'package' &&
+          !isPassengerOrder(this.activeOrder.orderType) &&
           this.activeOrder.stage === 'deliver'
       );
 
@@ -3151,7 +4139,7 @@ export class BandungCourierEngine {
       const idleGlance = actualWalkSpd < 0.2 ? Math.sin(this.elapsed * 0.9) * 0.22 : turnDelta * 4.5;
       this.onFootRig.expression.update(dt, this.elapsed, idleGlance);
 
-      if (this.activeOrder && this.activeOrder.orderType === 'package') {
+      if (this.activeOrder && !isPassengerOrder(this.activeOrder.orderType)) {
         if (this.activeOrder.stage === 'pickup') {
           const dist = Math.hypot(
             this.footPos.x - this.activeOrder.pickupX,
@@ -3199,6 +4187,8 @@ export class BandungCourierEngine {
       this.activeOrder?.orderType === 'ghost_ojek' && this.activeOrder.passengerBoarded
         ? 0.84
         : 1.0;
+    const cargoHeavyFactor =
+      this.activeOrder?.isHeavyCargo && this.activeOrder.stage === 'deliver' ? 0.85 : 1.0;
     const kreditBonus = this.save.unlockedPerks.includes('kredit_motor') ? 0.25 : 0;
 
     let maxSpeed = pushingBike
@@ -3206,7 +4196,8 @@ export class BandungCourierEngine {
       : (SCOOTER_PHYSICS.baseMaxSpeed + bikeSpec.speedBonus + kreditBonus + mesinLvl * 0.35) *
           fatigueFactor *
           brebetFactor *
-          ghostHeavyFactor +
+          ghostHeavyFactor *
+          cargoHeavyFactor +
         (this.spookBoostTimer > 0 ? 1.1 : 0);
 
     if (inFlood && !pushingBike) {
@@ -3216,7 +4207,11 @@ export class BandungCourierEngine {
 
     const accel = pushingBike
       ? 4.8
-      : (SCOOTER_PHYSICS.baseAccel + mesinLvl * 1.0) * bikeSpec.accelMult * fatigueFactor * brebetFactor;
+      : (SCOOTER_PHYSICS.baseAccel + mesinLvl * 1.0) *
+        bikeSpec.accelMult *
+        fatigueFactor *
+        brebetFactor *
+        cargoHeavyFactor;
     const keyThrottle = (this.input.up ? 1 : 0) - (this.input.down ? 1 : 0);
     const keySteer = (this.input.left ? 1 : 0) - (this.input.right ? 1 : 0);
     const analogMag = Math.hypot(this.input.analogX, this.input.analogY);
@@ -3305,7 +4300,12 @@ export class BandungCourierEngine {
 
     // Fuel consumption proportional to actual distance ridden (~1 refill per day).
     if (!pushingBike && Math.abs(this.scooterSpeed) > 0.25) {
-      const effMult = Math.max(0.7, 1 - mesinLvl * 0.08) * (this.save.settings.cozyMode ? 0.5 : 1);
+      const tangkiLvl = this.save.upgrades.tangki ?? 0;
+      const perkFuelMult = this.save.unlockedPerks.includes('legenda_aspal') ? 0.85 : 1.0;
+      const effMult =
+        Math.max(0.45, 1 - mesinLvl * 0.08 - tangkiLvl * 0.14) *
+        perkFuelMult *
+        (this.save.settings.cozyMode ? 0.5 : 1);
       const prevFuel = this.fuel;
       this.fuel = Math.max(0, this.fuel - Math.abs(this.scooterSpeed) * dt * 0.095 * effMult);
       if (prevFuel > 0 && this.fuel <= 0) {
@@ -3491,12 +4491,21 @@ export class BandungCourierEngine {
         if (Math.hypot(this.scooterPos.x - hz.x, this.scooterPos.z - hz.z) <= hz.radius) {
           this.hazardBumpCooldown = 2.2;
           if (hz.kind === 'pothole' && Math.abs(this.scooterSpeed) > 3.2) {
-            this.scooterSpeed *= 0.8;
-            this.scooterBumpVel = 1.45;
+            this.scooterSpeed *= bikeSpec.id === 'trail' ? 0.92 : 0.8;
+            this.scooterBumpVel = bikeSpec.id === 'trail' ? 1.05 : 1.45;
             this.cameraShake = Math.max(this.cameraShake, 0.22);
-            const applied = this.applyMotorDamage(1.4);
+            const applied = this.applyMotorDamage(bikeSpec.id === 'trail' ? 0.75 : 1.4);
             this.audio.playBump();
-            this.showBanner(`Lubang jalan (-${applied}% motor). Pelankan laju!`, 'warning', 2.0);
+            if (this.activeOrder?.isHeavyCargo && this.activeOrder.stage === 'deliver') {
+              this.activeOrder.integrity = Math.max(1, this.activeOrder.integrity - 1);
+              this.showBanner(
+                `Kargo berat terguncang lubang (${this.activeOrder.integrity}/${this.activeOrder.maxIntegrity}) & motor -${applied}%!`,
+                'danger',
+                2.6
+              );
+            } else {
+              this.showBanner(`Lubang jalan (-${applied}% motor). Pelankan laju!`, 'warning', 2.0);
+            }
           } else if (hz.kind === 'speedbump' && Math.abs(this.scooterSpeed) > 3.6) {
             this.scooterSpeed *= 0.86;
             this.scooterBumpVel = 1.15;
@@ -3551,7 +4560,7 @@ export class BandungCourierEngine {
 
     if (
       this.activeOrder &&
-      this.activeOrder.orderType === 'package' &&
+      !isPassengerOrder(this.activeOrder.orderType) &&
       this.activeOrder.stage === 'pickup' &&
       !this.onFlyover
     ) {
@@ -3712,6 +4721,53 @@ export class BandungCourierEngine {
       return;
     }
 
+    if (this.mode === 'cutscene' && this.activeCutsceneDef) {
+      this.activeCutsceneElapsed += dt;
+      const anchor = this.activeCutsceneDef.cameraAnchor;
+      const rate = expDampFactor(3.4, dt);
+
+      if (anchor === 'player') {
+        const sweep = Math.sin(this.activeCutsceneElapsed * 0.25) * 0.85;
+        const zoom = Math.min(0.9, this.activeCutsceneElapsed * 0.08);
+        let targetCamX = px + 5.4 - zoom * 0.55 + sweep;
+        let targetCamY = py + 5.8 - zoom * 0.45;
+        let targetCamZ = pz + 6.8 - zoom * 0.65;
+        if (this.cameraShake > 0) {
+          this.cameraShake = Math.max(0, this.cameraShake - dt * 1.4);
+          const amp = this.cameraShake * 0.42;
+          targetCamX += (Math.random() - 0.5) * amp;
+          targetCamY += (Math.random() - 0.5) * amp;
+        }
+        this.camera.position.x += (targetCamX - this.camera.position.x) * rate;
+        this.camera.position.y += (targetCamY - this.camera.position.y) * rate;
+        this.camera.position.z += (targetCamZ - this.camera.position.z) * rate;
+        this.camera.lookAt(px, py + 0.72, pz);
+
+        const targetTilt = this.activeCutsceneTilt ? 0.96 : 0;
+        this.scooter.chassisPivot.rotation.z +=
+          (targetTilt - this.scooter.chassisPivot.rotation.z) * expDampFactor(6.5, dt);
+        if (this.activeCutsceneTilt) {
+          this.cutsceneSmokeAccum += dt;
+          if (this.cutsceneSmokeAccum >= 0.36) {
+            this.cutsceneSmokeAccum = 0;
+            this.spawnSmokePuff(px, py + 0.55, pz, 1);
+          }
+        }
+      } else {
+        const from = gridToWorld(anchor.gx, anchor.gz);
+        const look = gridToWorld(anchor.lookGx, anchor.lookGz);
+        const swayX = Math.sin(this.activeCutsceneElapsed * 0.22) * 2.2;
+        const targetCamX = from.x + 8.5 + swayX;
+        const targetCamY = 8.4;
+        const targetCamZ = from.z + 10.5;
+        this.camera.position.x += (targetCamX - this.camera.position.x) * rate;
+        this.camera.position.y += (targetCamY - this.camera.position.y) * rate;
+        this.camera.position.z += (targetCamZ - this.camera.position.z) * rate;
+        this.camera.lookAt(look.x, 1.4, look.z);
+      }
+      return;
+    }
+
     if (this.mode === 'setup') {
       // Front-3/4 showcase framing the entire bike & rider cleanly on the open right side.
       const sway = Math.sin(this.elapsed * 0.42) * 0.3;
@@ -3818,11 +4874,33 @@ export class BandungCourierEngine {
     const shadowsAllowed = this.save.settings.quality !== 'ringan';
     const maxChunkDistSq = this.activeCameraMode === 'fpv' ? 58 * 58 : 54 * 54;
 
-    this.tmpTargetPos.set(px, this.playerElevation + 0.9, pz);
+    const canOcclude =
+      this.activeCameraMode === 'iso' &&
+      this.mode !== 'title' &&
+      this.mode !== 'setup' &&
+      this.mode !== 'intro';
+    const playerWaistY = this.playerElevation + 0.55;
+    const playerHeadY = this.playerElevation + 1.55;
+
+    // Precompute two occlusion rays (waist & head) so roof overhangs and tall corners ALWAYS fade cleanly.
+    this.tmpTargetPos.set(px, playerWaistY, pz);
     this.tmpRay.origin.copy(this.camera.position);
     this.tmpRay.direction.subVectors(this.tmpTargetPos, this.camera.position);
-    const camToPlayerDist = this.tmpRay.direction.length();
-    if (camToPlayerDist > 0.01) this.tmpRay.direction.divideScalar(camToPlayerDist);
+    const camToWaistDist = this.tmpRay.direction.length();
+    if (camToWaistDist > 0.01) this.tmpRay.direction.divideScalar(camToWaistDist);
+
+    const headRayDirX = px - this.camera.position.x;
+    const headRayDirY = playerHeadY - this.camera.position.y;
+    const headRayDirZ = pz - this.camera.position.z;
+    const camToHeadDist = Math.hypot(headRayDirX, headRayDirY, headRayDirZ);
+    const headRay = new THREE.Ray(
+      this.camera.position,
+      new THREE.Vector3(
+        headRayDirX / Math.max(0.01, camToHeadDist),
+        headRayDirY / Math.max(0.01, camToHeadDist),
+        headRayDirZ / Math.max(0.01, camToHeadDist)
+      )
+    );
 
     // Gently fade overhead power wires in ISO view so they stay realistic without cutting focus over roads.
     if (this.world.wireNetworkMesh) {
@@ -3830,8 +4908,6 @@ export class BandungCourierEngine {
       const targetWireOp = this.activeCameraMode === 'fpv' ? 0.76 : 0.34;
       wireMat.opacity += (targetWireOp - wireMat.opacity) * expDampFactor(6, dt);
     }
-
-    const fadeRate = expDampFactor(11, dt);
 
     for (const chunk of this.world.chunks) {
       const chunkCx = (chunk.bounds.min.x + chunk.bounds.max.x) * 0.5;
@@ -3875,47 +4951,59 @@ export class BandungCourierEngine {
         f.mesh.castShadow = castChunkShadows;
 
         let occluded = false;
-        if (
-          chunkLod === 0 &&
-          this.activeCameraMode === 'iso' &&
-          this.mode !== 'title' &&
-          this.mode !== 'setup' &&
-          this.mode !== 'intro'
-        ) {
-          this.tmpExpandedBox.copy(f.bounds).expandByScalar(0.65);
-          const hit = this.tmpRay.intersectBox(this.tmpExpandedBox, this.tmpRayHit);
-          if (hit) {
+        if (canOcclude && chunkLod <= 1) {
+          this.tmpExpandedBox.copy(f.bounds).expandByScalar(1.05);
+          const hitWaist = this.tmpRay.intersectBox(this.tmpExpandedBox, this.tmpRayHit);
+          if (hitWaist) {
             const hitDist = this.camera.position.distanceTo(this.tmpRayHit);
-            if (hitDist < camToPlayerDist - 0.25) occluded = true;
+            if (hitDist < camToWaistDist - 0.12) occluded = true;
+          }
+          if (!occluded) {
+            const hitHead = headRay.intersectBox(this.tmpExpandedBox, this.tmpRayHit);
+            if (hitHead) {
+              const hitDist = this.camera.position.distanceTo(this.tmpRayHit);
+              if (hitDist < camToHeadDist - 0.12) occluded = true;
+            }
+          }
+          // Also fade overhead canopies/awnings directly above the courier!
+          if (
+            !occluded &&
+            f.bounds.max.y >= playerHeadY + 0.3 &&
+            px >= f.bounds.min.x - 1.1 &&
+            px <= f.bounds.max.x + 1.1 &&
+            pz >= f.bounds.min.z - 1.6 &&
+            pz <= f.bounds.max.z + 1.1
+          ) {
+            occluded = true;
           }
           if (!occluded && this.onFoot) {
             const sx = this.scooterPos.x;
             const sz = this.scooterPos.z;
             if (
-              sx > f.bounds.min.x - 1.4 &&
-              sx < f.bounds.max.x + 1.4 &&
-              sz > f.bounds.min.z - 2.6 &&
-              sz < f.bounds.min.z + 0.6
+              sx > f.bounds.min.x - 1.5 &&
+              sx < f.bounds.max.x + 1.5 &&
+              sz > f.bounds.min.z - 2.8 &&
+              sz < f.bounds.min.z + 0.8
             ) {
               occluded = true;
             }
           }
         }
 
-        // Smooth cutaway opacity transition instead of abrupt binary pop.
-        const prevAlpha = f.fadeAlpha ?? (f.isFaded ? 1 : 0);
-        const nextAlpha = prevAlpha + ((occluded ? 1 : 0) - prevAlpha) * fadeRate;
-        f.fadeAlpha = nextAlpha;
-        const shouldUseCutaway = nextAlpha > 0.04;
+        // Hysteresis hold prevents corner flicker WITHOUT mutating shared cutaway material opacity!
+        const prevHold = f.fadeAlpha ?? 0;
+        const nextHold = occluded ? 0.16 : Math.max(0, prevHold - dt);
+        f.fadeAlpha = nextHold;
+        const shouldUseCutaway = occluded || nextHold > 0;
         if (shouldUseCutaway !== f.isFaded) {
           f.isFaded = shouldUseCutaway;
-          f.mesh.material = shouldUseCutaway ? f.cutawayMaterials : f.opaqueMaterials;
-        }
-        if (shouldUseCutaway) {
-          const op = THREE.MathUtils.lerp(0.95, 0.22, nextAlpha);
-          for (let mi = 0; mi < f.cutawayMaterials.length; mi++) {
-            f.cutawayMaterials[mi].opacity = op;
-          }
+          f.mesh.material = shouldUseCutaway
+            ? f.cutawayMaterials.length === 1
+              ? f.cutawayMaterials[0]
+              : f.cutawayMaterials
+            : f.opaqueMaterials.length === 1
+              ? f.opaqueMaterials[0]
+              : f.opaqueMaterials;
         }
       }
     }
@@ -3944,7 +5032,14 @@ export class BandungCourierEngine {
         staticNpc.expression.update(dt, this.elapsed, yaw);
       }
     }
-    this.world.updateLivingShopActors(dt, this.elapsed, px, pz);
+    this.world.updateLivingShopActors(
+      dt,
+      this.elapsed,
+      px,
+      pz,
+      this.currentHour,
+      this.save.dayIndex >= 5
+    );
 
     for (const pt of this.particles) {
       if (!pt.active) continue;
@@ -4160,8 +5255,12 @@ export class BandungCourierEngine {
     this.fpsSmooth = this.fpsSmooth * 0.92 + instFps * 0.08;
 
     const isPlaying = this.mode === 'playing';
-    const isFrontScreen = this.mode === 'title' || this.mode === 'setup' || this.mode === 'intro';
-    const dt = isPlaying ? rawDt : isFrontScreen ? rawDt * 0.65 : 0;
+    const isFrontScreen =
+      this.mode === 'title' ||
+      this.mode === 'setup' ||
+      this.mode === 'intro' ||
+      this.mode === 'cutscene';
+    const dt = isPlaying ? rawDt : isFrontScreen ? rawDt * 0.6 : 0;
     this.elapsed += dt;
 
     if (this.mode === 'intro') {
@@ -4173,15 +5272,60 @@ export class BandungCourierEngine {
     }
 
     if (isPlaying) {
-      this.currentHour += SHIFT_HOURS_PER_REAL_SEC * dt;
-      if (this.currentHour >= SHIFT_REST_HOUR && !this.restAdvisoryShown) {
-        this.restAdvisoryShown = true;
-        this.currentHour = SHIFT_REST_HOUR;
-        this.mode = 'overtime';
-        this.onRestAdvisory();
-      } else if (this.currentHour >= SHIFT_HARD_END_HOUR) {
-        this.currentHour = SHIFT_HARD_END_HOUR;
-        this.concludeShift('midnight_24');
+      if (this.shiftEndGraceTimer > 0) {
+        this.shiftEndGraceTimer = Math.max(0, this.shiftEndGraceTimer - dt);
+        if (this.shiftEndGraceTimer <= 0) {
+          const boundary = this.pendingShiftBoundary;
+          this.pendingShiftBoundary = 'none';
+          if (boundary === 'rest_22') {
+            this.restAdvisoryShown = true;
+            this.currentHour = SHIFT_REST_HOUR;
+            this.mode = 'overtime';
+            this.onRestAdvisory();
+          } else if (boundary === 'midnight_24') {
+            this.currentHour = SHIFT_HARD_END_HOUR;
+            this.concludeShift('midnight_24');
+          }
+        }
+      } else {
+        this.currentHour += SHIFT_HOURS_PER_REAL_SEC * dt;
+        if (this.currentHour >= SHIFT_REST_HOUR && !this.restAdvisoryShown) {
+          this.currentHour = SHIFT_REST_HOUR;
+          if (this.activeOrder) {
+            // Let the courier finish the active order without mid-road interruption!
+            if (this.pendingShiftBoundary !== 'rest_22') {
+              this.pendingShiftBoundary = 'rest_22';
+              this.pendingOffer = null;
+              this.showBanner(
+                'Sudah pukul 22:00! Selesaikan orderan ini dulu, setelah itu baru pilih pulang atau lembur.',
+                'warning',
+                4.2
+              );
+            }
+          } else {
+            this.restAdvisoryShown = true;
+            this.pendingOffer = null;
+            this.mode = 'overtime';
+            this.onRestAdvisory();
+          }
+        } else if (this.currentHour >= SHIFT_HARD_END_HOUR) {
+          if (this.activeOrder) {
+            // Grace finish: hold clock at 23:59 until the final delivery/passenger/story quest is done!
+            this.currentHour = 23.99;
+            if (this.pendingShiftBoundary !== 'midnight_24') {
+              this.pendingShiftBoundary = 'midnight_24';
+              this.pendingOffer = null;
+              this.showBanner(
+                'Shift lembur sudah 24:00! Selesaikan orderan terakhir ini dulu sebelum pulang ke kontrakan.',
+                'warning',
+                4.5
+              );
+            }
+          } else {
+            this.currentHour = SHIFT_HARD_END_HOUR;
+            this.concludeShift('midnight_24');
+          }
+        }
       }
     }
 
@@ -4189,9 +5333,12 @@ export class BandungCourierEngine {
       0,
       Math.min(1, (this.currentHour - SHIFT_START_HOUR) / (SHIFT_HARD_END_HOUR - SHIFT_START_HOUR))
     );
-    const currentHour = isFrontScreen ? 11.5 : this.currentHour;
+    const currentHour =
+      this.mode === 'title' || this.mode === 'setup' || this.mode === 'intro'
+        ? 11.5
+        : this.currentHour;
 
-    if (isPlaying && this.pendingOrderDelay <= 0) {
+    if (isPlaying) {
       this.orderDemand = this.computeOrderDemand(currentHour);
     }
 
@@ -4223,6 +5370,40 @@ export class BandungCourierEngine {
       const pxNow = this.onFoot ? this.footPos.x : this.scooterPos.x;
       const pzNow = this.onFoot ? this.footPos.z : this.scooterPos.z;
       this.updateSpbuQueue(dt, pxNow, pzNow);
+
+      // Delayed Road Plot Twist trigger: guaranteed organic road incident after short random delay!
+      if (!this.debtRecoveryChecked && !this.save.story.pendingTwist) {
+        this.ensurePendingTwistIfDebtCleared(true);
+      }
+      const twistImminent = Boolean(
+        this.save.story.pendingTwist &&
+          this.save.story.pendingTwist.remainingSec <= 0 &&
+          this.save.story.pendingTwist.remainingDeliveries <= 0
+      );
+      if (this.save.story.pendingTwist && !this.onFoot && !this.onFlyover) {
+        const tickRate = Math.abs(this.scooterSpeed) > 0.6 ? 1.0 : 0.45;
+        this.save.story.pendingTwist.remainingSec = Math.max(
+          0,
+          this.save.story.pendingTwist.remainingSec - dt * tickRate
+        );
+        const readyToFire =
+          this.save.story.pendingTwist.remainingSec <= 0 &&
+          this.save.story.pendingTwist.remainingDeliveries <= 0 &&
+          Math.abs(this.scooterSpeed) > 0.85 &&
+          !this.activeOrder &&
+          !this.parkingPrompt &&
+          this.pendingShiftBoundary === 'none' &&
+          this.shiftEndGraceTimer <= 0;
+        if (readyToFire) {
+          const twistId = this.save.story.pendingTwist.twistId;
+          this.save.story.pendingTwist = null;
+          this.pendingOffer = null;
+          persistSaveData(this.save);
+          const twist =
+            PLOT_TWIST_DECK.find((t) => t.id === twistId) ?? selectDelayedRoadTwist(this.save);
+          this.triggerTwistCutscene(twist);
+        }
+      }
 
       if (this.parkingPrompt) {
         this.parkingPrompt.expiresIn -= dt;
@@ -4260,7 +5441,13 @@ export class BandungCourierEngine {
             this.showBanner('Waktu habis! Customer mulai marah, segera antar!', 'danger', 3.4);
           }
         }
-      } else if (!this.activeOrder && !this.onFoot) {
+      } else if (
+        !this.activeOrder &&
+        !this.onFoot &&
+        !twistImminent &&
+        this.pendingShiftBoundary === 'none' &&
+        this.shiftEndGraceTimer <= 0
+      ) {
         const atWarkop = this.isNearFacilityType('warkop') || this.isNearFacilityType('warung');
         const waitRate = atWarkop ? 2.1 : 1.0;
         this.pendingOrderDelay -= dt * waitRate;
@@ -4282,18 +5469,46 @@ export class BandungCourierEngine {
 
     const px = this.onFoot ? this.footPos.x : this.scooterPos.x;
     const pz = this.onFoot ? this.footPos.z : this.scooterPos.z;
+    let viewFocusX = px;
+    let viewFocusZ = pz;
+    if (
+      this.mode === 'cutscene' &&
+      this.activeCutsceneDef &&
+      this.activeCutsceneDef.cameraAnchor !== 'player'
+    ) {
+      const lookPt = gridToWorld(
+        this.activeCutsceneDef.cameraAnchor.lookGx,
+        this.activeCutsceneDef.cameraAnchor.lookGz
+      );
+      viewFocusX = lookPt.x;
+      viewFocusZ = lookPt.z;
+    }
 
     this.updateCamera(rawDt);
-    this.updateChunksAndOcclusion(dt, px, pz);
+    this.updateChunksAndOcclusion(dt, viewFocusX, viewFocusZ);
 
+    const cutsceneWeatherOverride =
+      this.mode === 'cutscene' && this.activeCutsceneDef
+        ? this.activeCutsceneDef.mood === 'rain'
+          ? 'sore_hujan'
+          : this.activeCutsceneDef.mood === 'sunset'
+            ? 'senja'
+            : this.activeCutsceneDef.mood === 'night'
+              ? 'malam'
+              : null
+        : null;
     const fixedMode =
-      this.mode === 'title' ? 'senja' : this.mode === 'setup' ? 'siang' : this.save.settings.fixedWeather;
+      this.mode === 'title'
+        ? 'senja'
+        : this.mode === 'setup'
+          ? 'siang'
+          : cutsceneWeatherOverride ?? this.save.settings.fixedWeather;
     this.weather.update(
       rawDt,
       currentHour,
       fixedMode,
-      px,
-      pz,
+      viewFocusX,
+      viewFocusZ,
       this.scene,
       this.isoFog,
       this.fpvFog,
@@ -4428,7 +5643,9 @@ export class BandungCourierEngine {
       this.showBanner(`Keduluan! Order direbut ${livingRes.stolenByRivalName}.`, 'warning', 3.4);
       this.clearSpotNpc();
       this.activeOrder = null;
-      this.scheduleNextOfferDelay();
+      if (!this.handlePostOrderShiftBoundary()) {
+        this.scheduleNextOfferDelay();
+      }
     }
 
     if (isPlaying && livingRes.begalCaught) {
@@ -4482,7 +5699,7 @@ export class BandungCourierEngine {
     // Order Guide Arrow (follows real Google Maps A* street route turns instead of pointing through buildings!).
     if (isPlaying && (this.activeOrder || this.onFoot)) {
       const isPickup = this.activeOrder?.stage === 'pickup';
-      const isOjek = this.activeOrder && this.activeOrder.orderType !== 'package';
+      const isOjek = this.activeOrder && isPassengerOrder(this.activeOrder.orderType);
       const rawTargetX = this.activeOrder
         ? isPickup
           ? this.activeOrder.pickupX
@@ -4555,7 +5772,12 @@ export class BandungCourierEngine {
     this.audio.updateContinuous(rawDt, {
       active: isPlaying,
       musicActive: true,
-      musicContext: this.mode === 'intro' ? 'intro' : isPlaying ? 'playing' : 'menu',
+      musicContext:
+        this.mode === 'intro' || this.mode === 'cutscene'
+          ? 'intro'
+          : isPlaying
+            ? 'playing'
+            : 'menu',
       speed: isPlaying ? this.scooterSpeed : 0,
       maxSpeed,
       onFoot: isPlaying ? this.onFoot : true,
@@ -4602,6 +5824,7 @@ export class BandungCourierEngine {
           onFoot: this.onFoot,
           order: this.activeOrder,
           emergencyCompass,
+          hotspot: this.getCurrentHotspot(),
           spbuBusy: this.spbuQueue.queueCount >= 4,
           floodRect: this.world.floodRect,
           floodDepth: this.weather.state.floodDepth,
@@ -4633,7 +5856,7 @@ export class BandungCourierEngine {
       let mountHint = this.onFlyover ? 'Di Flyover' : 'Pelankan';
       if (this.onFoot) {
         mountHint = canToggleMount ? 'Naik (F)' : 'Dekati motor';
-      } else if (this.activeOrder && this.activeOrder.orderType !== 'package') {
+      } else if (this.activeOrder && isPassengerOrder(this.activeOrder.orderType)) {
         const tx = this.activeOrder.stage === 'pickup' ? this.activeOrder.pickupX : this.activeOrder.x;
         const tz = this.activeOrder.stage === 'pickup' ? this.activeOrder.pickupZ : this.activeOrder.z;
         if (Math.hypot(px - tx, pz - tz) <= 4.0 && canToggleMount) {
@@ -4644,6 +5867,10 @@ export class BandungCourierEngine {
       } else if (canToggleMount) {
         mountHint = 'Turun (F)';
       }
+
+      const hotspotNow = this.getCurrentHotspot();
+      const inHotspotNow = isPointInHotspot(px, pz, hotspotNow);
+      const nextTupo = getNextTupoTier(this.save.story);
 
       const targetX = this.activeOrder
         ? this.activeOrder.stage === 'pickup'
@@ -4689,6 +5916,7 @@ export class BandungCourierEngine {
               progress: Math.max(0, Math.min(1, this.introBeatElapsed / Math.max(0.1, curBeat.durationSec))),
             }
           : null,
+        activeCutscene: this.getActiveCutsceneView(),
         atKontrakan: this.isNearFacilityType('home'),
         cash: this.save.cash,
         dayName: DAY_NAMES[this.save.dayIndex],
@@ -4697,6 +5925,7 @@ export class BandungCourierEngine {
         clockText,
         currentHour,
         overtimeActive: this.overtimeActive,
+        finishingLastOrder: this.pendingShiftBoundary !== 'none',
         dayProgress,
         weatherPhase: this.weather.state.phase,
         weatherLabel: WEATHER_LABELS[this.weather.state.phase],
@@ -4748,6 +5977,13 @@ export class BandungCourierEngine {
         distanceToTarget,
         statusBanner: this.statusBanner,
         speechBubbles: isPlaying ? this.collectProjectedBubbles() : [],
+        tupoPoints: this.save.story.dailyTupoPoints,
+        tupoNextTarget: nextTupo?.pointsRequired ?? 16,
+        tupoClaimedTier: this.save.story.dailyTupoClaimedTier,
+        inHotspot: inHotspotNow,
+        hotspotLabel: hotspotNow.label,
+        storyChapter: this.save.story.chapter,
+        unreadStoryCount: getUnreadStoryCount(this.save),
       });
     }
   };

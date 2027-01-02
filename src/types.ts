@@ -17,13 +17,24 @@ export type MobileControlMode = 'joystick' | 'pedal';
 
 export type CourierGender = 'cowo' | 'cewe';
 
-export type BikeModelId = 'vespa' | 'matic' | 'bebek';
+export type BikeModelId = 'vespa' | 'matic' | 'bebek' | 'nmax' | 'trail' | 'sport';
+
+export type HelmetStyleId = 'standar' | 'bogo' | 'fullface' | 'trail';
+
+export type JacketStyleId = 'ojol' | 'bomber' | 'parka' | 'racing';
 
 export type FaceState = 'normal' | 'blink' | 'happy' | 'surprised' | 'angry';
 
 export type PackageType = 'reguler' | 'makanan' | 'pecah_belah';
 
-export type OrderType = 'package' | 'ojek' | 'ghost_ojek';
+export type OrderType =
+  | 'package'
+  | 'ojek'
+  | 'ghost_ojek'
+  | 'batch'
+  | 'heavy_cargo'
+  | 'terminal_express'
+  | 'story_quest';
 
 export type OrderStage = 'pickup' | 'deliver';
 
@@ -131,7 +142,15 @@ export interface RoadHazardSpec {
   rotY: number;
 }
 
-export type UpgradeKey = 'mesin' | 'knalpot' | 'helm' | 'ban' | 'suspensi' | 'tas';
+export type UpgradeKey =
+  | 'mesin'
+  | 'knalpot'
+  | 'helm'
+  | 'ban'
+  | 'suspensi'
+  | 'tas'
+  | 'lampu'
+  | 'tangki';
 
 export type UpgradeLevels = Record<UpgradeKey, number>;
 
@@ -162,7 +181,163 @@ export type TwistPerkId =
   | 'modif_motor'
   | 'jaket_badai'
   | 'kredit_motor'
-  | 'asuransi_jalan';
+  | 'asuransi_jalan'
+  | 'pangkalan_mandiri'
+  | 'legenda_aspal';
+
+export type StoryCharacterId =
+  | 'ibu_kontrakan'
+  | 'bang_hendra'
+  | 'kang_ujang'
+  | 'bu_tati'
+  | 'mandor_material'
+  | 'kernet_terminal'
+  | 'kang_udin';
+
+export type EndingChoiceId = 'pangkalan_mandiri' | 'legenda_aspal';
+
+export interface StoryChapterDef {
+  chapter: number;
+  code: string;
+  title: string;
+  subtitle: string;
+  summary: string;
+  goalText: string;
+}
+
+export interface StoryQuestDef {
+  id: string;
+  chapter: number;
+  senderId: StoryCharacterId;
+  senderName: string;
+  senderRole: string;
+  title: string;
+  chatMessage: string;
+  completionReply: string;
+  orderKind: 'package' | 'heavy_cargo' | 'terminal_express' | 'batch';
+  itemLabel: string;
+  pickupSpotId: string;
+  dropSpotId: string;
+  secondDropSpotId?: string;
+  reward: number;
+  tupoPoints: number;
+  affinityGain: number;
+  badge?: string;
+}
+
+export interface RoadDilemmaOption {
+  label: string;
+  hint: string;
+  cashDelta: number;
+  staminaDelta: number;
+  fuelDelta: number;
+  durabilityDelta: number;
+  ratingDelta: number;
+  tupoPointsDelta?: number;
+  affinityTarget?: StoryCharacterId;
+  affinityDelta?: number;
+  resultText: string;
+}
+
+export interface RoadDilemmaEvent {
+  id: string;
+  tag: string;
+  title: string;
+  story: string;
+  weekendOnly?: boolean;
+  rainPreferred?: boolean;
+  optionA: RoadDilemmaOption;
+  optionB: RoadDilemmaOption;
+}
+
+export interface ActiveHotspotZone {
+  id: string;
+  label: string;
+  zone: ZoneId;
+  x: number;
+  z: number;
+  radius: number;
+  bonusMult: number;
+  reason: string;
+}
+
+export interface TupoTier {
+  tier: number;
+  label: string;
+  pointsRequired: number;
+  bonusCash: number;
+}
+
+export interface PendingTwistSchedule {
+  twistId: string;
+  remainingSec: number;
+  remainingDeliveries: number;
+}
+
+export type CutsceneSpeakerId =
+  | 'player'
+  | 'narrator'
+  | 'ibu_kontrakan'
+  | 'bang_hendra'
+  | 'kang_ujang'
+  | 'bu_tati'
+  | 'mandor_material'
+  | 'kernet_terminal'
+  | 'kang_udin'
+  | 'pengendara';
+
+export type CutsceneEmotion = 'neutral' | 'warm' | 'shock' | 'determined' | 'sad';
+
+export type CutsceneMood = 'warm' | 'rain' | 'sunset' | 'night' | 'accident';
+
+export interface CutsceneBeat {
+  speakerId: CutsceneSpeakerId;
+  speakerName: string;
+  speakerRole?: string;
+  emotion?: CutsceneEmotion;
+  text: string;
+  sfx?: 'none' | 'crash' | 'horn' | 'chime' | 'whisper' | 'chord';
+  cameraImpact?: boolean;
+  bikeTilted?: boolean;
+  smokeBurst?: boolean;
+}
+
+export interface CutsceneSceneDef {
+  id: string;
+  kicker: string;
+  title: string;
+  locationLabel: string;
+  mood: CutsceneMood;
+  cameraAnchor: 'player' | { gx: number; gz: number; lookGx: number; lookGz: number };
+  beats: CutsceneBeat[];
+}
+
+export interface ActiveCutsceneView {
+  sceneId: string;
+  kicker: string;
+  title: string;
+  locationLabel: string;
+  mood: CutsceneMood;
+  step: number;
+  total: number;
+  beat: CutsceneBeat;
+}
+
+export interface StoryProgressState {
+  chapter: number;
+  completedQuestIds: string[];
+  readQuestIds: string[];
+  affinity: Record<StoryCharacterId, number>;
+  vipContacts: StoryCharacterId[];
+  seenDilemmaIds: string[];
+  seenCutsceneIds: string[];
+  pendingTwist: PendingTwistSchedule | null;
+  solidarityCount: number;
+  endingChoice: EndingChoiceId | null;
+  dailyTupoPoints: number;
+  dailyTupoClaimedTier: number;
+  dailyJournal: string[];
+}
 
 export interface PlotTwistEvent {
   id: string;
@@ -198,6 +373,9 @@ export interface CourierProfile {
   name: string;
   gender: CourierGender;
   jacketColor: string;
+  jacketStyle: JacketStyleId;
+  helmetStyle: HelmetStyleId;
+  helmetColor: string;
   bikeModel: BikeModelId;
   bikeColor: string;
   configured: boolean;
@@ -266,8 +444,11 @@ export interface SaveData {
   lastSpbuDramaDay: number;
   profile: CourierProfile;
   ownedBikes: BikeModelId[];
+  ownedHelmetStyles: HelmetStyleId[];
+  ownedJacketStyles: JacketStyleId[];
   upgrades: UpgradeLevels;
   settings: SettingsState;
+  story: StoryProgressState;
   liveSession?: SavedLiveSession | null;
 }
 
@@ -316,6 +497,17 @@ export interface OrderOffer {
   isPklOrigin: boolean;
   isSchoolOrigin: boolean;
   ghostLegendTitle?: string;
+  secondSpotId?: string;
+  secondSpotName?: string;
+  secondX?: number;
+  secondZ?: number;
+  storyQuestId?: string;
+  storySenderName?: string;
+  isHeavyCargo?: boolean;
+  isVipClient?: boolean;
+  hotspotBonus?: boolean;
+  vipSenderId?: StoryCharacterId;
+  tupoPoints?: number;
 }
 
 export interface ActiveOrder {
@@ -332,6 +524,19 @@ export interface ActiveOrder {
   zone: ZoneId;
   x: number;
   z: number;
+  secondSpotId?: string;
+  secondSpotName?: string;
+  secondX?: number;
+  secondZ?: number;
+  batchStopIndex?: 1 | 2;
+  batchTotalStops?: number;
+  storyQuestId?: string;
+  storySenderName?: string;
+  isHeavyCargo?: boolean;
+  isVipClient?: boolean;
+  hotspotBonus?: boolean;
+  vipSenderId?: StoryCharacterId;
+  tupoPoints?: number;
   customerName: string;
   merchantName: string;
   itemLabel: string;
@@ -508,6 +713,10 @@ export interface DaySummaryData {
   lateCount: number;
   rating: number;
   cashTotal: number;
+  tupoPoints: number;
+  tupoClaimedTier: number;
+  storyChapter: number;
+  dailyJournal: string[];
 }
 
 export interface HudSnapshot {
@@ -521,9 +730,12 @@ export interface HudSnapshot {
     | 'home'
     | 'facility'
     | 'twist'
+    | 'dilemma'
+    | 'cutscene'
     | 'recap'
     | 'overtime';
   introBeat: IntroBeatView | null;
+  activeCutscene: ActiveCutsceneView | null;
   atKontrakan: boolean;
   cash: number;
   dayName: string;
@@ -532,6 +744,7 @@ export interface HudSnapshot {
   clockText: string;
   currentHour: number;
   overtimeActive: boolean;
+  finishingLastOrder: boolean;
   dayProgress: number;
   weatherPhase: WeatherPhaseId;
   weatherLabel: string;
@@ -572,6 +785,13 @@ export interface HudSnapshot {
   streak: number;
   deliveredToday: number;
   earnedToday: number;
+  tupoPoints: number;
+  tupoNextTarget: number;
+  tupoClaimedTier: number;
+  inHotspot: boolean;
+  hotspotLabel: string;
+  storyChapter: number;
+  unreadStoryCount: number;
   fps: number;
   culledCount: number;
   visibleCount: number;
